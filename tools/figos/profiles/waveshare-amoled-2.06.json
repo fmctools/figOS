@@ -1,0 +1,18 @@
+{
+  "id": "waveshare-amoled-2.06",
+  "name": "Waveshare ESP32-S3-Touch-AMOLED-2.06 (sketch: specs from the vendor's page, not checked on a board)",
+  "supported": false,
+  "status": "unsupported, a sketch: 410 x 502 rounded rectangle; figOS's geometry is fixed at 466 x 466 round, so the simulator refuses it until that is profile-driven",
+  "soc": { "chip": "ESP32-S3R8", "cpu_mhz": 240, "cores": 2, "internal_ram_kb": 512, "psram_mb": 8, "flash_mb": 32 },
+  "display": { "width": 410, "height": 502, "shape": "rrect", "corner_px": 90, "panel": "CO5300 AMOLED", "bus": "QSPI", "dp_per_px": 0.5 },
+  "inputs": { "touch": "FT3168", "buttons": ["top", "bottom"], "rotary": null, "crown": null },
+  "sensors": ["QMI8658 IMU", "PCF85063 RTC", "AXP2101 battery"],
+  "audio": { "speaker": "ES8311", "mics": "ES7210" },
+  "cost": {
+    "width": 410, "height": 502, "shape": "rrect", "corner_px": 90,
+    "send_ns_per_px": 157, "draw_scale": 60, "overhead_ms": 0.5, "frame_budget_ms": 33.3, "stall_ms": 100, "slow_share": 0.10,
+    "alpha_screen_share": 0.5, "alpha_frames": 15, "app_internal_heap_kb": 16, "app_psram_heap_kb": 2048, "app_static_kb": 8,
+    "calibrated": false
+  },
+  "differences": ["not round: lists need Wear's square-screen spec (no chord shrinking), TimeText straight not curved", "taller than wide: the centre is not (233, 233)"]
+}

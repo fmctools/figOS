@@ -1,0 +1,76 @@
+{
+ "about": "Frame encodings (link/SPEC.md §5.2), frames that must be refused, paths that must be refused, Noise's Rekey.",
+ "frames": [
+  {
+   "type": 0,
+   "flags": 0,
+   "app": 0,
+   "id": 0,
+   "ref": 0,
+   "payload": "7b7d",
+   "hex": "1000000000000000000000027b7d"
+  },
+  {
+   "type": 3,
+   "flags": 0,
+   "app": 3,
+   "id": 3735928559,
+   "ref": 0,
+   "payload": "000003e81122334455667788036163747b226964223a22706c61797061757365227d",
+   "hex": "13000300deadbeef00000022000003e81122334455667788036163747b226964223a22706c61797061757365227d"
+  },
+  {
+   "type": 4,
+   "flags": 0,
+   "app": 3,
+   "id": 3735928559,
+   "ref": 9,
+   "payload": "6c6f636b6564",
+   "hex": "14000300deadbeef000900066c6f636b6564"
+  },
+  {
+   "type": 12,
+   "flags": 0,
+   "app": 2,
+   "id": 5,
+   "ref": 10,
+   "payload": "",
+   "hex": "1c00020000000005000a0000"
+  }
+ ],
+ "refuse": [
+  {
+   "hex": "1000000000000000000000",
+   "why": "11 bytes: shorter than a header"
+  },
+  {
+   "hex": "200000000000000000000000",
+   "why": "frame version 2"
+  },
+  {
+   "hex": "1000000000000000000001",
+   "why": "length says 1, no payload"
+  },
+  {
+   "hex": "100000000000000000000000ff",
+   "why": "a byte past the length"
+  }
+ ],
+ "refuse_paths": [
+  "",
+  "/abs",
+  "UPPER",
+  "sp ace",
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "é",
+  "a//b",
+  "a/",
+  "..",
+  "a/../b",
+  "./a"
+ ],
+ "rekey": {
+  "key": "425cdd6e3344245a30cf08c5069490dc022858feb117f5f7672af3e342463a65",
+  "rekeyed": "5bacc6305a3ad0ea329d6ccbe1a431ed21b63b4e8ff624543fe17fe8f2a22bb7"
+ }
+}

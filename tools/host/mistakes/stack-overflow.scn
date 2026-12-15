@@ -1,0 +1,8 @@
+# A mistake the harness must catch: a task that runs past the stack it asked for.
+# expect-exit 7
+# expect-text stack overflow in task "small"
+# needs stack-check
+wait 0.5
+console mistake stack
+wait 1
+shot never

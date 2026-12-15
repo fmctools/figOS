@@ -1,0 +1,26 @@
+{
+  "controls": [
+    { "id": "volume", "label": "Volume", "icon": "volume", "kind": "volume" },
+    { "id": "brightness", "label": "Brightness", "icon": "light", "kind": "brightness" }
+  ],
+  "actions": [
+    { "id": "playpause", "label": "Play / pause", "icon": "playpause", "kind": "media", "key": "playpause" },
+    { "id": "next", "label": "Next track", "icon": "next", "kind": "media", "key": "next" },
+    { "id": "previous", "label": "Previous track", "icon": "previous", "kind": "media", "key": "previous" },
+    { "id": "volup", "label": "Volume up", "icon": "volume_up", "kind": "media", "key": "volup" },
+    { "id": "voldown", "label": "Volume down", "icon": "volume_down", "kind": "media", "key": "voldown" },
+    { "id": "mute", "label": "Mute", "icon": "mute", "kind": "media", "key": "mute" },
+    { "id": "screenshot", "label": "Screenshot", "icon": "screenshot", "kind": "keys", "key": "cmd+shift+3" },
+    { "id": "lock", "label": "Lock the Mac", "icon": "lock", "kind": "keys", "key": "ctrl+cmd+q" },
+    { "id": "focus", "label": "Do Not Disturb", "icon": "notifications", "kind": "shortcut", "shortcut": "Toggle Do Not Disturb",
+      "confirm": false, "sub": "Shortcut" },
+    { "id": "say", "label": "Say hello", "icon": "terminal", "kind": "shell", "command": "say 'Hello from the device'" }
+  ],
+  "apps": {
+    "com.apple.Safari": { "name": "Safari", "actions": [
+      { "id": "s.back", "label": "Back", "icon": "previous", "kind": "keys", "key": "cmd+[", "app": "com.apple.Safari" },
+      { "id": "s.reload", "label": "Reload", "icon": "refresh", "kind": "keys", "key": "cmd+r", "app": "com.apple.Safari" }
+    ] },
+    "com.apple.Music": { "name": "Music", "actions": [] }
+  }
+}

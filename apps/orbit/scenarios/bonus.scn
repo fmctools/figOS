@@ -1,0 +1,25 @@
+# Orbit's gems on the CrowPanel: each picked up in a round (the console puts one just ahead of the ball and plays the
+# paddle), the bonus's name under the score, two balls with two paddles, a lost ball's mark
+set tour.done 1
+open orbit
+wait 1
+tap 233 233
+console orbit auto 1
+wait 2
+console orbit gem 1
+wait 0.3
+shot 1-wide
+wait 3
+console orbit gem 3
+wait 0.3
+shot 2-two-balls
+wait 1.5
+shot 3-two-paddles
+console orbit gem 4
+wait 0.2
+shot 4-life
+console orbit gem 0
+wait 0.1
+console orbit auto 0
+wait 1.5
+shot 5-lost

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+<!-- figOS orbit, round 4 (flat, every panel, each app's own palette), 2026-11-08: the disc flat and drawn by the OS; text outlined -->
+<circle id="disc" cx="96" cy="96" r="96" fill="#223B70"/>
+    <path fill="none" stroke="#8fa9d6" stroke-opacity="0.6" stroke-width="4" d="M 158 96 C 158 130.24165 130.24165 158 96 158 C 61.758347 158 34 130.24165 34 96 C 34 61.758347 61.758347 34 96 34 C 130.24165 34 158 61.758347 158 96 Z"/>
+    <path fill="none" stroke="#e6eef8" stroke-width="15" stroke-linecap="round" d="M 155.89 112.05 C 150.15695 133.44531 133.44531 150.15695 112.05 155.89"/>
+    <g opacity="0.3">
+        <path fill="#8de2f8" stroke="none" d="M 61 57 C 61 60.31371 58.31371 63 55 63 C 51.68629 63 49 60.31371 49 57 C 49 53.68629 51.68629 51 55 51 C 58.31371 51 61 53.68629 61 57 Z"/>
+    </g>
+    <g opacity="0.6">
+        <path fill="#8de2f8" stroke="none" d="M 80 73 C 80 77.970566 75.970566 82 71 82 C 66.029434 82 62 77.970566 62 73 C 62 68.029434 66.029434 64 71 64 C 75.970566 64 80 68.029434 80 73 Z"/>
+    </g>
+    <path fill="#8de2f8" stroke="none" d="M 104 92 C 104 99.73199 97.73199 106 90 106 C 82.26801 106 76 99.73199 76 92 C 76 84.26801 82.26801 78 90 78 C 97.73199 78 104 84.26801 104 92 Z"/>
+</svg>

@@ -1,0 +1,3 @@
+# What figos check finds in Timer that is accepted for now: check | screen | label  # why
+smooth | timer | *  # the Timer, Stopwatch and Alarm pages page and run at 8.5-19.8 fps by the cost model (224 of 365 drawn frames in the tour over two refreshes). The board agrees: its pacing lines (figOS of 2026-11-03) show "timer" at mostly 3 refreshes a frame (k1/2/3 0/7/67, 0/16/56; work 20-52 ms) and slow frames of 38 ms median
+no stalls | timer | *  # paging between its pages estimated at 100-110 ms for the heaviest frames (6 in paging.scn, 12 in the tour): two pages drawn in one frame, the same item

@@ -1,0 +1,100 @@
+{
+ "about": "A whole pairing (link/SPEC.md §4) from fixed keys: every record in order, as it goes on the wire (without TCP's length prefix).",
+ "device_static": "942aea7ebed6b7500132dc869f7384205a94e95808470f82dfb811b9d9a2378a",
+ "host_static": "bd75ac5b4583a96d55b37c87e3b72f1572d9e19df5a28d544005518213672435",
+ "device_ephemeral": "a584a3bf84740c12fb4bf3737f3cf7db94d92f812535e733cdf66ace265e7e78",
+ "host_ephemeral": "74af90223c066b4a23c95c1b186d4b5325bd861d97602757cb19b9785d959106",
+ "nm": "2ca7289b5248632c8fe5386b972e8fde",
+ "nw": "c5103b8a6be56d7fc492d5e798dcf964",
+ "device_info": "{\"name\":\"figOS-C60D\",\"os\":\"figOS\"}",
+ "granted": [
+  "hello"
+ ],
+ "handshake_hash": "cdb5cb7ed5c929642d500355c763120e2c08afa714ce68ee45d66d7eae7d9c0d",
+ "commitment": "0e623417ca10ab5a36e97d3231077fc53507406b7cf1de5f5cf209484ea3b4a4",
+ "code": "138934",
+ "confirm_key": "712112d822f60dc5ce5c55168ece1c741d8cf9c461b5ae8f6b54ff4781859c9e",
+ "mac_device": "ff6012c43085c6f84163f24b1525bf5e597787e03eb639321028eda52c304852",
+ "mac_host": "20b7da9e84a277b324ca3201852ac64c9489be26db5b4a40420ca39de7f47497",
+ "host_request": {
+  "name": "Hello host",
+  "computer": "Test Mac",
+  "platform": "macos",
+  "port": 49152,
+  "apps": [
+   {
+    "id": "hello",
+    "caps": [
+     "hello.ping"
+    ]
+   },
+   {
+    "id": "notes",
+    "caps": []
+   }
+  ],
+  "lib": "@figos/link 0.1"
+ },
+ "records": [
+  {
+   "from": "host",
+   "hex": "6669676c696e6b2d7061697201",
+   "note": "preamble"
+  },
+  {
+   "from": "host",
+   "hex": "903d8fb234df903fbb76ce5020f03f27c950f8a40710c9620530852ad5a6424e",
+   "note": "XX message 1 (e)"
+  },
+  {
+   "from": "device",
+   "hex": "5cb09c456e4c099908620676980040170f6dcc37b2c38fd945e3edd3cc6cf97594fe1d9315e6f2d225f23c85176abffaa93bfd57278cbb2cf8c519a5079f8064aa900db23aa53e5e64e2fa2256caf827411196e4e48c0dc3c32d87f8290272bc",
+   "note": "XX message 2 (e, ee, s, es)"
+  },
+  {
+   "from": "host",
+   "hex": "4d240e2684ddafee35b33e9c1911169af304c4e7f2804750b098dd5a7bfd254a9254c7d17e68a2ae4f5defd5648a8ed4cb535304c7600bff81ca9288eb6773f7",
+   "note": "XX message 3 (s, se)"
+  },
+  {
+   "from": "host",
+   "hex": "7fc40e098e5e8d06c0da83c92a82a02091ca3a1944959f9ff417676423e35603ba47e3cd2824b8420c547daac1efe91861fcbf07bf15bcd8090f1867499b235ffe3021a5c3392b33eca5b3bf805d33858f1d9dbb02bd5639721b49d0634aa03f7232aaa5f6174b76e469f3f3bd9722ca2a57a3feccd1c7f80c4a02c014f8025a0865796a5b68d6ab1c2aee3af75de6d8f3e69a0b1c86b04d3198001592d00210eddbc943877f7cb40d2f9438feb887a3faab72d6af7c073113a34d",
+   "note": "REQ"
+  },
+  {
+   "from": "device",
+   "hex": "472b1f0716f0e38b490fcab5795e7d4d29c404a062696ba8cbde4d0192b323c13632233dfc2edc72ca180059dad95eee267fe7776d515a3338ddeb73f58b4d363c37d433b97f0ccebd7cc531f3b78de85507ee",
+   "note": "COMMIT (Cw ‖ device info)"
+  },
+  {
+   "from": "host",
+   "hex": "e84ff147e3c0e592b37aa729746bcc408d2dbc504a3ba1012d5cda6a45bc4b9f23",
+   "note": "NONCE (Nm)"
+  },
+  {
+   "from": "device",
+   "hex": "3a6503849e2ff274d4ca7c268d8511aea923badc655156db6e6955030974539f46",
+   "note": "REVEAL (Nw)"
+  },
+  {
+   "from": "device",
+   "hex": "6963b6a9a4c0be7f29fd0ad01fce9cfc24010e4d6040cf622091ebffcac44fab43e1167c088c959bc864b39212a202cce31a5b7e84d91bbd0ce0146f68009548045f6ac070ab",
+   "note": "the device's CONFIRM, after Allow (MAC ‖ granted)"
+  },
+  {
+   "from": "host",
+   "hex": "05bf1cd42dd94724a685b450dcd93e1f37acf3c9c0898c16530f53456172e11f427782b328b1cef06ba8081fe028424040",
+   "note": "the host's CONFIRM"
+  },
+  {
+   "from": "host",
+   "hex": "cb77e5bf8ea3964e70e63cabd884ae327a",
+   "note": "DONE"
+  },
+  {
+   "from": "device",
+   "hex": "950aa0ba1d2d547fe968898f8877c7229f",
+   "note": "STORED"
+  }
+ ]
+}

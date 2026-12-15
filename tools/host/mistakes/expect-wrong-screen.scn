@@ -1,0 +1,7 @@
+# A mistake the harness must catch: a tap that missed (the scenario thinks Settings opened; the face is still there).
+# expect-exit 1
+# expect-text expect screen settings: the screen is "face"
+wait 0.5
+tap 20 20
+wait 0.5
+expect screen settings

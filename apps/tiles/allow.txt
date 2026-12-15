@@ -1,0 +1,4 @@
+# What figos check finds in 2048 that is a design call: check | screen | label  # why
+text-overlap | 2048 | *  # "Game over" and the score are drawn over the dimmed board's numbers on purpose (the board stays visible under the result)
+neutral-tint | 07-game-over | *  # found: the game-over scrim darkens the board's warm tiles to (21, 18, 8): intended, the board stays visible under the result
+smooth | 2048 | *  # the game-over scrim fades in over the whole board at 19.8 fps by the cost model (17 frames; 20 of 132 drawn frames in the tour over two refreshes); no board measurement yet

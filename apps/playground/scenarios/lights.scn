@@ -1,0 +1,380 @@
+# Sample UI's lights (design/os/leds.md, Components): each component mid-change under a finger (NAME-mid) and at rest
+# (NAME-rest, every light off). Run on the CrowPanel's profile to see them (NAME.leds.png, the contact sheet):
+#   bin/figos sim playground lights --profile crowpanel-1.28
+# On a board without LEDs it runs too (every `expect leds dark` holds). Coordinates are the 466 reference. A list's rest
+# shot comes before its scroll indicator fades (2 s still), so the check's idle budget sees a list that is still.
+wait 0.5
+open playground
+wait 1.5
+expect leds dark
+# a list: a place, a point on the gauge gliding with the scroll
+console playground circular
+wait 1.4
+down 233 400
+wait 0.1
+move 233 367
+wait 0.06
+move 233 333
+wait 0.06
+move 233 300
+wait 0.06
+move 233 267
+wait 0.06
+move 233 233
+wait 0.06
+move 233 200
+wait 0.06
+wait 0.08
+shot 01-list-mid
+up
+wait 1.9
+shot 01-list-rest
+expect leds dark
+# a list flung: the light coasts with it, then goes
+finger on
+drag 233 400 233 120 0.12
+finger off
+wait 0.25
+shot 02-list-fling-coasting
+wait 2.6
+shot 02-list-fling-rest
+expect leds dark
+# the sliders: a value, the gauge filled
+console playground disc
+wait 1.4
+down 233 320
+wait 0.1
+move 233 292
+wait 0.06
+move 233 263
+wait 0.06
+move 233 235
+wait 0.06
+move 233 207
+wait 0.06
+move 233 178
+wait 0.06
+move 233 150
+wait 0.06
+wait 0.08
+shot 03-pill-disc-mid
+up
+wait 2.8
+shot 03-pill-disc-rest
+expect leds dark
+console playground halves
+wait 1.4
+down 140 330
+wait 0.1
+move 140 307
+wait 0.06
+move 140 283
+wait 0.06
+move 140 260
+wait 0.06
+move 140 237
+wait 0.06
+move 140 213
+wait 0.06
+move 140 190
+wait 0.06
+wait 0.08
+shot 04-pill-half-mid
+up
+wait 2.8
+shot 04-pill-half-rest
+expect leds dark
+console playground row
+wait 1.4
+down 150 232
+wait 0.1
+move 180 232
+wait 0.06
+move 210 232
+wait 0.06
+move 240 232
+wait 0.06
+move 270 232
+wait 0.06
+move 300 232
+wait 0.06
+move 330 232
+wait 0.06
+wait 0.08
+shot 05-pill-row-mid
+up
+wait 2.8
+shot 05-pill-row-rest
+expect leds dark
+console playground rim
+wait 1.4
+down 173 441
+wait 0.1
+move 202 447
+wait 0.06
+move 230 449
+wait 0.06
+move 259 447
+wait 0.06
+move 288 442
+wait 0.06
+move 315 433
+wait 0.06
+move 341 420
+wait 0.06
+wait 0.08
+shot 06-rim-mid
+up
+wait 2.8
+shot 06-rim-rest
+expect leds dark
+# a tap that sets a value lights it too
+console playground inline
+wait 1.4
+tap 96 140
+wait 0.2
+shot 07-pill-tap
+wait 2.8
+shot 07-pill-tap-rest
+expect leds dark
+# the circular controls
+console playground dot
+wait 1.4
+down 313 372
+wait 0.1
+move 279 386
+wait 0.06
+move 242 393
+wait 0.06
+move 205 391
+wait 0.06
+move 170 380
+wait 0.06
+move 137 361
+wait 0.06
+move 110 336
+wait 0.06
+wait 0.08
+shot 08-dot-dial-mid
+up
+wait 2.8
+shot 08-dot-dial-rest
+expect leds dark
+console playground carousel
+wait 1.4
+down 330 233
+wait 0.1
+move 298 233
+wait 0.06
+move 267 233
+wait 0.06
+move 235 233
+wait 0.06
+move 203 233
+wait 0.06
+move 172 233
+wait 0.06
+move 140 233
+wait 0.06
+wait 0.08
+shot 09-carousel-mid
+up
+wait 2.8
+shot 09-carousel-rest
+expect leds dark
+console playground wheels
+wait 1.4
+down 160 300
+wait 0.1
+move 160 278
+wait 0.06
+move 160 257
+wait 0.06
+move 160 235
+wait 0.06
+move 160 213
+wait 0.06
+move 160 192
+wait 0.06
+move 160 170
+wait 0.06
+wait 0.08
+shot 10-wheels-mid
+up
+wait 2.8
+shot 10-wheels-rest
+expect leds dark
+console playground mode
+wait 1.4
+down 158 103
+wait 0.1
+move 182 92
+wait 0.06
+move 207 85
+wait 0.06
+move 233 83
+wait 0.06
+move 259 85
+wait 0.06
+move 284 92
+wait 0.06
+move 308 103
+wait 0.06
+wait 0.08
+shot 11-mode-dial-mid
+up
+wait 2.8
+shot 11-mode-dial-rest
+expect leds dark
+console playground thermo
+wait 1.4
+down 320 330
+wait 0.1
+move 295 330
+wait 0.06
+move 270 330
+wait 0.06
+move 245 330
+wait 0.06
+move 220 330
+wait 0.06
+move 195 330
+wait 0.06
+move 170 330
+wait 0.06
+wait 0.08
+shot 12-thermostat-mid
+up
+wait 2.8
+shot 12-thermostat-rest
+expect leds dark
+console playground ring
+wait 1.4
+down 138 335
+wait 0.1
+move 122 318
+wait 0.06
+move 109 299
+wait 0.06
+move 100 277
+wait 0.06
+move 95 255
+wait 0.06
+move 93 232
+wait 0.06
+move 95 209
+wait 0.06
+wait 0.08
+shot 13-ring-mid
+up
+wait 2.8
+shot 13-ring-rest
+expect leds dark
+console playground slices
+wait 1.4
+down 353 233
+wait 0.1
+move 363 233
+wait 0.06
+move 373 233
+wait 0.06
+move 383 233
+wait 0.06
+move 393 233
+wait 0.06
+move 403 233
+wait 0.06
+move 413 233
+wait 0.06
+wait 0.08
+shot 14-slices-mid
+up
+wait 2.8
+shot 14-slices-rest
+expect leds dark
+# the cross pad: two values at once, nothing on the lights
+console playground pad
+wait 1.4
+down 160 300
+wait 0.1
+move 183 280
+wait 0.06
+move 207 260
+wait 0.06
+move 230 240
+wait 0.06
+move 253 220
+wait 0.06
+move 277 200
+wait 0.06
+move 300 180
+wait 0.06
+wait 0.08
+shot 15-cross-pad-mid
+up
+wait 2.8
+shot 15-cross-pad-rest
+expect leds dark
+# the classic controls: the stepper and the segmented slider (a tap is the same light as a turn)
+console playground stepper
+wait 1.4
+tap 233 100
+wait 0.2
+shot 16-stepper
+wait 2.8
+shot 16-stepper-rest
+expect leds dark
+console playground small
+wait 1.4
+tap 400 160
+wait 0.2
+shot 17-small-slider
+wait 2.8
+shot 17-small-slider-rest
+expect leds dark
+# a pager: a place, a point on the gauge
+console playground indicators
+wait 1.4
+down 380 240
+wait 0.1
+move 350 240
+wait 0.06
+move 320 240
+wait 0.06
+move 290 240
+wait 0.06
+move 260 240
+wait 0.06
+move 230 240
+wait 0.06
+move 200 240
+wait 0.06
+wait 0.08
+shot 18-pager-mid
+up
+wait 2.8
+shot 18-pager-rest
+expect leds dark
+# taps, toggles, buttons, dialogs: nothing
+console playground rows
+wait 1.4
+tap 233 300
+wait 0.3
+shot 19-switch-tapped
+expect leds dark
+console playground edge
+wait 1.4
+tap 233 440
+wait 0.6
+shot 20-confirmation
+expect leds dark
+wait 4.5
+# the knob on a list: the same point as a finger's scroll
+console playground basics
+wait 1.4
+knob +3
+wait 0.2
+shot 21-list-knob
+wait 1.8
+shot 21-list-knob-rest
+expect leds dark

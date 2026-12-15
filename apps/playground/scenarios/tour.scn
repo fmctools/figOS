@@ -1,0 +1,224 @@
+# Sample UI's tour: the four discs; each list scrolled to its end; every page, at rest and where it moves. In the
+# Timer's colours (seed 0xFACD35, no fields). Back is the left edge's swipe (drag from x 6); `console playground PAGE`
+# opens a page over the root at once.
+wait 0.5
+open playground
+wait 1.5
+shot 01-root
+tap 153 159
+wait 1.2
+shot 02-circular
+drag 233 400 233 80 0.3
+wait 0.5
+drag 233 400 233 80 0.3
+wait 1.5
+shot 03-circular-end
+drag 6 233 400 233 0.25
+wait 1.0
+tap 313 159
+wait 1.2
+drag 233 400 233 80 0.3
+wait 1.5
+shot 04-sliders-end
+drag 6 233 400 233 0.25
+wait 1.0
+tap 153 319
+wait 1.2
+shot 05-layers
+drag 233 400 233 80 0.3
+wait 0.5
+drag 233 400 233 80 0.3
+wait 0.5
+drag 233 400 233 80 0.3
+wait 0.5
+drag 233 400 233 80 0.3
+wait 1.5
+shot 06-layers-end
+drag 6 233 400 233 0.25
+wait 1.0
+tap 313 319
+wait 1.2
+shot 07-basics
+drag 233 400 233 80 0.3
+wait 0.5
+drag 233 400 233 80 0.3
+wait 0.5
+drag 233 400 233 80 0.3
+wait 1.5
+shot 08-basics-end
+# the circular controls
+console playground dot
+wait 1.2
+shot 10-dot-dial
+console playground carousel
+wait 1.2
+shot 11-carousel
+console playground wheels
+wait 1.2
+shot 12-twin-wheels
+console playground mode
+wait 1.2
+shot 13-mode-dial
+console playground thermo
+wait 1.2
+shot 14-thermostat
+console playground ring
+wait 1.2
+shot 15-completing-ring
+console playground slices
+wait 1.2
+shot 16-slice-chart
+console playground pad
+wait 1.2
+shot 17-cross-pad
+# the sliders
+console playground disc
+wait 1.2
+shot 20-slider-disc
+console playground halves
+wait 1.2
+shot 21-slider-halves
+console playground row
+wait 1.2
+shot 22-slider-row
+console playground inline
+wait 1.2
+shot 23-slider-inline
+console playground rim
+wait 1.2
+shot 24-slider-rim
+console playground split
+wait 1.2
+shot 25-split-card
+# the layers
+console playground edge
+wait 1.2
+shot 30-edge-button
+console playground stacked
+wait 1.2
+shot 31-edge-stacked
+console playground rows
+wait 1.2
+shot 32-list-rows
+drag 233 400 233 80 0.3
+wait 0.5
+drag 233 400 233 80 0.3
+wait 1.5
+shot 33-list-rows-end
+console playground sections
+wait 1.2
+shot 34-sections
+drag 233 400 233 80 0.3
+wait 0.5
+drag 233 400 233 80 0.3
+wait 1.5
+shot 35-sections-end
+console playground bar
+wait 1.2
+shot 36-top-bar
+tap 233 26
+wait 1.0
+shot 37-blind
+drag 233 300 233 120 0.3
+wait 1.2
+shot 38-blind-end
+press top
+wait 1.0
+console playground tool
+wait 1.2
+tap 233 26
+wait 1.0
+tap 233 238
+wait 0.4
+shot 39-tool-blind
+press top
+wait 1.0
+console playground sheet
+wait 1.2
+shot 40-sheet-host
+tap 233 440
+wait 1.2
+shot 41-sheet
+console playground layers
+wait 1.0
+drag 233 400 233 80 0.3
+wait 0.5
+drag 233 400 233 80 0.3
+wait 1.5
+shot 42-layers-mid
+console playground talk
+wait 1.2
+shot 43-talk
+down 233 320
+wait 0.5
+move 200 320
+wait 0.1
+shot 44-talking
+up
+wait 1.0
+console playground link
+wait 1.5
+shot 45-link-status
+# the basics
+console playground colour
+wait 1.2
+shot 50-colour
+drag 233 400 233 80 0.3
+wait 0.5
+drag 233 400 233 80 0.3
+wait 0.5
+drag 233 400 233 80 0.3
+wait 1.5
+shot 51-colour-end
+console playground type
+wait 1.2
+shot 52-type
+console playground motion
+wait 1.0
+tap 233 233
+wait 0.2
+shot 53-motion-running
+wait 1.5
+console playground curved
+wait 1.2
+shot 54-curved-text
+console playground icons
+wait 1.2
+shot 55-app-icons
+console playground text
+wait 1.2
+shot 56-text-view
+console playground edit
+wait 1.2
+text hold selects
+wait 1.0
+shot 57-text-edit
+text grab end 60 0
+wait 0.3
+shot 58-loupe
+up
+wait 1.0
+console playground indicators
+wait 1.2
+shot 59-indicators
+drag 380 240 80 240 0.25
+wait 1.0
+shot 60-indicators-page-2
+console playground stepper
+wait 1.2
+shot 61-stepper
+console playground small
+wait 1.2
+shot 62-small-controls
+# the dialogs, from Layers (the AlertDialog, its own-buttons form, the confirmation)
+home
+wait 0.5
+open playground
+wait 1.2
+console playground layers
+wait 1.2
+drag 233 400 233 80 0.3
+wait 0.5
+drag 233 400 233 80 0.3
+wait 1.5
+shot 63-layers-dialogs

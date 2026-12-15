@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+<!-- figOS playground, round 4 (glass, panels 400 px and wider, each app's own palette), 2026-11-08: the disc flat and drawn by the OS; text outlined -->
+<circle id="disc" cx="96" cy="96" r="96" fill="#383D4F"/>
+    <defs>
+        <linearGradient id="linearGradient1" x1="0" y1="0" x2="0" y2="1" gradientUnits="userSpaceOnUse" gradientTransform="matrix(38 0 0 38 118 46)">
+            <stop offset="0" stop-color="#eef0f7" stop-opacity="0.96"/>
+            <stop offset="1" stop-color="#eef0f7" stop-opacity="0.7"/>
+        </linearGradient>
+        <linearGradient id="m" x1="0" y1="0" x2="0" y2="1" gradientUnits="userSpaceOnUse" gradientTransform="matrix(78 0 0 38 40 104)">
+            <stop offset="0" stop-color="#eef0f7" stop-opacity="0.96"/>
+            <stop offset="1" stop-color="#eef0f7" stop-opacity="0.7"/>
+        </linearGradient>
+    </defs>
+    <path fill="#a2a9c2" fill-opacity="0.6" stroke="#ffffff" stroke-opacity="0.45" stroke-width="1.2" d="M 59 46 L 91 46 C 101.49341 46 110 54.506588 110 65 L 110 65 C 110 75.49341 101.49341 84 91 84 L 59 84 C 48.506588 84 40 75.49341 40 65 L 40 65 C 40 54.506588 48.506588 46 59 46 Z"/>
+    <path fill="#eef0f7" stroke="none" d="M 105 65 C 105 72.73199 98.731995 79 91 79 C 83.26801 79 77 72.73199 77 65 C 77 57.268013 83.26801 51 91 51 C 98.731995 51 105 57.268013 105 65 Z"/>
+    <path fill="url(#linearGradient1)" stroke="#ffffff" stroke-opacity="0.7" stroke-width="1.5" d="M 156 65 C 156 75.49341 147.49341 84 137 84 C 126.50659 84 118 75.49341 118 65 C 118 54.506588 126.50659 46 137 46 C 147.49341 46 156 54.506588 156 65 Z"/>
+    <path fill="#a2a9c2" fill-opacity="0.35" stroke="#ffffff" stroke-opacity="0.45" stroke-width="1.2" d="M 59 104 L 137 104 C 147.49341 104 156 112.50659 156 123 L 156 123 C 156 133.49341 147.49341 142 137 142 L 59 142 C 48.506588 142 40 133.49341 40 123 L 40 123 C 40 112.50659 48.506588 104 59 104 Z"/>
+    <path fill="url(#m)" stroke="none" d="M 59 104 L 99 104 C 109.49341 104 118 112.50659 118 123 L 118 123 C 118 133.49341 109.49341 142 99 142 L 59 142 C 48.506588 142 40 133.49341 40 123 L 40 123 C 40 112.50659 48.506588 104 59 104 Z"/>
+    <path fill="#383d4f" stroke="none" d="M 65 123 C 65 126.86599 61.865993 130 58 130 C 54.134007 130 51 126.86599 51 123 C 51 119.13401 54.134007 116 58 116 C 61.865993 116 65 119.13401 65 123 Z"/>
+</svg>

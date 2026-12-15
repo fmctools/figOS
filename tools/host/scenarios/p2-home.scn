@@ -1,0 +1,90 @@
+# The home pager (nav-model v6 §1–§4; prototype launcher.html, captures launcher/screens/09–11, 21–28): the
+# notifications left of the face (a swipe right), the tiles right of it (a swipe left), the page indicator, the face's
+# unread dot, a card swiped away, Clear all, the empty state; home from a tile (the face zooms in) and from an app (the
+# home motion: the app shrinks and dims, the face zooms in from 1.08), the nudge on the face; the gesture tour.
+wait 1.5
+# nothing yet: the empty state
+swipe right
+wait 1.0
+shot notes-empty
+swipe left
+wait 1.0
+# two arrive: the face's dot at 9 o'clock
+notify timer Timer done|5:00 timer
+wait 0.5
+notify stopwatch Lap 3|1:02.4, 4 s faster than lap 2
+wait 5
+shot face-unread
+# the list slides in from the left, with the page indicator
+drag 100 233 380 233 0.25
+frames 3
+shot notes-paging
+wait 1.2
+shot notes-list
+# a card swiped right follows the finger and fades; let go past the threshold, it's gone
+down 140 220
+frames 1
+move 180 220
+frames 2
+move 300 220
+frames 2
+shot notes-card-swiping
+up
+wait 1.0
+shot notes-card-dismissed
+# one arriving while the list shows: the card you're looking at stays where it is
+notify timer Timer done|3:00 timer
+wait 5
+shot notes-arrived-kept
+# to the end: Clear all (an EdgeButton), then the empty state, then the face by itself
+drag 233 400 233 60 0.3
+wait 1.2
+shot notes-end
+tap 233 420
+frames 3
+shot notes-cleared
+wait 1.0
+shot notes-cleared-face
+# the tiles: Timer's (primary layout: title slot, main slot, EdgeButton)
+swipe left
+wait 1.2
+shot tile-timer
+tap 233 420
+wait 3.0
+shot tile-timer-running
+# the top button on a tile: the launcher (over the face); again: the face
+press top
+frames 3
+shot top-tile-launcher-f03
+wait 1.0
+shot top-tile-launcher
+press top
+wait 1.0
+shot top-launcher-face
+# the launcher from an app (one bottom press): it shrinks and dims, the launcher zooms in from 1.08
+open stopwatch
+wait 1.0
+button bottom press
+film launcher-motion 12
+wait 0.5
+press top
+wait 1.0
+# a card opens its app (Wear OS push) and goes from the list
+notify timer Timer done|1:00 timer
+wait 5
+swipe right
+wait 1.2
+tap 233 220
+wait 1.0
+shot note-opened-app
+drag 100 233 380 233 0.25
+wait 1.0
+shot note-back-empty
+# swipe up on a tile: the app list, as on the face
+press top
+wait 1.5
+swipe left
+wait 1.2
+swipe up
+wait 1.2
+shot tile-up-launcher

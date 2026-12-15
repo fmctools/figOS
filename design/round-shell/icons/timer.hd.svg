@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+<!-- figOS timer, round 4 (glass, panels 400 px and wider, each app's own palette), 2026-11-08: the disc flat and drawn by the OS; text outlined -->
+<circle id="disc" cx="96" cy="96" r="96" fill="#283C6B"/>
+    <defs>
+        <linearGradient id="m" x1="0" y1="0" x2="0" y2="1" gradientUnits="userSpaceOnUse" gradientTransform="matrix(120 0 0 120 36 36)">
+            <stop offset="0" stop-color="#f6ebd5" stop-opacity="0.96"/>
+            <stop offset="1" stop-color="#f6ebd5" stop-opacity="0.7"/>
+        </linearGradient>
+    </defs>
+    <path fill="url(#m)" stroke="#ffffff" stroke-opacity="0.7" stroke-width="1.5" d="M 156 96 C 156 129.13708 129.13708 156 96 156 C 62.862915 156 36 129.13708 36 96 C 36 62.862915 62.862915 36 96 36 C 129.13708 36 156 62.862915 156 96 Z"/>
+    <g opacity="0.7">
+        <path fill="#f0b84a" stroke="none" d="M 96 96 L 96 50 C 113.878075 49.998657 130.13756 60.356102 137.69336 76.559044 C 145.24916 92.761986 142.7325 111.875175 131.24 125.57 Z"/>
+    </g>
+    <path fill="#000000" stroke="#2a3550" stroke-opacity="0.9" stroke-width="4.5" stroke-linecap="round" d="M 96 47 L 96 41"/>
+    <path fill="#000000" stroke="#2a3550" stroke-opacity="0.4" stroke-width="3" stroke-linecap="round" d="M 122 50.97 L 123.5 48.369995"/>
+    <path fill="#000000" stroke="#2a3550" stroke-opacity="0.4" stroke-width="3" stroke-linecap="round" d="M 141.03 70 L 143.63 68.5"/>
+    <path fill="#000000" stroke="#2a3550" stroke-opacity="0.9" stroke-width="4.5" stroke-linecap="round" d="M 145 96 L 151 96"/>
+    <path fill="#000000" stroke="#2a3550" stroke-opacity="0.4" stroke-width="3" stroke-linecap="round" d="M 141.03 122 L 143.63 123.5"/>
+    <path fill="#000000" stroke="#2a3550" stroke-opacity="0.4" stroke-width="3" stroke-linecap="round" d="M 122 141.03 L 123.5 143.63"/>
+    <path fill="#000000" stroke="#2a3550" stroke-opacity="0.9" stroke-width="4.5" stroke-linecap="round" d="M 96 145 L 96 151"/>
+    <path fill="#000000" stroke="#2a3550" stroke-opacity="0.4" stroke-width="3" stroke-linecap="round" d="M 70 141.03 L 68.5 143.63"/>
+    <path fill="#000000" stroke="#2a3550" stroke-opacity="0.4" stroke-width="3" stroke-linecap="round" d="M 50.97 122 L 48.369995 123.5"/>
+    <path fill="#000000" stroke="#2a3550" stroke-opacity="0.9" stroke-width="4.5" stroke-linecap="round" d="M 47 96 L 41 96"/>
+    <path fill="#000000" stroke="#2a3550" stroke-opacity="0.4" stroke-width="3" stroke-linecap="round" d="M 50.97 70 L 48.369995 68.5"/>
+    <path fill="#000000" stroke="#2a3550" stroke-opacity="0.4" stroke-width="3" stroke-linecap="round" d="M 70 50.97 L 68.5 48.369995"/>
+    <path fill="#000000" stroke="#2a3550" stroke-width="9" stroke-linecap="round" d="M 96 96 L 73.48 83"/>
+    <path fill="#000000" stroke="#2a3550" stroke-width="6" stroke-linecap="round" d="M 96 96 L 130.64 76"/>
+    <path fill="#2a3550" stroke="none" d="M 103 96 C 103 99.86599 99.86599 103 96 103 C 92.13401 103 89 99.86599 89 96 C 89 92.13401 92.13401 89 96 89 C 99.86599 89 103 92.13401 103 96 Z"/>
+</svg>

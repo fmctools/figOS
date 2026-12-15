@@ -1,0 +1,1065 @@
+// Installed apps: WebAssembly modules run by WAMR (components/wamr), installed from a computer into the store, each in
+// a sandbox (design/os/installable-apps.md; the app's side: tools/wasm/figos_app.h, ABI 1).
+//
+//   - An installed app is an ordinary fig_app_t in the OS's list (the launcher, Settings › Apps), with one screen. Its
+//     callbacks are trampolines (one set per slot) into the module's exports.
+//   - Every pointer the app hands the OS comes as (pointer, length) and WAMR checks the whole range against the app's
+//     linear memory before the host function runs ("*~" in the signatures): a bad one is a trap, never a read outside.
+//   - A trap (an access out of bounds, `unreachable`, the operand stack, a callback past FIG_BUDGET_MS or its
+//     instructions) ends the call; on the next frame the app's screen closes, the instance goes, and a notification
+//     says why. The OS runs on. The next open starts the app fresh.
+//   - The runtime, the modules, their linear memory and their operand stacks are in PSRAM (wasm_alloc, and WAMR's
+//     os_mmap on the board); internal RAM holds this file's few statics.
+//
+// Storage (power loss at any moment): the module's bytes are chunks under keys "c.ID.GEN.N" of the system owner
+// "figos.apps", written first; the manifest "a.ID" (which names GEN, the size and the CRC) is one record, written last.
+// An app is listed only through its manifest, so a cut before it leaves chunks no manifest names: swept at the next
+// boot, never listed or run. A reinstall writes a new GEN and switches the manifest in one record; the old chunks go
+// after (or at the next boot's sweep). Loading checks the size and the CRC: a damaged module is never run.
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_rom_crc.h"
+#include "esp_timer.h"
+#include "fig_os.h"
+#include "fig_store_int.h"
+#include "figos.h"
+#include "fig_icons.h"
+#include "fig_wasm.h"
+#include "recovery.h"
+#include "settings.h"
+#include "store.h"
+#include "wasm_export.h"
+
+static const char *TAG = "apps";
+
+#define OWNER "figos.apps"                 // the store's owner of every module and manifest
+#define OWNER_QUOTA (4u * 1024 * 1024)     // all installed modules together
+#define CHUNK FSTORE_VALUE_MAX             // a chunk: one record
+#define STACK (8 * 1024)                   // an app's operand stack (PSRAM)
+#define BUDGET_MS 250                      // figos_app.h FIG_BUDGET_MS
+#define BUDGET_OPS 1500000                 // figos_app.h FIG_BUDGET_OPS
+#define MEM_PAGES_MAX 4                    // its linear memory, at most (64 KB pages): 256 KB
+#define IDLE_UNLOAD_S 30.0                 // an app with no frame() export is unloaded this long after its screen went
+
+// ----- the app's exports (ABI 1) -----
+enum { X_ENTER, X_STEP, X_DRAW, X_TAP, X_PRESS, X_DRAG, X_TOP_PRESS, X_FRAME, X_EDGE_TAP, X_START, NX };
+static const char *const XNAME[NX] = { "enter", "step", "draw", "tap", "press", "drag", "top_press", "frame", "edge_tap", "start" };
+// each export's signature (i i32, f f32): its parameters, then its results after the ':'. WAMR writes an export's results
+// into the call's argv whatever the caller expects, so a module whose exports differ is refused, never called.
+static const char *const XSIG[NX] = { ":", "f:", ":", "ff:", "ffi:", "iifff:i", ":i", "f:", ":", ":" };
+
+typedef struct {
+    uint32_t magic;                        // 'FWA1'
+    uint32_t gen, size, crc;
+    uint32_t seed;
+    int16_t icon;                          // FIG_ICON_*
+    uint8_t bg;                            // it exports frame() or start(): loaded at boot, not only when opened
+    char id[FIG_WASM_ID_MAX + 1];
+    char name[24];
+} manifest_t;
+#define MAGIC 0x31415746u
+
+typedef struct {
+    bool used;
+    manifest_t m;
+    fig_app_t app;
+    fig_screen_t scr;
+    bool hasExport[NX];
+    uint8_t *code;                         // the module's bytes (PSRAM; WAMR keeps pointers into them)
+    wasm_module_t mod;
+    wasm_module_inst_t inst;
+    wasm_exec_env_t env;
+    wasm_function_inst_t fn[NX];
+    bool trapped;
+    char why[96];                          // the trap, as the notification says it
+    double goneAt;                         // when its screen left the stack (unload after IDLE_UNLOAD_S)
+    char edge[32];
+    int edgeIcon;
+    bool damaged;                          // the stored module failed its check: listed, never run
+    bool closeReq;                         // it called fig_close()
+    bool loadReq;                          // load it when its screen has gone (an update of an app with background work)
+    uint32_t nCall[NX], usMax[NX];         // each callback's time, for `app stats ID` (measured on the board)
+    uint64_t usSum[NX];
+} slot_t;
+
+static slot_t *S;                          // [FIG_WASM_MAX], PSRAM
+static bool rtUp, rtFailed;
+static slot_t *cur;                        // the slot whose callback runs now
+static const fig_xf_t *curF;               // inside draw: its transform and alpha
+static float curA;
+static int64_t deadline;                   // esp_timer us: the callback's time
+
+// ----- the runtime: its memory in PSRAM -----
+static void *w_malloc(unsigned n) { return heap_caps_malloc(n ? n : 1, MALLOC_CAP_SPIRAM); }
+static void *w_realloc(void *p, unsigned n) { return heap_caps_realloc(p, n ? n : 1, MALLOC_CAP_SPIRAM); }
+static void w_free(void *p) { heap_caps_free(p); }
+
+/// A host call past the callback's time: a trap (the app's call ends when this returns).
+static bool late(wasm_exec_env_t e)
+{
+    if (esp_timer_get_time() <= deadline) return false;
+    wasm_runtime_set_exception(wasm_runtime_get_module_inst(e), "figos: the callback ran past its time");
+    return true;
+}
+/// The calling app's slot, or NULL past the callback's time. Every import that does work asks for it, so a callback
+/// looping on host calls ends at its time.
+static slot_t *slot_of(wasm_exec_env_t e) { return e && !late(e) ? wasm_runtime_get_user_data(e) : NULL; }
+
+// ----- imports: drawing -----
+static const fig_theme_t *theme_of(slot_t *s) { (void)s; return fig_theme(); }
+static fig_color_t role(int c)
+{
+    const fig_theme_t *t = theme_of(cur);
+    switch (c) {
+    case 0: return t->primary;               case 1: return t->onPrimary;
+    case 2: return t->primaryContainer;      case 3: return t->onPrimaryContainer;
+    case 4: return t->primaryDim;            case 5: return t->tertiary;
+    case 6: return t->onTertiary;            case 7: return t->surfaceContainerLow;
+    case 8: return t->surfaceContainer;      case 9: return t->surfaceContainerHigh;
+    case 10: return t->onSurface;            case 11: return t->onSurfaceVariant;
+    case 12: return t->outline;              case 13: return t->outlineVariant;
+    case 14: return t->error;                case 15: return t->onError;
+    case 16: return t->errorContainer;       case 17: return t->onErrorContainer;
+    case 18: return t->track;                case 19: return t->success;
+    case 20: return t->warning;              case 21: return t->info;
+    default: return (fig_color_t){ 0, 0, 0 };
+    }
+}
+static const fig_text_style_t *type_role(int t)
+{
+    static const fig_text_style_t *const T[] = {
+        &FIG_TYPE_DISPLAY_LARGE, &FIG_TYPE_DISPLAY_MEDIUM, &FIG_TYPE_DISPLAY_SMALL, &FIG_TYPE_TITLE_LARGE, &FIG_TYPE_TITLE_MEDIUM,
+        &FIG_TYPE_TITLE_SMALL, &FIG_TYPE_LABEL_LARGE, &FIG_TYPE_LABEL_MEDIUM, &FIG_TYPE_LABEL_SMALL, &FIG_TYPE_BODY_LARGE,
+        &FIG_TYPE_BODY_MEDIUM, &FIG_TYPE_BODY_SMALL, &FIG_TYPE_NUMERAL_EXTRA_LARGE, &FIG_TYPE_NUMERAL_LARGE,
+        &FIG_TYPE_NUMERAL_MEDIUM, &FIG_TYPE_NUMERAL_SMALL, &FIG_TYPE_NUMERAL_EXTRA_SMALL,
+    };
+    return t >= 0 && t < (int)(sizeof T / sizeof T[0]) ? T[t] : &FIG_TYPE_BODY_MEDIUM;
+}
+// the SDK's icons (figos_app.h FIG_I_*), a stable subset of the OS's, and their manifest names
+static const struct { const char *name; int icon; } ICONS[] = {
+    { "none", FIG_ICON_NONE }, { "check", FIG_ICON_CHECK }, { "close", FIG_ICON_CLOSE }, { "add", FIG_ICON_ADD },
+    { "remove", FIG_ICON_REMOVE }, { "play", FIG_ICON_PLAY }, { "pause", FIG_ICON_PAUSE }, { "stop", FIG_ICON_STOP },
+    { "refresh", FIG_ICON_REFRESH }, { "settings", FIG_ICON_SETTINGS }, { "info", FIG_ICON_INFO }, { "timer", FIG_ICON_TIMER },
+    { "list", FIG_ICON_LIST }, { "edit", FIG_ICON_EDIT }, { "trophy", FIG_ICON_TROPHY }, { "target", FIG_ICON_TARGET },
+    { "grid", FIG_ICON_GRID }, { "bolt", FIG_ICON_BOLT }, { "coffee", FIG_ICON_COFFEE }, { "music_note", FIG_ICON_MUSIC_NOTE },
+    { "lightbulb", FIG_ICON_LIGHTBULB }, { "undo", FIG_ICON_UNDO }, { "sunny", FIG_ICON_SUNNY }, { "lock", FIG_ICON_LOCK },
+};
+#define NICONS ((int)(sizeof ICONS / sizeof ICONS[0]))
+static int icon_of(int i) { return i >= 0 && i < NICONS ? ICONS[i].icon : FIG_ICON_NONE; }
+
+static bool drawing(wasm_exec_env_t e) { return curF && !late(e); }
+static bool num_ok(float v) { return v == v && v > -1e5f && v < 1e5f; }   // (NaN and far-off coordinates: nothing drawn)
+static void h_fill_rrect(wasm_exec_env_t e, float x, float y, float w, float h, float r, int c, float a)
+{
+    if (!drawing(e) || !num_ok(x) || !num_ok(y) || !num_ok(w) || !num_ok(h) || !num_ok(r)) return;
+    fig_rrect(curF, x, y, w, h, r, role(c), curA * (a < 0 ? 0 : a > 1 ? 1 : a));
+}
+static void h_fill_circle(wasm_exec_env_t e, float x, float y, float r, int c, float a)
+{
+    if (!drawing(e) || !num_ok(x) || !num_ok(y) || !num_ok(r)) return;
+    fig_circle(curF, x, y, r, role(c), curA * (a < 0 ? 0 : a > 1 ? 1 : a));
+}
+static void h_arc(wasm_exec_env_t e, float x, float y, float r, float w, float d0, float d1, int c, float a)
+{
+    if (!drawing(e) || !num_ok(x) || !num_ok(y) || !num_ok(r) || !num_ok(w) || !num_ok(d0) || !num_ok(d1)) return;
+    const float k = curF->k, rad = 3.14159265f / 180;
+    fig_gfx_arc(FIG_X(curF, x), FIG_Y(curF, y), r * k, w * k, d0 * rad, d1 * rad, role(c), curA * (a < 0 ? 0 : a > 1 ? 1 : a));
+}
+static void h_line(wasm_exec_env_t e, float x0, float y0, float x1, float y1, float w, int c, float a)
+{
+    if (!drawing(e) || !num_ok(x0) || !num_ok(y0) || !num_ok(x1) || !num_ok(y1) || !num_ok(w)) return;
+    fig_gfx_line(FIG_X(curF, x0), FIG_Y(curF, y0), FIG_X(curF, x1), FIG_Y(curF, y1), w * curF->k, role(c), curA * (a < 0 ? 0 : a > 1 ? 1 : a));
+}
+static void cstr(char *out, int cap, const char *s, int n) { if (n < 0) n = 0; if (n > cap - 1) n = cap - 1; memcpy(out, s, (size_t)n); out[n] = 0; }
+static float h_text(wasm_exec_env_t e, int t, const char *s, int n, float x, float y, int align, int c, float a)
+{
+    if (!drawing(e) || !num_ok(x) || !num_ok(y)) return 0;
+    char b[128];
+    cstr(b, sizeof b, s, n);
+    const fig_text_style_t *st = type_role(t);
+    fig_color_t col = role(c);
+    float al = curA * (a < 0 ? 0 : a > 1 ? 1 : a);
+    if (align == 3) { fig_text_mid(st, b, curF, x, y, col, al); return fig_text_width(st, b); }
+    if (align == 1) return fig_text_c(st, b, curF, x, y, col, al);
+    if (align == 2) { float w = fig_text_width(st, b); fig_text(st, b, curF, x - w, y, col, al); return w; }
+    return fig_text(st, b, curF, x, y, col, al);
+}
+static float h_text_width(wasm_exec_env_t e, int t, const char *s, int n) { if (late(e)) return 0; char b[128]; cstr(b, sizeof b, s, n); return fig_text_width(type_role(t), b); }
+static void h_icon(wasm_exec_env_t e, int i, float x, float y, float sz, int c, float a)
+{
+    if (!drawing(e) || !num_ok(x) || !num_ok(y) || !num_ok(sz) || sz < 0 || sz > 466) return;
+    fig_icon(curF, icon_of(i), x, y, sz, role(c), curA * (a < 0 ? 0 : a > 1 ? 1 : a));
+}
+static void h_edge_button(wasm_exec_env_t e, const char *s, int n, int icon)
+{
+    slot_t *sl = slot_of(e);
+    if (!sl) return;
+    cstr(sl->edge, sizeof sl->edge, s, n);
+    sl->edgeIcon = icon > 0 ? icon_of(icon) : -1;
+}
+// ----- imports: the screen, time -----
+static int h_display_size(wasm_exec_env_t e) { return FIG_W; }
+static double h_now(wasm_exec_env_t e) { late(e); return fig_now(); }
+static int h_clock(wasm_exec_env_t e)
+{
+    if (late(e)) return -1;
+    time_t t = time(NULL);
+    if (t < 1700000000) return -1;                   // not set yet
+    struct tm tm;
+    localtime_r(&t, &tm);
+    return tm.tm_hour * 3600 + tm.tm_min * 60 + tm.tm_sec;
+}
+static void h_wake_at(wasm_exec_env_t e, double t) { slot_t *s = slot_of(e); if (s) fig_wake_at(&s->app, t != t ? -1 : t); }
+static void h_keep_on(wasm_exec_env_t e, int on) { slot_t *s = slot_of(e); if (s) fig_screen_keep_on(&s->app, on != 0); }
+static void h_close(wasm_exec_env_t e) { slot_t *s = slot_of(e); if (s) s->closeReq = true; }
+static void h_log(wasm_exec_env_t e, const char *s, int n)
+{
+    slot_t *sl = slot_of(e);
+    if (!sl) return;
+    char b[120];
+    cstr(b, sizeof b, s, n);
+    for (char *p = b; *p; p++) if ((unsigned char)*p < ' ') *p = ' ';
+    ESP_LOGI(TAG, "%s: %s", sl ? sl->m.id : "?", b);
+}
+// ----- imports: the lights round the edge (fig_hw.h; nothing on a board without them) -----
+static int h_leds_count(wasm_exec_env_t e) { return fig_leds_count(); }
+static float h_leds_angle(wasm_exec_env_t e, int i) { return fig_leds_angle(i); }
+static void h_leds_begin(wasm_exec_env_t e) { slot_t *s = slot_of(e); if (s) fig_leds_begin(&s->app); }
+static void h_leds_point(wasm_exec_env_t e, float a, int rgb, float level)
+{
+    slot_t *s = slot_of(e);
+    if (s && a == a && level == level) fig_leds_point(&s->app, a, (uint32_t)rgb & 0xFFFFFF, level);
+}
+static void h_leds_arc(wasm_exec_env_t e, float a, float h, int rgb, float level)
+{
+    slot_t *s = slot_of(e);
+    if (s && a == a && h == h && level == level) fig_leds_arc(&s->app, a, h, (uint32_t)rgb & 0xFFFFFF, level);
+}
+static void h_leds_release(wasm_exec_env_t e) { slot_t *s = slot_of(e); if (s) fig_leds_set(&s->app, NULL, 0); }
+// ----- imports: its data -----
+static bool key_from(char k[FSTORE_KEY], const char *s, int n)
+{
+    if (n < 1 || n >= FSTORE_KEY) return false;
+    memcpy(k, s, (size_t)n); k[n] = 0;
+    if (memchr(k, 0, (size_t)n) || k[0] == 0x01) return false;
+    return true;
+}
+static int h_store_get(wasm_exec_env_t e, const char *ks, int kn, uint8_t *buf, int cap)
+{
+    slot_t *s = slot_of(e);
+    char k[FSTORE_KEY];
+    if (!s || !key_from(k, ks, kn) || cap < 0) return FIG_ERR_ARG;
+    int len = 0;
+    fig_err_t r = fig_store_get(&s->app, k, buf, cap, &len);
+    return r == FIG_OK ? len : r;
+}
+static int h_store_put(wasm_exec_env_t e, const char *ks, int kn, const uint8_t *v, int len)
+{
+    slot_t *s = slot_of(e);
+    char k[FSTORE_KEY];
+    if (!s || !key_from(k, ks, kn) || len < 0 || len > FIG_STORE_VALUE_MAX) return FIG_ERR_ARG;
+    return fig_store_put(&s->app, k, v, len);
+}
+static int h_store_delete(wasm_exec_env_t e, const char *ks, int kn)
+{
+    slot_t *s = slot_of(e);
+    char k[FSTORE_KEY];
+    if (!s || !key_from(k, ks, kn)) return FIG_ERR_ARG;
+    return fig_store_delete(&s->app, k);
+}
+static int h_setting_get(wasm_exec_env_t e, const char *ks, int kn, char *out, int cap)
+{
+    slot_t *s = slot_of(e);
+    char k[32], v[128];
+    if (!s || kn < 1 || kn > FIG_SETTINGS_KEY_MAX || cap < 0) return -1;
+    cstr(k, sizeof k, ks, kn);
+    if (!fig_settings_get(&s->app, k, v, sizeof v)) return -1;
+    int n = (int)strlen(v);
+    memcpy(out, v, (size_t)(n < cap ? n : cap));
+    return n;
+}
+static int h_setting_set(wasm_exec_env_t e, const char *ks, int kn, const char *vs, int vn)
+{
+    slot_t *s = slot_of(e);
+    char k[32], v[128];
+    if (!s || kn < 1 || kn > FIG_SETTINGS_KEY_MAX || vn < 0 || vn >= (int)sizeof v) return 0;
+    cstr(k, sizeof k, ks, kn);
+    cstr(v, sizeof v, vs, vn);
+    return fig_settings_set(&s->app, k, v) ? 1 : 0;
+}
+
+// "*~": a pointer and the length after it, the whole range checked against the app's memory before the call. (Copied
+// to PSRAM when the runtime starts: WAMR keeps the table and may sort it, and statics are internal RAM.)
+static const NativeSymbol NATIVES[] = {
+    { "fill_rrect", (void *)h_fill_rrect, "(fffffif)", NULL },
+    { "fill_circle", (void *)h_fill_circle, "(fffif)", NULL },
+    { "arc", (void *)h_arc, "(ffffffif)", NULL },
+    { "line", (void *)h_line, "(fffffif)", NULL },
+    { "text", (void *)h_text, "(i*~ffiif)f", NULL },
+    { "text_width", (void *)h_text_width, "(i*~)f", NULL },
+    { "icon", (void *)h_icon, "(ifffif)", NULL },
+    { "edge_button", (void *)h_edge_button, "(*~i)", NULL },
+    { "display_size", (void *)h_display_size, "()i", NULL },
+    { "now", (void *)h_now, "()F", NULL },
+    { "clock", (void *)h_clock, "()i", NULL },
+    { "wake_at", (void *)h_wake_at, "(F)", NULL },
+    { "keep_on", (void *)h_keep_on, "(i)", NULL },
+    { "close", (void *)h_close, "()", NULL },
+    { "log", (void *)h_log, "(*~)", NULL },
+    { "leds_count", (void *)h_leds_count, "()i", NULL },
+    { "leds_angle", (void *)h_leds_angle, "(i)f", NULL },
+    { "leds_begin", (void *)h_leds_begin, "()", NULL },
+    { "leds_point", (void *)h_leds_point, "(fif)", NULL },
+    { "leds_arc", (void *)h_leds_arc, "(ffif)", NULL },
+    { "leds_release", (void *)h_leds_release, "()", NULL },
+    { "store_get", (void *)h_store_get, "(*~*~)i", NULL },
+    { "store_put", (void *)h_store_put, "(*~*~)i", NULL },
+    { "store_delete", (void *)h_store_delete, "(*~)i", NULL },
+    { "setting_get", (void *)h_setting_get, "(*~*~)i", NULL },
+    { "setting_set", (void *)h_setting_set, "(*~*~)i", NULL },
+};
+#define NNATIVES ((int)(sizeof NATIVES / sizeof NATIVES[0]))
+
+static bool runtime(void)
+{
+    if (rtUp || rtFailed) return rtUp;
+    RuntimeInitArgs a;
+    memset(&a, 0, sizeof a);
+    a.mem_alloc_type = Alloc_With_Allocator;
+    a.mem_alloc_option.allocator.malloc_func = (void *)w_malloc;
+    a.mem_alloc_option.allocator.realloc_func = (void *)w_realloc;
+    a.mem_alloc_option.allocator.free_func = (void *)w_free;
+    NativeSymbol *nat = heap_caps_malloc(sizeof NATIVES, MALLOC_CAP_SPIRAM);
+    if (!nat) { rtFailed = true; return false; }
+    memcpy(nat, NATIVES, sizeof NATIVES);
+    a.native_module_name = "figos";
+    a.native_symbols = nat;
+    a.n_native_symbols = NNATIVES;
+    rtUp = wasm_runtime_full_init(&a);
+    rtFailed = !rtUp;
+    if (rtUp) wasm_runtime_set_log_level(WASM_LOG_LEVEL_ERROR);   // (its warnings: a module's, said by this file instead)
+    if (!rtUp) ESP_LOGW(TAG, "the WebAssembly runtime didn't start: installed apps can't run");
+    return rtUp;
+}
+
+// ----- the manifest: the module's custom section "figos_app", read without running it -----
+static bool leb(const uint8_t *b, uint32_t n, uint32_t *i, uint32_t *v)
+{
+    uint32_t r = 0;
+    for (int s = 0; s < 35; s += 7) {
+        if (*i >= n) return false;
+        uint8_t c = b[(*i)++];
+        r |= (uint32_t)(c & 0x7f) << s;
+        if (!(c & 0x80)) { *v = r; return true; }
+    }
+    return false;
+}
+static bool id_ok(const char *id)
+{
+    size_t n = strlen(id);
+    if (!n || n > FIG_WASM_ID_MAX || id[0] < 'a' || id[0] > 'z') return false;
+    for (size_t i = 0; i < n; i++) { char c = id[i]; if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) return false; }
+    return true;
+}
+/// The manifest's fields into m (no gen, size or crc yet). NULL, or why not.
+static const char *manifest_read(const uint8_t *b, uint32_t n, manifest_t *m)
+{
+    if (n < 8 || memcmp(b, "\0asm\1\0\0\0", 8)) return "it isn't a WebAssembly module";
+    memset(m, 0, sizeof *m);
+    uint32_t i = 8;
+    const char *sec = NULL; uint32_t secn = 0;
+    while (i < n) {
+        uint8_t id = b[i++];
+        uint32_t len, end;
+        if (!leb(b, n, &i, &len) || len > n - i) return "it's cut short";
+        end = i + len;
+        // WAMR runs a start function, and the exports below, inside instantiate, where no instruction limit applies
+        if (id == 8) return "it has a start function, which figOS doesn't run";
+        if (id == 7) {
+            uint32_t ne, j = i;
+            if (!leb(b, end, &j, &ne)) return "a section is damaged";
+            for (uint32_t k = 0; k < ne; k++) {
+                uint32_t nl, idx;
+                if (!leb(b, end, &j, &nl) || nl > end - j || end - j - nl < 1) return "a section is damaged";
+                const char *nm = (const char *)b + j;
+                if ((nl == 18 && !memcmp(nm, "__post_instantiate", 18)) || (nl == 17 && !memcmp(nm, "__wasm_call_ctors", 17))
+                    || (nl == 11 && !memcmp(nm, "_initialize", 11)))
+                    return "it has a start function, which figOS doesn't run";
+                j += nl + 1;                             // (the name, then the export's kind)
+                if (!leb(b, end, &j, &idx)) return "a section is damaged";
+            }
+        }
+        if (id == 0) {
+            uint32_t nl, j = i;
+            if (!leb(b, end, &j, &nl) || nl > end - j) return "a section is damaged";
+            if (nl == 9 && !memcmp(b + j, "figos_app", 9)) { sec = (const char *)b + j + nl; secn = end - (j + nl); }
+        }
+        i = end;
+    }
+    if (!sec) return "it has no figOS manifest (FIG_APP in figos_app.h)";
+    char abi[8] = "", seed[16] = "", icon[24] = "";
+    for (uint32_t p = 0; p < secn;) {
+        uint32_t q = p;
+        while (q < secn && sec[q] != '\n') q++;
+        const char *l = sec + p; uint32_t ln = q - p;
+        const char *eq = memchr(l, '=', ln);
+        if (eq) {
+            uint32_t kn = (uint32_t)(eq - l), vn = ln - kn - 1;
+            char *dst = NULL; uint32_t cap = 0;
+            if (kn == 3 && !memcmp(l, "abi", 3)) { dst = abi; cap = sizeof abi; }
+            else if (kn == 2 && !memcmp(l, "id", 2)) { dst = m->id; cap = sizeof m->id; }
+            else if (kn == 4 && !memcmp(l, "name", 4)) { dst = m->name; cap = sizeof m->name; }
+            else if (kn == 4 && !memcmp(l, "seed", 4)) { dst = seed; cap = sizeof seed; }
+            else if (kn == 4 && !memcmp(l, "icon", 4)) { dst = icon; cap = sizeof icon; }
+            if (dst) { if (vn >= cap) return "a manifest field is too long"; memcpy(dst, eq + 1, vn); dst[vn] = 0; }
+        }
+        p = q + 1;
+    }
+    if (strcmp(abi, "1")) return "it was built for another figOS (ABI)";
+    if (!id_ok(m->id)) return "its id must be a-z, 0-9, _ or - (a letter first, at most 15)";
+    if (!m->name[0]) return "it has no name";
+    for (char *p = m->name; *p; p++) if ((unsigned char)*p < ' ') return "its name has a control character";
+    char *endp;
+    unsigned long sv = strtoul(seed, &endp, 16);
+    if (!seed[0] || *endp || sv > 0xFFFFFF) return "its seed must be a colour in hex (D97757)";
+    m->seed = (uint32_t)sv;
+    m->icon = FIG_ICON_APPS;
+    for (int k = 0; k < NICONS; k++) if (!strcmp(icon, ICONS[k].name)) m->icon = (int16_t)ICONS[k].icon;
+    return NULL;
+}
+
+// ----- the slots' callbacks: trampolines, one set per slot -----
+static void unload(slot_t *s);
+static bool call(slot_t *s, int x, int argc, uint32_t *args)
+{
+    if (!s->inst || s->trapped || !s->fn[x]) return false;
+    uint32_t argv[8] = { 0 };                        // (room for the arguments and any result: never NULL)
+    for (int i = 0; i < argc && i < 8; i++) argv[i] = args[i];
+    slot_t *was = cur;
+    cur = s;
+    deadline = esp_timer_get_time() + BUDGET_MS * 1000;
+    wasm_runtime_set_instruction_count_limit(s->env, BUDGET_OPS);
+    int64_t t0 = esp_timer_get_time();
+    bool ok = wasm_runtime_call_wasm(s->env, s->fn[x], argc, argv);
+    uint32_t us = (uint32_t)(esp_timer_get_time() - t0);
+    s->nCall[x]++; s->usSum[x] += us; if (us > s->usMax[x]) s->usMax[x] = us;
+    if (ok && args) args[0] = argv[0];
+    cur = was;
+    if (!ok) {
+        const char *ex = wasm_runtime_get_exception(s->inst);
+        ex = ex ? ex : "?";
+        const char *why = strstr(ex, "out of bounds") ? "It went outside its memory."
+                        : strstr(ex, "unreachable") ? "It hit an error it can't get past."
+                        : strstr(ex, "stack overflow") || strstr(ex, "stack exhausted") ? "It ran out of stack."
+                        : strstr(ex, "instruction limit") || strstr(ex, "past its time") ? "It took too long to answer."
+                        : strstr(ex, "divide by zero") || strstr(ex, "integer overflow") ? "It divided by zero."
+                        : "It stopped with an error.";
+        snprintf(s->why, sizeof s->why, "%s", why);
+        ESP_LOGW(TAG, "%s: trap in %s() after %lu us: %s", s->m.id, XNAME[x], (unsigned long)us, ex);
+        s->trapped = true;
+    }
+    return ok;
+}
+static uint32_t fbits(float v) { uint32_t u; memcpy(&u, &v, 4); return u; }
+static bool load(slot_t *s);
+
+static void t_enter(slot_t *s) { s->edge[0] = 0; s->edgeIcon = -1; if (!s->inst) load(s); call(s, X_ENTER, 0, NULL); }
+static void t_step(slot_t *s, float dt) { uint32_t a[1] = { fbits(dt) }; call(s, X_STEP, 1, a); }
+static void t_draw(slot_t *s, const fig_xf_t *f, float a)
+{
+    if (!s->inst || s->trapped) {                     // (a damaged module, or the frame before it closes)
+        fig_text_c(&FIG_TYPE_BODY_MEDIUM, s->damaged ? "This app is damaged. Install it again." : "", f, 233, 220, fig_theme()->onSurfaceVariant, a);
+        return;
+    }
+    curF = f; curA = a;
+    call(s, X_DRAW, 0, NULL);
+    curF = NULL;
+}
+static void t_tap(slot_t *s, float x, float y) { uint32_t a[2] = { fbits(x), fbits(y) }; call(s, X_TAP, 2, a); }
+static void t_press(slot_t *s, float x, float y, bool d) { uint32_t a[3] = { fbits(x), fbits(y), d ? 1u : 0u }; call(s, X_PRESS, 3, a); }
+static bool t_drag(slot_t *s, int ph, int ax, float dx, float dy, float v)
+{
+    uint32_t a[5] = { (uint32_t)ph, (uint32_t)ax, fbits(dx), fbits(dy), fbits(v) };
+    return call(s, X_DRAG, 5, a) && a[0] != 0;
+}
+static bool t_top_press(slot_t *s) { uint32_t a[1] = { 0 }; return call(s, X_TOP_PRESS, 0, a) && a[0] != 0; }
+static const char *t_edge_action(slot_t *s, int *icon, bool *tonal) { if (!s->edge[0] || s->trapped) return NULL; *icon = s->edgeIcon; return s->edge; }
+static void t_edge_tap(slot_t *s) { call(s, X_EDGE_TAP, 0, NULL); }
+static void t_open(slot_t *s) { fig_nav_push(&s->scr, FIG_ENTER_PUSH); }
+static void t_frame(slot_t *s, float dt)
+{
+    if (s->trapped || s->closeReq) {                 // close it here, on the frame loop (never inside a draw)
+        if (fig_nav_moving()) return;                 // (a transition: nav takes no back now; the next frame)
+        bool trapped = s->trapped;
+        s->closeReq = false;
+        if (fig_nav_on_stack(&s->scr)) {
+            if (fig_nav_top() == &s->scr && fig_nav_depth() > 1) fig_nav_back();
+            else fig_nav_home();
+        }
+        if (trapped) {
+            char title[48];
+            snprintf(title, sizeof title, "%s stopped", s->m.name);
+            fig_notify(NULL, title, s->why, NULL, NULL);
+            unload(s);
+        }
+        return;
+    }
+    if (!s->inst) {                                  // an updated app with background work: loaded once its old screen went
+        if (s->loadReq && !fig_nav_on_stack(&s->scr)) { s->loadReq = false; load(s); }
+        return;
+    }
+    if (s->fn[X_FRAME]) { uint32_t a[1] = { fbits(dt) }; call(s, X_FRAME, 1, a); return; }
+    // nothing to run in the background: unloaded a while after its screen went (PSRAM back), loaded again on open
+    if (fig_nav_on_stack(&s->scr)) s->goneAt = -1;
+    else if (s->goneAt < 0) s->goneAt = fig_now();
+    else if (fig_now() - s->goneAt > IDLE_UNLOAD_S) unload(s);
+}
+
+#define T(k) \
+    static void e##k(void) { t_enter(&S[k]); } \
+    static void st##k(float dt) { t_step(&S[k], dt); } \
+    static void d##k(const fig_xf_t *f, float a) { t_draw(&S[k], f, a); } \
+    static void ta##k(float x, float y) { t_tap(&S[k], x, y); } \
+    static void p##k(float x, float y, bool d) { t_press(&S[k], x, y, d); } \
+    static bool dr##k(int ph, int ax, float dx, float dy, float v) { return t_drag(&S[k], ph, ax, dx, dy, v); } \
+    static bool tp##k(void) { return t_top_press(&S[k]); } \
+    static const char *ea##k(int *i, bool *t) { return t_edge_action(&S[k], i, t); } \
+    static void et##k(void) { t_edge_tap(&S[k]); } \
+    static void o##k(void) { t_open(&S[k]); } \
+    static void f##k(float dt) { t_frame(&S[k], dt); }
+T(0) T(1) T(2) T(3) T(4) T(5) T(6) T(7) T(8) T(9) T(10) T(11) T(12) T(13) T(14) T(15)
+#define R(k) { e##k, st##k, d##k, ta##k, p##k, dr##k, tp##k, ea##k, et##k, o##k, f##k }
+static const struct {
+    void (*enter)(void); void (*step)(float); void (*draw)(const fig_xf_t *, float); void (*tap)(float, float);
+    void (*press)(float, float, bool); bool (*drag)(int, int, float, float, float); bool (*top_press)(void);
+    const char *(*edge_action)(int *, bool *); void (*edge_tap)(void); void (*open)(void); void (*frame)(float);
+} TR[FIG_WASM_MAX] = { R(0), R(1), R(2), R(3), R(4), R(5), R(6), R(7), R(8), R(9), R(10), R(11), R(12), R(13), R(14), R(15) };
+
+static void slot_fill(slot_t *s)
+{
+    int k = (int)(s - S);
+    s->app = (fig_app_t){ .id = s->m.id, .name = s->m.name, .icon = s->m.icon, .seed = s->m.seed,
+                          .on_frame = TR[k].frame, .on_open = TR[k].open };
+    s->scr = (fig_screen_t){ .name = s->m.id, .app = &s->app, .enter = TR[k].enter, .step = TR[k].step, .draw = TR[k].draw,
+                             .tap = TR[k].tap, .press = TR[k].press, .drag = TR[k].drag, .top_press = TR[k].top_press,
+                             .edge_action = TR[k].edge_action, .edge_tap = TR[k].edge_tap };
+    s->goneAt = -1;
+}
+
+// ----- the store -----
+static fstore_t *store(void) { return fig__store(); }
+static void mkey(char k[FSTORE_KEY], const char *id) { snprintf(k, FSTORE_KEY, "a.%.15s", id); }
+static void ckey(char k[FSTORE_KEY], const char *id, uint32_t gen, int n)   // "c." id (≤ 15) "." gen "." n: ≤ 30 bytes
+{
+    snprintf(k, FSTORE_KEY, "c.%.15s.%08lx.%03u", id, (unsigned long)gen, (unsigned)n % 1000u);
+}
+static int nchunks(uint32_t size) { return (int)((size + CHUNK - 1) / CHUNK); }
+
+/// The module's bytes, read and checked (size and CRC against the manifest). NULL: missing or damaged.
+static uint8_t *module_read(const manifest_t *m)
+{
+    fstore_t *st = store();
+    if (!st || !m->size || m->size > FIG_WASM_SIZE_MAX) return NULL;
+    uint8_t *b = heap_caps_malloc(m->size, MALLOC_CAP_SPIRAM);
+    if (!b) return NULL;
+    for (int i = 0, n = nchunks(m->size); i < n; i++) {
+        char k[FSTORE_KEY];
+        ckey(k, m->id, m->gen, i);
+        uint32_t want = i < n - 1 ? CHUNK : m->size - (uint32_t)i * CHUNK;
+        if (fstore_get(st, OWNER, k, b + (size_t)i * CHUNK, (int)want) != (int)want) { heap_caps_free(b); return NULL; }
+    }
+    if (esp_rom_crc32_le(0, b, m->size) != m->crc) { heap_caps_free(b); return NULL; }
+    return b;
+}
+
+static void unload(slot_t *s)
+{
+    if (s->env) wasm_runtime_destroy_exec_env(s->env);
+    if (s->inst) wasm_runtime_deinstantiate(s->inst);
+    if (s->mod) wasm_runtime_unload(s->mod);
+    heap_caps_free(s->code);
+    s->env = NULL; s->inst = NULL; s->mod = NULL; s->code = NULL;
+    memset(s->fn, 0, sizeof s->fn);
+    s->trapped = false;
+    s->goneAt = -1;
+}
+
+static bool sig_ok(wasm_module_inst_t inst, wasm_function_inst_t f, const char *sig)
+{
+    const char *colon = strchr(sig, ':');
+    uint32_t np = (uint32_t)(colon - sig), nr = (uint32_t)strlen(colon + 1);
+    if (wasm_func_get_param_count(f, inst) != np || wasm_func_get_result_count(f, inst) != nr) return false;
+    wasm_valkind_t t[8];
+    wasm_func_get_param_types(f, inst, t);
+    for (uint32_t i = 0; i < np; i++) if (t[i] != (sig[i] == 'i' ? WASM_I32 : WASM_F32)) return false;
+    wasm_func_get_result_types(f, inst, t);
+    for (uint32_t i = 0; i < nr; i++) if (t[i] != (colon[1 + i] == 'i' ? WASM_I32 : WASM_F32)) return false;
+    return true;
+}
+
+/// Loads, checks and instantiates a module from its bytes (taken: freed with the slot, or on failure); runs its start()
+/// when asked. NULL, or why not.
+static const char *open_module(slot_t *s, uint8_t *code, uint32_t size, bool run_start)
+{
+    char err[128];
+    if (!runtime()) { heap_caps_free(code); return "the runtime didn't start"; }
+    s->code = code;
+    s->mod = wasm_runtime_load(code, size, err, sizeof err);
+    if (!s->mod) { ESP_LOGW(TAG, "%s: load: %s", s->m.id, err); unload(s); return "it isn't a valid module"; }
+    // every import is one figOS has (ABI 1), with its signature: a module that needs anything else is refused, not
+    // trapped later
+    int ni = wasm_runtime_get_import_count(s->mod);
+    for (int i = 0; i < ni; i++) {
+        wasm_import_t im;
+        wasm_runtime_get_import_type(s->mod, i, &im);
+        bool known = im.kind == WASM_IMPORT_EXPORT_KIND_FUNC && im.module_name && !strcmp(im.module_name, "figos") && im.linked;
+        if (!known) {
+            ESP_LOGW(TAG, "%s: imports %s.%s, which figOS doesn't have (or with another signature)", s->m.id,
+                     im.module_name ? im.module_name : "?", im.name ? im.name : "?");
+            unload(s);
+            return "it needs something figOS doesn't have";
+        }
+    }
+    InstantiationArgs ia;
+    memset(&ia, 0, sizeof ia);
+    ia.default_stack_size = STACK;
+    ia.host_managed_heap_size = 0;
+    ia.max_memory_pages = MEM_PAGES_MAX;
+    s->inst = wasm_runtime_instantiate_ex(s->mod, &ia, err, sizeof err);
+    if (!s->inst) { ESP_LOGW(TAG, "%s: instantiate: %s", s->m.id, err); unload(s); return "it asks for more memory than an app gets (256 KB)"; }
+    wasm_memory_inst_t mem = wasm_runtime_get_default_memory(s->inst);
+    if (mem && wasm_memory_get_cur_page_count(mem) > MEM_PAGES_MAX) { unload(s); return "it asks for more memory than an app gets (256 KB)"; }
+    s->env = wasm_runtime_create_exec_env(s->inst, STACK);
+    if (!s->env) { unload(s); return "no memory to run it"; }
+    wasm_runtime_set_user_data(s->env, s);
+    for (int x = 0; x < NX; x++) {
+        s->fn[x] = wasm_runtime_lookup_function(s->inst, XNAME[x]);
+        if (s->fn[x] && !sig_ok(s->inst, s->fn[x], XSIG[x])) {
+            ESP_LOGW(TAG, "%s: its %s() has another signature than figos_app.h's", s->m.id, XNAME[x]);
+            unload(s);
+            return "one of its callbacks has the wrong signature (figos_app.h)";
+        }
+    }
+    s->trapped = false;
+    if (run_start && s->fn[X_START]) {
+        call(s, X_START, 0, NULL);
+        if (s->trapped) snprintf(s->why, sizeof s->why, "It stopped as it started.");
+    }
+    return NULL;
+}
+static bool load(slot_t *s)
+{
+    if (s->inst) return true;
+    if (s->damaged) return false;
+    uint8_t *b = module_read(&s->m);
+    if (!b) { s->damaged = true; ESP_LOGW(TAG, "%s: its module is missing or damaged: not run", s->m.id); return false; }
+    const char *why = open_module(s, b, s->m.size, true);
+    if (why) { ESP_LOGW(TAG, "%s: %s", s->m.id, why); s->damaged = true; return false; }
+    return true;
+}
+
+// ----- the list: manifests at boot, the sweep -----
+static slot_t *slot_find(const char *id) { for (int i = 0; S && i < FIG_WASM_MAX; i++) if (S[i].used && !strcmp(S[i].m.id, id)) return &S[i]; return NULL; }
+static slot_t *slot_free(void) { for (int i = 0; S && i < FIG_WASM_MAX; i++) if (!S[i].used) return &S[i]; return NULL; }
+
+typedef struct { char (*keys)[FSTORE_KEY]; int n, cap; } keylist_t;
+static void collect(const char *key, uint32_t len, void *ctx)
+{
+    keylist_t *L = ctx;
+    if (L->n < L->cap) snprintf(L->keys[L->n++], FSTORE_KEY, "%s", key);
+}
+static int keys_of(const char *prefix, keylist_t *L)
+{
+    L->n = 0;
+    fstore_t *st = store();
+    if (!st || !L->keys) return 0;
+    fstore_keys(st, OWNER, prefix, collect, L);
+    return L->n;
+}
+/// Deletes keys, 16 a transaction.
+static int delete_keys(char (*keys)[FSTORE_KEY], int n)
+{
+    fstore_t *st = store();
+    int e = FIG_OK;
+    for (int i = 0; st && i < n; i += FSTORE_TXN_OPS) {
+        fstore_op_t ops[FSTORE_TXN_OPS];
+        int k = 0;
+        for (; k < FSTORE_TXN_OPS && i + k < n; k++) ops[k] = (fstore_op_t){ FSTORE_DEL, keys[i + k], NULL, 0 };
+        int r = fstore_commit(st, OWNER, OWNER_QUOTA, ops, k);
+        if (r != FIG_OK) e = r;
+    }
+    return e;
+}
+/// Chunks that no manifest on flash names (an install cut short, a replaced version): deleted.
+static void sweep(void)
+{
+    keylist_t L = { heap_caps_calloc(FSTORE_MAX_KEYS, FSTORE_KEY, MALLOC_CAP_SPIRAM), 0, FSTORE_MAX_KEYS };
+    if (!L.keys) return;
+    int n = keys_of("c.", &L), stale = 0;
+    for (int i = 0; i < n; i++) {
+        char id[FIG_WASM_ID_MAX + 2] = "";
+        unsigned long gen = 0;
+        const char *p = L.keys[i] + 2, *dot = strchr(p, '.');
+        bool keep = false;
+        if (dot && dot - p <= FIG_WASM_ID_MAX) {
+            memcpy(id, p, (size_t)(dot - p)); id[dot - p] = 0;
+            gen = strtoul(dot + 1, NULL, 16);
+            // named by the manifest on flash (not only a listed app's: one the list had no room for keeps its chunks)
+            char mk[FSTORE_KEY];
+            manifest_t m;
+            mkey(mk, id);
+            if (fstore_get(store(), OWNER, mk, &m, sizeof m) == (int)sizeof m && m.magic == MAGIC && m.gen == gen
+                && atoi(strrchr(L.keys[i], '.') + 1) < nchunks(m.size)) keep = true;
+        }
+        if (!keep) memcpy(L.keys[stale++], L.keys[i], FSTORE_KEY);
+    }
+    if (stale) { ESP_LOGI(TAG, "%d module chunks no app names (an install cut short or a replaced version): removed", stale); delete_keys(L.keys, stale); }
+    heap_caps_free(L.keys);
+}
+
+/// A built-in app has the id (installed apps can't take it).
+/// Another app's settings have the same NVS namespace as id's (fig__settings_ns hashes the id to 32 bits).
+static bool ns_taken(const char *id)
+{
+    char a[16], b[16];
+    fig__settings_ns(id, a);
+    for (int i = 0; i < fig_app_count(); i++) {
+        const fig_app_t *o = fig_app_at(i);
+        if (!o || !o->id || !strcmp(o->id, id)) continue;
+        fig__settings_ns(o->id, b);
+        if (!strcmp(a, b)) return true;
+    }
+    return false;
+}
+static bool native_id(const char *id) { const fig_app_t *a = fig__app_any(id); return a && !fig__wasm_is(a); }
+
+void fig__wasm_boot(void)
+{
+    if (!S) S = heap_caps_calloc(FIG_WASM_MAX, sizeof *S, MALLOC_CAP_SPIRAM);
+    if (!S || !store()) return;
+    fig_console_add("app", fig__wasm_console);
+    keylist_t L = { heap_caps_calloc(FIG_WASM_MAX * 2, FSTORE_KEY, MALLOC_CAP_SPIRAM), 0, FIG_WASM_MAX * 2 };
+    int n = keys_of("a.", &L);
+    for (int i = 0; i < n; i++) {
+        manifest_t m;
+        if (fstore_get(store(), OWNER, L.keys[i], &m, sizeof m) != (int)sizeof m || m.magic != MAGIC) continue;
+        m.id[FIG_WASM_ID_MAX] = 0; m.name[sizeof m.name - 1] = 0;
+        if (!id_ok(m.id) || strcmp(L.keys[i] + 2, m.id) || slot_find(m.id) || native_id(m.id)) continue;
+        // a quarantined app isn't loaded, so one that faults at boot can't start a restart loop (recovery.h)
+        if (recovery_quarantined(m.id)) { ESP_LOGW(TAG, "%s: quarantined, not loaded", m.id); continue; }
+        // a firmware update can bring a built-in app whose settings namespace is this app's: the built-in app keeps
+        // it, and this one stays off with its data kept
+        if (ns_taken(m.id)) { ESP_LOGE(TAG, "%s: its settings clash with another app's: not loaded", m.id); continue; }
+        slot_t *s = slot_free();
+        if (!s) break;
+        memset(s, 0, sizeof *s);
+        s->used = true; s->m = m;
+        slot_fill(s);
+        if (fig_app_register(&s->app) != FIG_OK) { s->used = false; continue; }
+        // an app with background work (frame or start) runs from boot; the others load when opened
+        if (s->m.bg) load(s);
+    }
+    heap_caps_free(L.keys);
+    sweep();
+    int k = 0;
+    for (int i = 0; i < FIG_WASM_MAX; i++) if (S[i].used) k++;
+    if (k) ESP_LOGI(TAG, "%d installed apps", k);
+}
+
+// ----- install and uninstall (on the frame loop) -----
+// (the host's test cuts the power at a step: tools/host/src/wasm_test.c; the board never does)
+#define CUT_MANIFEST 1000
+#define CUT_UNLIST 1001
+#ifdef HOST
+extern bool fig__wasm_cut(int step);
+#define CUT(step) fig__wasm_cut(step)
+#else
+#define CUT(step) false
+#endif
+const char *fig__wasm_install(const uint8_t *bytes, uint32_t size, char *id_out, int id_cap)
+{
+    if (!S) S = heap_caps_calloc(FIG_WASM_MAX, sizeof *S, MALLOC_CAP_SPIRAM);
+    fstore_t *st = store();
+    if (!S || !st) return "there's no storage for apps (safe mode or an old partition layout)";
+    if (!size || size > FIG_WASM_SIZE_MAX) return "it's bigger than an app may be (256 KB)";
+    manifest_t m;
+    const char *why = manifest_read(bytes, size, &m);
+    if (why) return why;
+    if (id_out) snprintf(id_out, (size_t)id_cap, "%s", m.id);
+    if (native_id(m.id)) return "a built-in app has that id";
+    if (ns_taken(m.id)) return "its id clashes with another app's settings: rename it";
+    slot_t *old = slot_find(m.id);
+    if (!old && !slot_free()) return "16 apps are installed: remove one first";
+    if (!old && fig_app_count() >= FIG_APPS_MAX) return "the device holds no more apps";
+    // a trial of the module (it loads, validates, links every import and instantiates; its start() isn't run) before
+    // anything is written
+    {
+        slot_t t;
+        memset(&t, 0, sizeof t);
+        t.m = m;
+        uint8_t *c = heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
+        if (!c) return "no memory to check it";
+        memcpy(c, bytes, size);
+        const char *bad = open_module(&t, c, size, false);
+        if (bad) return bad;
+        m.bg = t.fn[X_FRAME] || t.fn[X_START];
+        unload(&t);
+    }
+    // the chunks under a new generation, then the manifest: one record, the moment it's installed
+    m.magic = MAGIC;
+    m.size = size;
+    m.crc = esp_rom_crc32_le(0, bytes, size);
+    m.gen = (old ? old->m.gen + 1 : 1) ^ (m.crc & 0xffff0000u);
+    if (old && m.gen == old->m.gen) m.gen++;
+    int n = nchunks(size);
+    char (*keys)[FSTORE_KEY] = heap_caps_calloc((size_t)n, FSTORE_KEY, MALLOC_CAP_SPIRAM);
+    if (!keys) return "no memory to install it";
+    for (int i = 0; i < n; i++) ckey(keys[i], m.id, m.gen, i);
+    int e = FIG_OK;
+    for (int i = 0; i < n && e == FIG_OK; i += 4) {      // 4 chunks a transaction (≤ 16 KB)
+        fstore_op_t ops[4];
+        int k = 0;
+        for (; k < 4 && i + k < n; k++) {
+            uint32_t off = (uint32_t)(i + k) * CHUNK, len = size - off < CHUNK ? size - off : CHUNK;
+            ops[k] = (fstore_op_t){ FSTORE_PUT, keys[i + k], bytes + off, len };
+        }
+        e = fstore_commit(st, OWNER, OWNER_QUOTA, ops, k);
+        if (e == FIG_OK && CUT(i + k)) { heap_caps_free(keys); return "(test) the power was cut"; }
+    }
+    if (e != FIG_OK) {
+        delete_keys(keys, n);                        // (what was written: nothing names it, so the sweep would too)
+        heap_caps_free(keys);
+        return e == FIG_ERR_QUOTA || e == FIG_ERR_FULL ? "the device's storage for apps is full" : "it couldn't be written to flash";
+    }
+    char mk[FSTORE_KEY];
+    mkey(mk, m.id);
+    fstore_op_t mop = { FSTORE_PUT, mk, &m, sizeof m };
+    e = fstore_commit(st, OWNER, OWNER_QUOTA, &mop, 1);
+    if (e != FIG_OK) { delete_keys(keys, n); heap_caps_free(keys); return "it couldn't be written to flash"; }
+    heap_caps_free(keys);
+    if (CUT(CUT_MANIFEST)) return "(test) the power was cut";
+    // installed: the old version's chunks go, the slot takes the new one
+    if (old) {
+        manifest_t was = old->m;
+        if (fig_nav_on_stack(&old->scr)) fig_nav_home();
+        unload(old);
+        int on = nchunks(was.size);
+        char (*ok)[FSTORE_KEY] = heap_caps_calloc((size_t)on, FSTORE_KEY, MALLOC_CAP_SPIRAM);
+        if (ok) { for (int i = 0; i < on; i++) ckey(ok[i], was.id, was.gen, i); delete_keys(ok, on); heap_caps_free(ok); }
+        old->m = m;
+        old->damaged = false;
+        old->app.name = old->m.name; old->app.icon = old->m.icon; old->app.seed = old->m.seed;
+        ESP_LOGI(TAG, "%s: updated (%lu bytes)", m.id, (unsigned long)size);
+        if (m.bg) { if (fig_nav_on_stack(&old->scr)) old->loadReq = true; else load(old); }
+        return NULL;
+    }
+    slot_t *s = slot_free();
+    memset(s, 0, sizeof *s);
+    s->used = true; s->m = m;
+    slot_fill(s);
+    if (fig_app_register(&s->app) != FIG_OK) { s->used = false; return "the device holds no more apps"; }
+    ESP_LOGI(TAG, "%s: installed (%lu bytes)", m.id, (unsigned long)size);
+    if (m.bg) load(s);
+    return NULL;
+}
+
+const char *fig__wasm_uninstall(const char *id)
+{
+    slot_t *s = slot_find(id ? id : "");
+    fstore_t *st = store();
+    if (!s) return "no installed app has that id";
+    if (!st) return "there's no storage for apps";
+    extern const fig_screen_t FIG_SCREEN_APPS, FIG_SCREEN_APP;   // (Settings' app list and page hold app pointers)
+    if (fig_nav_on_stack(&s->scr) || fig_nav_on_stack(&FIG_SCREEN_APPS) || fig_nav_on_stack(&FIG_SCREEN_APP)) fig_nav_jump(NULL);
+    unload(s);
+    // its data and settings first, while the manifest still lists it: a power cut after this leaves it installed and
+    // empty, never uninstalled with its data left for the next app of that id
+    char ns[16];
+    fig__settings_ns(s->m.id, ns);
+    if (fig_store_clear(&s->app) != FIG_OK || !settings_erase_namespace(ns)) return "its data couldn't be removed from flash";
+    char mk[FSTORE_KEY];
+    mkey(mk, s->m.id);
+    fstore_op_t op = { FSTORE_DEL, mk, NULL, 0 };
+    if (fstore_commit(st, OWNER, OWNER_QUOTA, &op, 1) != FIG_OK) return "it couldn't be removed from flash";
+    // gone from the list from here (a cut now: the sweep removes the chunks at the next boot)
+    if (CUT(CUT_UNLIST)) return "(test) the power was cut";
+    fig__app_unregister(&s->app);
+    int n = nchunks(s->m.size);
+    char (*keys)[FSTORE_KEY] = heap_caps_calloc((size_t)n, FSTORE_KEY, MALLOC_CAP_SPIRAM);
+    if (keys) { for (int i = 0; i < n; i++) ckey(keys[i], s->m.id, s->m.gen, i); delete_keys(keys, n); heap_caps_free(keys); }
+    ESP_LOGI(TAG, "%s: removed", s->m.id);
+    // the slot is free; its app record keeps valid strings and no callbacks (anything that still holds it reads a
+    // dead app, never NULL), until a new install takes the slot
+    s->used = false; s->damaged = false; s->trapped = false; s->closeReq = false; s->loadReq = false;
+    s->app.on_frame = NULL; s->app.on_open = NULL;
+    return NULL;
+}
+
+int fig__wasm_count(void) { int k = 0; for (int i = 0; S && i < FIG_WASM_MAX; i++) if (S[i].used) k++; return k; }
+bool fig__wasm_is(const fig_app_t *a) { return S && a && (const void *)a >= (const void *)S && (const void *)a < (const void *)(S + FIG_WASM_MAX); }
+
+// ----- the console: `app list`, `app remove ID`, and an install in pieces from the computer
+// (`app begin SIZE CRC`, `app data OFFSET BASE64`…, `app end`); the simulator also reads a file: `app file PATH`.
+// The console's task only gathers; the frame loop installs (flash writes) and says the outcome. -----
+static uint8_t *rx;                       // the module being received (PSRAM)
+static uint32_t rxSize, rxCrc, rxGot;
+static int req;                            // 1 install rx, 2 remove reqId, 3 list: written with release, read with acquire
+#define REQ_SET(v) __atomic_store_n(&req, (v), __ATOMIC_RELEASE)   // (the console's task and the frame loop: two cores)
+#define REQ_GET() __atomic_load_n(&req, __ATOMIC_ACQUIRE)
+static char reqId[FIG_WASM_ID_MAX + 2];
+static int b64v(int c) { return c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26 : c >= '0' && c <= '9' ? c - '0' + 52 : c == '+' ? 62 : c == '/' ? 63 : -1; }
+static void rx_drop(void) { heap_caps_free(rx); rx = NULL; rxSize = rxGot = 0; }
+void fig__wasm_console(const char *a, const char *rest)
+{
+    // (the board passes the first word and the rest; the simulator the whole line in a)
+    char line[600];
+    snprintf(line, sizeof line, "%s%s%s", a ? a : "", rest ? " " : "", rest ? rest : "");
+    char *w = strtok(line, " "), *x = strtok(NULL, " "), *y = strtok(NULL, " ");
+    if (!w) { printf("@ERR app list|stats ID|remove ID|begin SIZE CRC|data OFFSET BASE64|end\n"); return; }
+    if (REQ_GET()) { printf("@ERR app busy\n"); return; }
+    if (!strcmp(w, "list")) { REQ_SET(3); printf("@OK app list\n"); return; }
+    if (!strcmp(w, "stats") && x) {                  // each callback's calls and time since the last `app stats`
+        for (int i = 0; i < FIG_WASM_MAX; i++) {
+            slot_t *s = &S[i];
+            if (!S || !s->used || strcmp(s->m.id, x)) continue;
+            for (int k = 0; k < NX; k++) {
+                if (!s->nCall[k]) continue;
+                printf("@APP stats %s %s: %lu calls, %llu us average, %lu us at most\n", x, XNAME[k], (unsigned long)s->nCall[k],
+                       (unsigned long long)(s->usSum[k] / s->nCall[k]), (unsigned long)s->usMax[k]);
+                s->nCall[k] = 0; s->usSum[k] = 0; s->usMax[k] = 0;
+            }
+            printf("@OK app stats %s\n", x);
+            return;
+        }
+        printf("@ERR app stats %s: not installed\n", x);
+        return;
+    }
+    if (!strcmp(w, "remove") && x) { snprintf(reqId, sizeof reqId, "%s", x); REQ_SET(2); printf("@OK app remove %s\n", reqId); return; }
+    if (!strcmp(w, "begin") && x && y) {
+        rx_drop();
+        rxSize = (uint32_t)strtoul(x, NULL, 10); rxCrc = (uint32_t)strtoul(y, NULL, 16);
+        if (!rxSize || rxSize > FIG_WASM_SIZE_MAX) { printf("@ERR app begin: it's bigger than an app may be (256 KB)\n"); rxSize = 0; return; }
+        rx = heap_caps_malloc(rxSize, MALLOC_CAP_SPIRAM);
+        if (!rx) { printf("@ERR app begin: no memory\n"); rxSize = 0; return; }
+        printf("@OK app begin %lu\n", (unsigned long)rxSize);
+        return;
+    }
+    if (!strcmp(w, "data") && x && y) {
+        uint32_t off = (uint32_t)strtoul(x, NULL, 10);
+        if (!rx || off != rxGot) { printf("@ERR app data %lu: expected %lu\n", (unsigned long)off, (unsigned long)rxGot); return; }
+        int acc = 0, bits = 0;
+        for (const char *p = y; *p && *p != '='; p++) {
+            int v = b64v((unsigned char)*p);
+            if (v < 0) { printf("@ERR app data %lu: not base64\n", (unsigned long)off); return; }
+            acc = ((acc << 6) | v) & 0xffffff; bits += 6;
+            if (bits >= 8) {
+                bits -= 8;
+                if (rxGot >= rxSize) { printf("@ERR app data %lu: more than SIZE\n", (unsigned long)off); rx_drop(); return; }
+                rx[rxGot++] = (uint8_t)(acc >> bits);
+            }
+        }
+        printf("@OK app data %lu\n", (unsigned long)rxGot);
+        return;
+    }
+    if (!strcmp(w, "end")) {
+        if (!rx || rxGot != rxSize) { printf("@ERR app end: %lu of %lu bytes\n", (unsigned long)rxGot, (unsigned long)rxSize); return; }
+        if (esp_rom_crc32_le(0, rx, rxSize) != rxCrc) { printf("@ERR app end: the CRC doesn't match (the transfer was damaged)\n"); rx_drop(); return; }
+        REQ_SET(1);
+        printf("@OK app end\n");
+        return;
+    }
+#ifdef HOST
+    if (!strcmp(w, "file") && x) {
+        FILE *f = fopen(x, "rb");
+        if (!f) { printf("@ERR app file %s: can't read it\n", x); ESP_LOGW(TAG, "can't read %s", x); return; }
+        rx_drop();
+        fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
+        if (n <= 0 || n > FIG_WASM_SIZE_MAX) { fclose(f); printf("@ERR app file: it's bigger than an app may be (256 KB)\n"); ESP_LOGW(TAG, "%s: too big", x); return; }
+        rx = heap_caps_malloc((size_t)n, MALLOC_CAP_SPIRAM);
+        rxSize = rxGot = rx ? (uint32_t)fread(rx, 1, (size_t)n, f) : 0;
+        fclose(f);
+        if (!rx) { printf("@ERR app file: no memory\n"); return; }
+        REQ_SET(1);
+        printf("@OK app file\n");
+        return;
+    }
+#endif
+    printf("@ERR app list|stats ID|remove ID|begin SIZE CRC|data OFFSET BASE64|end\n");
+}
+
+/// The console's requests, on the frame loop (os.c calls it each frame).
+void fig__wasm_frame(void)
+{
+    int r = REQ_GET();
+    if (!r) return;
+    if (r == 1) {
+        char id[FIG_WASM_ID_MAX + 2] = "";
+        const char *why = fig__wasm_install(rx, rxSize, id, sizeof id);
+        if (why) { printf("@APP not installed: %s\n", why); ESP_LOGW(TAG, "not installed: %s", why); }
+        else printf("@APP installed %s\n", id);
+        rx_drop();
+    } else if (r == 2) {
+        const char *why = fig__wasm_uninstall(reqId);
+        if (why) { printf("@APP not removed: %s\n", why); ESP_LOGW(TAG, "%s not removed: %s", reqId, why); }
+        else printf("@APP removed %s\n", reqId);
+    } else if (r == 3) {
+        int k = 0;
+        for (int i = 0; S && i < FIG_WASM_MAX; i++) if (S[i].used) {
+            printf("@APP %s \"%s\" %lu bytes%s%s\n", S[i].m.id, S[i].m.name, (unsigned long)S[i].m.size, S[i].inst ? ", running" : "", S[i].damaged ? ", damaged" : "");
+            k++;
+        }
+        printf("@APP %d installed\n", k);
+    }
+    fflush(stdout);
+    REQ_SET(0);
+}
+
+#ifdef HOST
+// ----- the host's test (tools/host/src/wasm_test.c): a restart, as the board's boot does it -----
+void fig__wasm_test_reboot(void)
+{
+    for (int i = 0; S && i < FIG_WASM_MAX; i++) if (S[i].used) { unload(&S[i]); fig__app_unregister(&S[i].app); }
+    if (S) memset(S, 0, FIG_WASM_MAX * sizeof *S);
+    rx_drop();
+    REQ_SET(0);
+    fig__wasm_boot();
+}
+/// Loads it (as an open does) and calls an export of no arguments that returns an int: its value, or -1.
+int fig__wasm_test_call(const char *id, const char *fn)
+{
+    slot_t *s = slot_find(id);
+    if (!s || !load(s)) return -1;
+    wasm_function_inst_t f = wasm_runtime_lookup_function(s->inst, fn);
+    uint32_t a[1] = { 0 };
+    if (!f || !wasm_runtime_call_wasm(s->env, f, 0, a)) return -1;
+    return (int)a[0];
+}
+bool fig__wasm_test_damaged(const char *id) { slot_t *s = slot_find(id); return s && s->damaged; }
+uint32_t fig__wasm_test_gen(const char *id) { slot_t *s = slot_find(id); return s ? s->m.gen : 0; }
+int fig__wasm_test_keys(const char *prefix)
+{
+    keylist_t L = { heap_caps_calloc(FSTORE_MAX_KEYS, FSTORE_KEY, MALLOC_CAP_SPIRAM), 0, FSTORE_MAX_KEYS };
+    int n = keys_of(prefix, &L);
+    heap_caps_free(L.keys);
+    return n;
+}
+/// Overwrites one chunk with other bytes of the same length (flash damage the CRC must catch).
+void fig__wasm_test_damage(const char *id, int chunk)
+{
+    slot_t *s = slot_find(id);
+    if (!s) return;
+    char k[FSTORE_KEY];
+    ckey(k, id, s->m.gen, chunk);
+    uint8_t b[CHUNK];
+    int n = fstore_get(store(), OWNER, k, b, sizeof b);
+    if (n <= 0) return;
+    b[n / 2] ^= 0x5a;
+    fstore_op_t op = { FSTORE_PUT, k, b, (uint32_t)n };
+    fstore_commit(store(), OWNER, OWNER_QUOTA, &op, 1);
+}
+#endif

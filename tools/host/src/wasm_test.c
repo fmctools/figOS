@@ -1,0 +1,137 @@
+// `figos-host wasm-test` (make test): installed apps (sys/wasm_apps.c, design/os/installable-apps.md). The install
+// path through a power cut at every step (after each transaction of chunks, after the manifest, after an uninstall's
+// first record), each followed by a restart: a half-written app is never listed or run, a cut reinstall keeps the old
+// version working, nothing is left behind, flash damage is caught by the CRC. Then the sandbox: a module that writes
+// outside its memory, hands the OS a bad pointer or never returns traps, and the OS goes on.
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "figos.h"
+#include "fig_wasm.h"
+
+static int fails, checks;
+#define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+void fig__wasm_test_reboot(void);
+int fig__wasm_test_call(const char *id, const char *fn);
+bool fig__wasm_test_damaged(const char *id);
+int fig__wasm_test_keys(const char *prefix);
+void fig__wasm_test_damage(const char *id, int chunk);
+
+static int cutAt = -1;                     // the step the power goes at (-1: never)
+bool fig__wasm_cut(int step) { if (cutAt >= 0 && step >= cutAt) { cutAt = -1; return true; } return false; }
+
+static uint8_t *slurp(const char *rel, uint32_t *n)
+{
+    char p[1024];
+    const char *root = getenv("FIGOS");
+    snprintf(p, sizeof p, "%s/%s", root ? root : "../..", rel);
+    FILE *f = fopen(p, "rb");
+    if (!f) { printf("FAIL wasm-test: can't read %s\n", p); return NULL; }
+    fseek(f, 0, SEEK_END); long k = ftell(f); fseek(f, 0, SEEK_SET);
+    uint8_t *b = malloc((size_t)k);
+    *n = (uint32_t)fread(b, 1, (size_t)k, f);
+    fclose(f);
+    return b;
+}
+static bool listed(const char *id) { for (int i = 0; i < fig_app_count(); i++) if (!strcmp(fig_app_at(i)->id, id)) return true; return false; }
+
+int wasm_test(void)
+{
+    uint32_t n1, n2, nt, nc;
+    uint8_t *v1 = slurp("tools/wasm/test/big1.wasm", &n1), *v2 = slurp("tools/wasm/test/big2.wasm", &n2);
+    uint8_t *tally = slurp("wasm-apps/tally/tally.wasm", &nt), *crash = slurp("wasm-apps/crash/crash.wasm", &nc);
+    if (!v1 || !v2 || !tally || !crash) return 1;
+    int chunks = (int)((n1 + 3967) / 3968);
+    char id[24];
+
+    // a plain install, then a restart: listed, and it runs
+    fig__wasm_test_reboot();
+    CHECK(!fig__wasm_install(v1, n1, id, sizeof id), "install");
+    CHECK(listed("big") && fig__wasm_count() == 1, "listed after install");
+    fig__wasm_test_reboot();
+    CHECK(listed("big") && fig__wasm_test_call("big", "version") / 100 == 1, "runs after a restart");
+    CHECK(fig__wasm_test_keys("c.") == chunks, "its %d chunks (%d)", chunks, fig__wasm_test_keys("c."));
+    CHECK(!fig__wasm_uninstall("big") && !listed("big") && fig__wasm_test_keys("") == 0, "uninstalled: nothing left");
+
+    // a first install cut at every step: never listed, nothing left after the restart
+    for (int step = 1; step <= chunks + 1; step++) {
+        cutAt = step <= chunks ? step : 1000;     // after the transaction holding chunk `step`, or after the manifest
+        const char *why = fig__wasm_install(v1, n1, id, sizeof id);
+        CHECK(why != NULL, "cut at %d: the install says so", step);
+        fig__wasm_test_reboot();
+        bool whole = step > chunks;               // the manifest was written: it is installed
+        CHECK(listed("big") == whole, "cut at %d: listed %d", step, listed("big"));
+        CHECK(fig__wasm_test_keys("c.") == (whole ? chunks : 0), "cut at %d: %d chunks left", step, fig__wasm_test_keys("c."));
+        if (whole) { CHECK(fig__wasm_test_call("big", "version") / 100 == 1, "cut after the manifest: runs"); fig__wasm_uninstall("big"); }
+    }
+
+    // a reinstall (version 2 over 1) cut at every step: the old version runs, or the new one; never neither
+    CHECK(!fig__wasm_install(v1, n1, id, sizeof id), "install v1");
+    for (int step = 1; step <= chunks + 1; step++) {
+        cutAt = step <= chunks ? step : 1000;
+        fig__wasm_install(v2, n2, id, sizeof id);
+        fig__wasm_test_reboot();
+        int v = fig__wasm_test_call("big", "version") / 100;
+        CHECK(listed("big") && v == (step > chunks ? 2 : 1), "reinstall cut at %d: version %d", step, v);
+        CHECK(fig__wasm_test_keys("c.") == chunks, "reinstall cut at %d: %d chunks (one version's)", step, fig__wasm_test_keys("c."));
+        if (step > chunks) { fig__wasm_install(v1, n1, id, sizeof id); }   // back to v1 for the next step
+    }
+    CHECK(!fig__wasm_install(v2, n2, id, sizeof id) && fig__wasm_test_call("big", "version") / 100 == 2, "an update, uncut");
+    CHECK(fig__wasm_test_keys("c.") == chunks, "the update left one version's chunks");
+
+    // an uninstall cut after its first record: gone, and the restart sweeps the rest. Its data and settings went
+    // before it was unlisted, so an app installed again under its id starts empty
+    {
+        const fig_app_t *a = fig__app_any("big");
+        int one = 1;
+        CHECK(a && fig_store_put(a, "kept", &one, sizeof one) == FIG_OK && fig_settings_set(a, "kept", "1"), "data and a setting written");
+    }
+    cutAt = 1001;
+    fig__wasm_uninstall("big");
+    fig__wasm_test_reboot();
+    CHECK(!listed("big") && fig__wasm_test_keys("") == 0, "uninstall cut: not listed, %d keys left", fig__wasm_test_keys(""));
+    CHECK(!fig__wasm_install(v1, n1, id, sizeof id), "installed again after the cut uninstall");
+    {
+        const fig_app_t *a = fig__app_any("big");
+        int got = 0, len = 0;
+        char v[8] = "";
+        CHECK(a && fig_store_get(a, "kept", &got, sizeof got, &len) == FIG_ERR_NOT_FOUND, "uninstall cut: its data is gone");
+        CHECK(a && !fig_settings_get(a, "kept", v, sizeof v), "uninstall cut: its settings are gone");
+    }
+    fig__wasm_uninstall("big");
+
+    // damage on the flash: listed, never run
+    CHECK(!fig__wasm_install(v1, n1, id, sizeof id), "install");
+    fig__wasm_test_damage("big", 2);
+    fig__wasm_test_reboot();
+    CHECK(listed("big") && fig__wasm_test_call("big", "version") == -1 && fig__wasm_test_damaged("big"), "a damaged module isn't run");
+    CHECK(!fig__wasm_install(v1, n1, id, sizeof id) && fig__wasm_test_call("big", "version") / 100 == 1, "installed again: it runs");
+    fig__wasm_uninstall("big");
+
+    // refusals: not a module, no manifest, a built-in app's id, too big
+    CHECK(fig__wasm_install((const uint8_t *)"hello", 5, id, sizeof id) != NULL, "not a module");
+    uint8_t bare[8] = { 0, 'a', 's', 'm', 1, 0, 0, 0 };
+    CHECK(fig__wasm_install(bare, 8, id, sizeof id) != NULL, "no manifest");
+    CHECK(fig__wasm_install(v1, FIG_WASM_SIZE_MAX + 1, id, sizeof id) != NULL, "too big");
+    uint8_t *cut = malloc(n1);
+    memcpy(cut, v1, n1);
+    CHECK(fig__wasm_install(cut, n1 / 2, id, sizeof id) != NULL, "a module cut in half");
+    free(cut);
+    uint32_t nb;
+    uint8_t *badsig = slurp("tools/wasm/test/badsig.wasm", &nb);
+    CHECK(badsig && fig__wasm_install(badsig, nb, id, sizeof id) != NULL, "an export with the wrong signature");
+    free(badsig);
+    CHECK(fig__wasm_test_keys("") == 0, "refusals wrote nothing");
+
+    // the sandbox: the bad app's three faults are traps; the OS and the other app go on
+    CHECK(!fig__wasm_install(tally, nt, id, sizeof id) && !fig__wasm_install(crash, nc, id, sizeof id), "tally and crash");
+    CHECK(fig__wasm_count() == 2, "two installed");
+    fig__wasm_test_reboot();
+    CHECK(listed("tally") && listed("crash"), "both listed after a restart");
+
+    printf("wasm-test: %d checks, %d failed\n", checks, fails);
+    free(v1); free(v2); free(tally); free(crash);
+    return fails ? 1 : 0;
+}

@@ -1,0 +1,55 @@
+# Choosing a face and its slots (face-model.md §5.2): a long press on the face shows the picker (faces at 0.6, side by
+# side; Edit is the screen's EdgeButton, the bowl); a swipe pages the faces; Edit opens the editor (the face at 0.86,
+# its slots outlined); a slot opens its provider list (the current one checked, Nothing last); a choice is kept.
+battery 82
+console timer 600 272 run
+wait 1
+hold 233 200 0.7
+frames 4
+shot picker-f04
+wait 0.8
+shot picker
+drag 380 200 120 200 0.25
+wait 0.8
+shot picker-bold
+drag 120 200 380 200 0.25
+wait 0.8
+tap 233 410
+frames 4
+shot editor-f04
+wait 0.8
+shot editor
+tap 340 296
+wait 1
+shot providers-right
+tap 233 205
+wait 1
+shot editor-right-battery
+tap 233 350
+wait 1
+shot providers-bottom
+drag 233 380 233 120 0.3
+wait 1
+shot providers-bottom-end
+tap 233 300
+wait 1
+shot editor-bottom-chosen
+tap 233 440
+wait 1
+shot face-edited
+# the picker again: another face (a tap on the middle one sets it), and the top button leaves the picker
+hold 233 200 0.7
+wait 0.8
+drag 380 200 120 200 0.25
+wait 0.8
+drag 380 200 120 200 0.25
+wait 0.8
+shot picker-card
+tap 233 200
+wait 1
+shot card-chosen
+hold 233 200 0.7
+wait 0.8
+press top
+wait 0.8
+shot picker-top-left

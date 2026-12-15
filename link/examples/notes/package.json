@@ -1,0 +1,9 @@
+{
+  "name": "figos-link-example-notes",
+  "private": true,
+  "type": "module",
+  "description": "The Notes example host for figOS Link: notes from the device into Apple Notes or Markdown (README.md).",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 test/*.test.ts"
+  }
+}

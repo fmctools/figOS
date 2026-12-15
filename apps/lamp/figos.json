@@ -1,0 +1,9 @@
+{
+  "id": "lamp",
+  "name": "Lamp",
+  "symbol": "LAMP_APP",
+  "seed": "0xF3AE07",
+  "needs": [
+    "leds"
+  ]
+}

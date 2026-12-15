@@ -1,0 +1,43 @@
+figOS
+Copyright 2026 The figOS Authors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+The figOS name is not licensed with it: see TRADEMARKS.md.
+
+This product includes third-party work, each under its own licence:
+
+- Material Symbols icons, Copyright Google LLC, under the Apache License 2.0
+  (components/figos/include/fig_icons.h; components/figos/ui/APACHE-2.0.txt).
+- Spring, fling decay and velocity tracking algorithms and constants, the EdgeButton shape and line height rules,
+  re-implemented in C from Android and Jetpack Compose, Copyright The Android Open Source Project, under the Apache
+  License 2.0 (components/figos/ui/spring.c, components/figos/include/fig_spring.h, components/figos/core/shapes.c,
+  components/figos/core/text.c; components/figos/ui/APACHE-2.0.txt).
+- Colour schemes generated with material-color-utilities, Copyright Google LLC, under the Apache License 2.0
+  (the data in components/figos/core/theme.c and components/figos/sys/face.c).
+- Google Sans Flex, Copyright Google LLC, under the SIL Open Font License 1.1: static instances made from it
+  (components/figos/assets/fonts/; OFL.txt and TRADEMARKS.md there).
+- Mona Sans, Copyright The Mona Sans Project Authors, under the SIL Open Font License 1.1, Reserved Font Name "Mona"
+  (components/figos/assets/MonaSans-OFL.txt).
+- Monaspace Neon, Copyright GitHub, Inc., under the SIL Open Font License 1.1, Reserved Font Names "Monaspace" and its
+  family's names (components/figos/assets/MonaspaceNeon-OFL.txt).
+- Board bring-up knowledge for the Waveshare ESP32-S3-Touch-AMOLED-1.75C (the AXP2101's set-up, the display's send
+  bands, the microphone's gain and high-pass) learnt from Meta's Muse Gadget SDK, Copyright Meta Platforms, Inc. and
+  affiliates, under the Apache License 2.0 (https://github.com/facebookincubator/muse-gadget-sdk; components/figos/core/
+  board.c, audio.c, components/figos/sys/os.c).
+- QR Code generator library, Copyright Project Nayuki, under the MIT License
+  (components/figos/third_party/qrcodegen/; LICENSE.txt there).
+- esptool-js 0.7.0, Copyright Espressif Systems, under the Apache License 2.0, which bundles pako 2.1.0, Copyright Vitaly Puzrin and Andrei Tuputcyn, under the MIT License, with zlib's notice
+  for its zlib port (web/vendor/esptool-js-0.7.0.js; web/vendor/esptool-js-LICENSE and web/vendor/pako-LICENSE).
+- Monocypher, Copyright Loup Vaillant and contributors, under the 2-clause BSD licence or CC0 1.0
+  (components/figos/third_party/monocypher/; LICENCE.md there).
+- stb_truetype, by Sean Barrett, under the MIT License or public domain
+  (components/figos/third_party/stb_truetype.h; the notice at the end of the file).
+- cJSON, Copyright Dave Gamble and contributors, under the MIT License
+  (tools/host/third_party/cJSON/; LICENSE there).
+- WAMR (WebAssembly Micro Runtime) 2.4.5, Copyright the Bytecode Alliance and contributors, under the Apache License 2.0
+  with LLVM Exceptions (components/wamr/wamr/; LICENSE and ATTRIBUTIONS.md there; components/wamr/port/ changes two
+  of its files).
+
+A firmware binary built from this repository also contains ESP-IDF (Espressif Systems, Apache License 2.0, with the
+components listed in its COPYRIGHT.rst) and the ESP-IDF components in dependencies.lock, each under the licence in its
+folder in managed_components/.

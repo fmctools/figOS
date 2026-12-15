@@ -1,0 +1,10 @@
+# What figos check finds in Sample UI that is accepted for now: check | screen | label  # why
+smooth | playground: list | *  # the component list scrolls at 14.9-19.8 fps by the cost model (246 of 306 drawn frames in the tour over two refreshes). The board agrees: its pacing lines (figOS of 2026-11-03) show the list at mostly 3 refreshes a frame (work 23-49 ms)
+smooth | playground: list rows | *  # the same list drawing (fig_list) scrolls at 19.8 fps by the cost model (20 of 41 drawn frames); the board: the same pacing lines
+smooth | playground: sections | *  # the same list drawing with subheaders scrolls at 19.8 fps by the cost model (13 of 31 drawn frames); the board: the same pacing lines
+smooth | playground: text view | *  # the text view scrolls at 19.8 fps by the cost model (30 of 50 drawn frames). The board shows the text view page at mostly 3 refreshes a frame (figOS of 2026-11-03): the same item as Notes' note
+smooth | playground: twin wheels | *  # the twin wheels (fig_wheels) turn at 19.8 fps by the cost model (all 335 drawn frames in ring-lights.scn over two refreshes); no board measurement: a toolkit item (fig_circular), not this page's
+no stalls | playground: twin wheels | *  # the first frames of a turn estimated at 100-110 ms (3 in lights.scn): the same item
+smooth | playground: slice chart | *  # the slice chart (fig_slices) drags at 14.9-19.8 fps by the cost model (113 of 116 drawn frames in ring-lights.scn over two refreshes); no board measurement: a toolkit item (fig_circular)
+no stalls | playground: slice chart | *  # the first frame of a drag estimated at 111-147 ms (lights.scn, ring-lights.scn): the same item
+smooth | playground: completing ring | *  # a parameter change runs 7 frames at 19.8 fps by the cost model (9 of 743 drawn frames slow in ring-lights.scn); no board measurement: a toolkit item (fig_circular)

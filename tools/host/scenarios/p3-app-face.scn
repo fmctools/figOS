@@ -1,0 +1,48 @@
+# An app as the watch face (fig_app_t.face_screen, API 1.3): Settings › Apps › Stopwatch › Use as watch face. The root
+# becomes its screen: home, the top button from an app and the launcher's back go there; turned off, the face is back.
+wait 1
+button bottom press
+wait 0.8
+tap 363 112
+wait 1
+drag 233 420 233 60 0.3
+wait 0.6
+drag 233 420 233 60 0.3
+wait 1.2
+shot settings-apps-row
+tap 233 368
+wait 1
+shot apps
+tap 233 205
+wait 1
+shot app-stopwatch
+tap 233 205
+wait 1
+shot app-stopwatch-face-on
+press top
+wait 1.2
+shot home-is-stopwatch
+button bottom press
+wait 1.2
+shot launcher-over-stopwatch
+swipe back
+wait 1.2
+shot launcher-back-stopwatch
+face off
+wait 1
+shot face-again
+# the picker lists apps that can be the face (after the faces)
+hold 233 200 0.7
+wait 0.8
+drag 380 200 120 200 0.25
+wait 0.6
+drag 380 200 120 200 0.25
+wait 0.6
+drag 380 200 120 200 0.25
+wait 0.8
+shot picker-stopwatch
+tap 233 200
+wait 1.2
+shot stopwatch-chosen
+face off
+wait 1

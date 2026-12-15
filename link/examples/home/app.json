@@ -1,0 +1,7 @@
+{
+  "name": "Home Host",
+  "id": "dev.figos.example.home",
+  "entry": "home.ts",
+  "why": "Home Host lets your figOS device see and control Apple Home, through figOS Home.",
+  "symbol": "house"
+}

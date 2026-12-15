@@ -1,0 +1,176 @@
+# Notes v2 (design/round-shell/notes.md) with the Mac played by the scenario (link …): nothing paired; the list (the
+# Mac's notes, one made on the Mac, read only), empty and full; Settings, the list's last row, pushed; Quick note: its
+# blind is the recording (the mic asked once), × deletes it with Undo, the top button starts and saves one, the Mac
+# writes it up (note/saved: cleaned and titled); a note opened (note/get); scrolled (lines shrink, never reflow); a tap:
+# the cursor and the tools; the cursor's handle dragged with the loupe; hold: a word, its handle extended; the mic held
+# over the selection (the pill, the words struck through), the Mac's words in (note/dictated); scrolling puts the tools
+# away; the edit goes as note/edit; a note made on the Mac: read only.
+wait 0.5
+open notes
+wait 1.0
+shot no-host
+home
+link host Notes host|Sam’s MacBook Pro|notes:notes.apple,notes.edit|Notes Host granted
+link reply status 0 {"backend":"apple","where":"Apple Notes › figOS","folder":"figOS","transcriber":"whisperkit","cleaner":"apple","needs":null,"pending":0}
+link reply note/list 0 {"notes":[],"total":0}
+link up Notes host
+open notes
+wait 2.0
+shot empty
+home
+link reply note/list 0 {"notes":[{"id":"n7","title":"Dentist on Friday","preview":"Call the dentist before noon and move the cleaning to Friday at 4.","at":1792249000,"rev":3},{"id":"n6","title":"Film for the trip","preview":"Two rolls of Portra 400 and one of HP5.","at":1792165020,"rev":1},{"id":"mac:4be2a91c03f7","title":"Packing list","preview":"Passports, chargers, the grey jacket, adapters for the UK.","at":1792078620,"rev":0,"ro":true},{"id":"n5","title":"Groceries","preview":"Milk, eggs, sourdough, lemons, olive oil, coffee beans.","at":1791992220,"rev":1},{"id":"n4","title":"Talk title idea","preview":"Designing for a screen you can cover with a thumb.","at":1791819420,"rev":1}],"total":5}
+open notes
+wait 2.0
+shot home
+drag 233 380 233 60 0.25
+wait 1.5
+drag 233 380 233 60 0.25
+wait 1.5
+shot home-end
+tap 233 330
+wait 1.0
+shot settings
+swipe back
+wait 1.0
+drag 233 120 233 400 0.25
+wait 0.5
+drag 233 120 233 400 0.25
+wait 1.5
+# Quick note: the first time, the system asks for the mic; then its blind comes down recording
+voice 0.6
+tap 233 30
+wait 1.0
+shot mic-ask
+tap 305 357
+wait 1.0
+film quick-open 24 2
+wait 3.4
+shot capture
+# × deletes it, with Undo for 4 s; Undo brings it back
+tap 112 168
+wait 0.8
+shot deleted
+tap 233 380
+wait 1.0
+shot undone
+# the top button: a Quick note; again: saved (as every way the blind closes)
+wait 2.0
+press top
+wait 2.5
+shot capture-top
+press top
+wait 1.0
+shot transcribing
+link queue Notes host|notes|note/saved|{"id":"n6ad396372","title":"Plumber on Thursday","text":"Plumber on Thursday\nThe plumber is coming Thursday morning between 8 and 10. Someone has to be home. Ask him about the kitchen tap too.","rev":1,"where":"Apple Notes › figOS"}
+wait 1.0
+shot written
+console notes
+# a note opened: the Mac's whole text (note/get), the title wrapped to the glass, the date, the body in a column
+link reply note/get 0 {"id":"n7","title":"Dentist on Friday","rev":3,"at":1792249000,"text":"Dentist on Friday\nCall the dentist before noon and move the cleaning to Friday at 4. Ask whether they take the new insurance card.\nBring the X-rays from March, and the form from the school for Ana. Check the parking at the new building before.","from":0,"total":226}
+drag 233 330 233 200 0.3
+wait 1.5
+tap 233 300
+wait 1.5
+shot note
+# scrolled: lines near the glass shrink and fade, they never reflow
+drag 233 330 233 230 0.3
+wait 1.5
+shot scrolled
+drag 233 200 233 330 0.3
+wait 1.5
+# a tap: the cursor at the nearer edge of the word; the lines open to 50 px; undo · mic · delete
+text tap noon
+wait 1.0
+console notes
+shot caret
+# the cursor's handle dragged: the loupe (1.6×) above the finger
+film loupe 20 2
+text grab caret -70 4
+wait 0.3
+shot loupe
+up
+wait 1.0
+# hold: the word; its end handle extended (whole words), the loupe
+text hold Friday#2 0.7
+wait 0.8
+console notes
+shot select
+text grab end 80 4
+wait 0.3
+shot extend
+up
+wait 1.0
+# the mic held over the selection: the pill, the words struck through; let go: the Mac at work; its words in
+voice 0.6
+down 233 420
+wait 1.4
+shot dictating
+up
+wait 0.8
+shot dictation-sent
+link queue Notes host|notes|note/dictated|{"id":"n7","d":"d1","text":"Thursday at 5","raw":"uh thursday at five"}
+wait 0.6
+shot dictated
+console notes
+# delete: the word before the cursor; undo puts it back
+tap 362 330
+wait 0.6
+shot deleted-word
+tap 104 330
+wait 0.6
+shot undo
+# press and move: the tools go, the cursor stays
+drag 240 300 240 220 0.3
+wait 1.0
+shot scroll-hides
+# the edit has gone to the Mac (a 2 s pause): note/edit; the Mac says it's in Notes
+wait 2.5
+link queue Notes host|notes|note/synced|{"id":"n7","rev":4}
+wait 0.5
+console notes
+# back; a note made on the Mac: read only
+swipe back
+wait 1.5
+link reply note/get 0 {"id":"mac:4be2a91c03f7","title":"Packing list","rev":0,"at":1792078620,"ro":true,"text":"Packing list\nPassports, chargers, the grey jacket, adapters for the UK, the small tripod.","from":0,"total":96}
+drag 233 380 233 160 0.3
+wait 1.5
+drag 233 380 233 260 0.3
+wait 1.5
+shot list-mac-note
+console notes
+tap 233 185
+wait 1.5
+text tap chargers
+wait 0.6
+shot readonly
+swipe back
+wait 1.0
+# Settings: Mac notes off: the list is the notes figOS made
+drag 233 380 233 60 0.25
+wait 1.0
+drag 233 380 233 60 0.25
+wait 1.5
+tap 233 228
+wait 1.0
+expect screen notes settings
+expect text Settings
+tap 233 290
+wait 0.6
+shot settings-mac-off
+swipe back
+wait 1.0
+shot list-figos-only
+# the Mac deleted one: it goes
+link queue Notes host|notes|note/gone|{"id":"n6"}
+wait 1.0
+console notes
+# the Mac's host app quits: the list stays, with what's wrong and its fix on a card at the top (fig_link_status)
+link down Notes host app
+wait 2.0
+drag 233 120 233 420 0.3
+wait 1.5
+shot host-not-running
+link up Notes host
+tap 233 140
+wait 2.0
+shot host-back

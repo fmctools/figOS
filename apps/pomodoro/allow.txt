@@ -1,0 +1,1 @@
+# What figos check finds in Pomodoro that is accepted for now: check | screen | label  # why

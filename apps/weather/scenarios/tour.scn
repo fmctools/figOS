@@ -1,0 +1,86 @@
+# Weather's tour. The network is the scenario's: http reply MATCH STATUS FILE answers requests whose URL contains MATCH
+# (data/day.json is Open-Meteo's answer for San Francisco, shaped as the real one). Waiting, then the first answer;
+# the places' blind; a new place (its own answer); Settings in the places' blind (Fahrenheit, About); data past its 2 hours ("--"); the face's
+# complication; the tile.
+http hold
+http reply api.open-meteo.com 200 data/day.json
+wait 0.5
+open weather
+wait 1.0
+shot 01-updating
+http release
+wait 1.5
+shot 02-now
+# the places: the rim button (the pin and the place, top centre, TimeText beside it) grows them as a sheet from the
+# top; Los Angeles gets the rain
+tap 233 26
+wait 1.0
+shot 03-places
+http reply latitude=34.0522 200 data/rain.json
+tap 233 300
+wait 2.0
+shot 04-new-place-rain
+# the places' blind scrolled toward its end (fit: the list is long, so it takes the whole screen, its handle kept);
+# a place further down picked
+tap 233 26
+wait 1.0
+drag 233 300 233 80 0.12
+wait 0.4
+drag 233 300 233 80 0.12
+wait 0.4
+drag 233 300 233 80 0.12
+wait 0.4
+drag 233 300 233 80 0.12
+wait 2.0
+shot 05-menu-end
+tap 233 260
+wait 1.5
+# Settings: the places' blind's last row, set apart; its rows (Fahrenheit, Refresh now, About) come down in place; the
+# switch flips in place; a swipe up from the handle puts the blind back up
+tap 233 26
+wait 1.0
+drag 233 330 233 130 0.4
+wait 0.6
+drag 233 330 233 130 0.4
+wait 0.6
+drag 233 330 233 130 0.4
+wait 0.6
+drag 233 330 233 130 0.4
+wait 0.6
+drag 233 330 233 130 0.4
+wait 0.6
+drag 233 330 233 230 0.4
+wait 0.6
+drag 233 330 233 230 0.4
+wait 0.6
+drag 233 330 233 230 0.4
+wait 0.6
+wait 1.0
+shot 06-places-end
+tap 233 340
+wait 1.2
+shot 06b-settings
+tap 233 170
+wait 0.8
+shot 07-settings-fahrenheit
+drag 233 440 233 120 0.3
+wait 1.0
+shot 08-fahrenheit
+# 2 hours on with no answer (offline): "--", never the old value
+http offline on
+console weather age 7300
+wait 1.0
+shot 09-stale
+http offline off
+console weather refresh
+wait 1.5
+# on the face: weather.now in the bottom slot; the tile
+home
+wait 0.5
+set fc.md.b weather.now
+face md
+wait 1.0
+shot 10-face
+swipe left
+wait 1.2
+shot 11-tile

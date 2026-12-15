@@ -1,0 +1,7 @@
+# A mistake the harness must catch: a frame callback that never returns.
+# expect-exit 6
+# expect-text watchdog: task "main" not fed for 5 s of the Mac
+wait 0.5
+console mistake spin
+wait 1
+shot never

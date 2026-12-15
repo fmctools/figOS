@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+<!-- figOS tiltmaze, round 4 (glass, panels 400 px and wider, each app's own palette), 2026-11-08: the disc flat and drawn by the OS; text outlined -->
+<circle id="disc" cx="96" cy="96" r="96" fill="#2B4C80"/>
+    <defs>
+        <linearGradient id="linearGradient1" x1="0" y1="0" x2="0" y2="1" gradientUnits="userSpaceOnUse" gradientTransform="matrix(136.00986 0 0 123.704575 27.995071 40.3)">
+            <stop offset="0" stop-color="#cfe3fa" stop-opacity="0.96"/>
+            <stop offset="1" stop-color="#cfe3fa" stop-opacity="0.7"/>
+        </linearGradient>
+        <linearGradient id="linearGradient2" x1="0" y1="0" x2="0" y2="1" gradientUnits="userSpaceOnUse" gradientTransform="matrix(13.760002 0 0 19.66 121.240005 40.3)">
+            <stop offset="0" stop-color="#cfe3fa" stop-opacity="0.96"/>
+            <stop offset="1" stop-color="#cfe3fa" stop-opacity="0.7"/>
+        </linearGradient>
+        <linearGradient id="linearGradient3" x1="0" y1="0" x2="0" y2="1" gradientUnits="userSpaceOnUse" gradientTransform="matrix(76.00468 0 0 76.00468 58.001366 58.001366)">
+            <stop offset="0" stop-color="#cfe3fa" stop-opacity="0.96"/>
+            <stop offset="1" stop-color="#cfe3fa" stop-opacity="0.7"/>
+        </linearGradient>
+        <linearGradient id="m" x1="0" y1="0" x2="0" y2="1" gradientUnits="userSpaceOnUse" gradientTransform="matrix(28.189987 0 0 10.260002 131.71 109)">
+            <stop offset="0" stop-color="#cfe3fa" stop-opacity="0.96"/>
+            <stop offset="1" stop-color="#cfe3fa" stop-opacity="0.7"/>
+        </linearGradient>
+    </defs>
+    <g>
+        <path fill="none" stroke="url(#linearGradient1)" stroke-width="11" stroke-linecap="round" d="M 135 40.3 C 159.31255 57.321747 169.77716 88.14514 160.85333 116.450714 C 151.92952 144.75629 125.67895 164.00458 96 164.00458 C 66.32105 164.00458 40.07048 144.75629 31.14666 116.450714 C 22.222841 88.14514 32.68745 57.321747 57 40.3"/>
+        <path fill="none" stroke="url(#linearGradient2)" stroke-width="11" stroke-linecap="round" d="M 121.240005 59.96 L 135 40.3"/>
+        <path fill="none" stroke="url(#linearGradient3)" stroke-width="11" stroke-linecap="round" d="M 109 131.71 C 92.256805 137.80463 73.52735 131.44733 63.953545 116.41999 C 54.37974 101.39265 56.532852 81.73122 69.132034 69.132034 C 81.73122 56.532852 101.39265 54.37974 116.41999 63.953545 C 131.44733 73.52735 137.80463 92.256805 131.71 109"/>
+        <path fill="none" stroke="url(#m)" stroke-width="11" stroke-linecap="round" d="M 131.71 109 L 159.9 119.26001"/>
+    </g>
+    <path fill="#7fd68f" stroke="none" d="M 109 96 C 109 103.1797 103.1797 109 96 109 C 88.8203 109 83 103.1797 83 96 C 83 88.8203 88.8203 83 96 83 C 103.1797 83 109 88.8203 109 96 Z"/>
+    <path fill="#f7c541" stroke="none" d="M 64.240005 128.63 C 64.240005 134.15285 59.76285 138.63 54.24 138.63 C 48.71715 138.63 44.24 134.15285 44.24 128.63 C 44.24 123.107155 48.71715 118.63 54.24 118.63 C 59.76285 118.63 64.240005 123.107155 64.240005 128.63 Z"/>
+</svg>

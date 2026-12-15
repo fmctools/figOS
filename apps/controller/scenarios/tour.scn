@@ -1,0 +1,167 @@
+# Controller's screens with the Mac played by the scenario (link …): nothing paired (Pair), a host app paired but not
+# allowed, not connected (the OS's words for each cause: asleep and woken, the host app not running, another Wi-Fi,
+# stopped answering, no Wi-Fi), the deck from the host, a press and its round trip, an action that asks first, a press
+# nobody answers ("Didn't hear back"), the Mac's blind, the "⋯" blind (closed by a swipe up).
+wait 0.5
+open controller
+wait 1.0
+shot no-host
+# the one blind button, "No Mac": its blind (Pair a Mac, Settings) comes down with its handle; back up by a swipe up
+tap 233 30
+wait 1.2
+shot blind-no-mac
+drag 233 440 233 120 0.3
+wait 1.0
+link host Controller host|Sam's MacBook Pro|controller:controller.deck
+wait 0.5
+shot not-allowed
+home
+link host Studio host|Studio Mac|controller:controller.deck|Controller Host granted
+open controller
+wait 1.5
+shot not-connected
+link up Studio host
+link reply deck 0 {"enabled":true,"front":"Music","actions":[{"id":"playpause","label":"Play / pause","icon":"playpause"},{"id":"next","label":"Next track","icon":"next"},{"id":"previous","label":"Previous track","icon":"previous"},{"id":"volup","label":"Volume up","icon":"volume_up"},{"id":"voldown","label":"Volume down","icon":"volume_down"},{"id":"deploy","label":"Deploy the site","icon":"terminal","confirm":true,"warn":"Runs ./deploy.sh in ~/Sites on Studio Mac."}]}
+link reply act 0 {"ms":4}
+tap 233 410
+wait 2.0
+shot deck
+link hold
+tap 233 190
+wait 0.3
+shot press-sending
+link release
+wait 0.5
+shot press-done
+drag 233 400 233 80 0.3
+wait 1.0
+drag 233 400 233 80 0.3
+wait 1.0
+shot deck-scrolled
+tap 233 210
+wait 0.8
+shot ask-first
+tap 305 357
+wait 0.6
+shot ask-first-done
+wait 3.0
+# the Mac lacks a permission: the deck says what to switch on and offers "Open on Mac" (the host opens System Settings there)
+link reply act REMOTE {"message":"Switch on Terminal in Privacy & Security › Accessibility.","needs":{"pane":"accessibility","app":"Terminal","message":"Switch on Terminal in Privacy & Security › Accessibility."}}
+link reply settings 0 {}
+drag 233 120 233 420 0.3
+wait 1.0
+tap 233 190
+wait 1.2
+shot needs-permission
+tap 233 405
+wait 0.4
+shot opened-on-mac
+wait 4.0
+# switched on: the host sends the deck again, without the card
+link msg Studio host|controller|deck|{"enabled":true,"front":"Music","actions":[{"id":"playpause","label":"Play / pause","icon":"playpause"},{"id":"next","label":"Next track","icon":"next"},{"id":"previous","label":"Previous track","icon":"previous"},{"id":"volup","label":"Volume up","icon":"volume_up"},{"id":"voldown","label":"Volume down","icon":"volume_down"},{"id":"deploy","label":"Deploy the site","icon":"terminal","confirm":true,"warn":"Runs ./deploy.sh in ~/Sites on Studio Mac."}]}
+wait 0.5
+shot permission-on
+link reply act 0 {"ms":4}
+# a press nobody answers: outcome unknown, not retried
+link hold
+drag 233 120 233 420 0.3
+wait 1.0
+tap 233 190
+wait 3.1
+shot no-answer
+tap 233 400
+wait 1.0
+link release
+wait 1.0
+# the Mac in front is Safari: the deck comes in two parts (the Mac's own, Safari's); the one blind button, the Mac
+# ("Studio Mac"), the clock beside it; its blind: the deck's parts, the Mac (a submenu: two Macs), Settings
+link msg Studio host|controller|deck|{"enabled":true,"front":"Safari","actions":[{"id":"playpause","label":"Play / pause","icon":"playpause"},{"id":"next","label":"Next track","icon":"next"},{"id":"voldown","label":"Volume down","icon":"volume_down"},{"id":"s.back","label":"Back","icon":"previous","group":"Safari"},{"id":"s.reload","label":"Reload","icon":"refresh","group":"Safari"}]}
+wait 1.0
+shot deck-parts
+tap 233 30
+wait 1.2
+shot blind
+tap 233 248
+wait 1.5
+shot deck-safari
+# the Mac, a submenu of the blind (two Macs: its rows come down in place, "‹ Back" above them)
+tap 233 30
+wait 1.2
+drag 233 330 233 130 0.4
+wait 1.5
+shot blind-end
+tap 233 250
+wait 1.2
+shot mac-submenu
+tap 233 40
+wait 1.5
+shot blind-back
+tap 233 335
+wait 1.2
+shot settings-submenu
+press top
+wait 1.0
+# the Mac goes to sleep
+link down Studio host
+wait 1.0
+shot asleep
+# the blind over the deck, then back up with a swipe up from its handle
+tap 233 30
+wait 1.2
+shot blind-asleep
+drag 233 335 233 60 0.3
+wait 1.0
+shot blind-closed
+# what's wrong, in the OS's words (fig_link_status), each with its one fix: the wake gives up after 30 s (Wake)
+wait 31
+shot asleep-wake
+# the Mac is awake, its host app isn't running (the Mac answered, nothing on the port)
+link down Studio host app
+tap 233 410
+wait 1.0
+shot app-not-running
+link down Studio host other
+tap 233 410
+wait 1.0
+shot other-wifi
+link down Studio host silent
+tap 233 410
+wait 4.0
+shot not-answering
+link wifi off
+tap 233 410
+wait 1.0
+shot no-wifi
+link wifi on
+link up Studio host
+tap 233 410
+wait 1.5
+shot back-connected
+# the Mac's levels: the host offers two controls, two rows on the deck. The sound page: two half-discs, each drags on its
+# own, a swipe right is back. The dial: the ring, the mode pill picks which level, a drag round the ring and back from beside it
+link reply set 0 {"value":0}
+link msg Studio host|controller|deck|{"enabled":true,"front":"Music","controls":[{"id":"volume","label":"Volume","icon":"volume","value":0.42},{"id":"brightness","label":"Brightness","icon":"light","value":0.76}],"actions":[{"id":"playpause","label":"Play / pause","icon":"playpause"},{"id":"next","label":"Next track","icon":"next"}]}
+wait 1.0
+shot levels-deck
+tap 233 190
+wait 1.2
+shot sound
+drag 115 300 115 170 0.4
+wait 1.0
+drag 351 200 351 350 0.4
+wait 1.0
+shot sound-dragged
+drag 120 233 450 240 0.2
+wait 1.2
+tap 233 290
+wait 1.2
+shot dial
+drag 100 300 90 160 0.4
+wait 1.0
+shot dial-dragged
+tap 233 318
+wait 1.0
+shot dial-next-mode
+drag 150 240 460 245 0.2
+wait 1.2
+shot dial-back

@@ -1,0 +1,86 @@
+# Wi-Fi without a terminal (design/os/wifi-setup.md): Settings › Wi-Fi with its state and the saved networks,
+# a network's page (Join now, Forget), the backoff's states, and Set up from a phone: the hotspot's code, its name and
+# password, a phone joining, a wrong password, a network joined from the page; the hotspot that doesn't fit.
+set ssid.1 Studio
+console wifi open
+wait 1.2
+expect screen wi-fi
+expect text Connected
+shot 01-wifi-connected
+drag 233 400 233 120 0.3
+wait 1.2
+shot 02-wifi-scrolled
+console wifi sim wrong-password
+wait 1.0
+drag 233 120 233 420 0.3
+wait 1.2
+expect text Wrong password
+shot 03-wifi-wrong-password
+tap 233 250
+wait 1.0
+expect screen wi-fi network
+shot 04-network-waiting
+swipe back
+wait 1.0
+console wifi sim up
+wait 0.5
+# Studio's page: Join now, Forget and its dialog
+drag 233 400 233 200 0.3
+wait 1.0
+tap 233 225
+wait 1.0
+expect screen wi-fi network
+expect text Join now
+shot 05-network-saved
+drag 233 400 233 100 0.3
+wait 1.2
+shot 06-network-forget-button
+tap 233 430
+wait 1.0
+expect dialog
+shot 07-forget-dialog
+tap 304 356
+wait 1.5
+expect screen wi-fi
+expect no-text Studio
+shot 08-forgotten
+# Use your phone: the hotspot (getting ready, the code alone in the middle, then the loading shape once a phone joined)
+drag 233 400 233 100 0.3
+wait 1.0
+shot 09-wifi-bottom
+console wifi phone
+wait 1.5
+expect screen wi-fi from a phone
+expect text k7mq-4xtp-93hd
+expect text Join figOS
+shot 11-phone-code
+console wifi sim phone
+wait 1.2
+expect text Phone connected
+expect no-text k7mq-4xtp-93hd
+shot 13-phone-joined
+wait 1.0
+expect text Open setup
+shot 13b-phone-setup-code
+console wifi sim try Studio wrong|password123
+wait 0.5
+expect text Joining
+shot 14-joining
+wait 2.0
+expect text Wrong password
+shot 15-wrong-password
+console wifi sim try Studio|password123
+wait 2.0
+expect text Connected
+shot 16-connected
+wait 4.5
+expect screen wi-fi
+expect text Studio
+shot 17-back-on-wifi
+# the hotspot that doesn't fit (the one before has stopped: 5 s after its join)
+wait 2.0
+console wifi sim no-ram
+console wifi phone
+wait 1.5
+expect text Not enough memory
+shot 18-no-ram

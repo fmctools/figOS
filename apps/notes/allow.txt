@@ -1,0 +1,5 @@
+# What figos check finds in Notes that is a design call: check | screen | label  # why
+text-overlap | notes | *  # the "Deleted · Undo" toast sits over the list for 4 s on purpose
+text-overlap | notes note | *  # "Edit it on your Mac" is a toast over a read-only note's text, for a moment, on purpose
+smooth | notes | *  # the notes list scrolls at 14.9-19.8 fps by the cost model (149 of its 245 drawn frames in the tour over two refreshes). The board agrees: its pacing line (figOS of 2026-11-03) shows "notes" at 0/4/21 frames of 1/2/3 refreshes (work 62 ms)
+smooth | notes note | *  # the text view scrolls at 19.8 fps by the cost model (59 of 173 drawn frames in leave.scn over two refreshes): the text view's drawing (fig_textview), the same item

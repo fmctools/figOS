@@ -1,0 +1,28 @@
+# A Break (5 min) runs out while the face shows: a notification comes down; a tap on it opens the app, where the
+# session is listed under Today; then Clear asks first (bin/figos sim __name__ finish).
+wait 0.5
+open __name__
+wait 0.8
+tap 233 310
+wait 0.8
+press top
+wait 1.0
+# the CLI records every frame for the GIF (60 s at most); stop before the long wait
+record stop
+wait 300.5
+shot 01-notification
+wait 0.3
+tap 233 90
+wait 1.2
+shot 02-home-after
+drag 233 400 233 80 0.3
+wait 0.8
+shot 03-today
+tap 233 410
+wait 0.8
+shot 04-clear-dialog
+tap 305 357
+wait 0.6
+shot 05-cleared
+wait 4.5
+shot 06-empty

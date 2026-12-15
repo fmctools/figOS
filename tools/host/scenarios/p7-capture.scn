@@ -1,0 +1,21 @@
+# The device capture's shadow (design/os/device-capture.md): turned on, it holds exactly what reached the panel, through
+# full frames, a pill's moving-part frames and a finger held on it; a burst keeps sends as they go.
+console panel on
+wait 0.5
+panel-check
+console pills disc
+wait 1.2
+console burst 3 2
+down 233 300
+wait 0.07
+move 233 240
+wait 0.07
+move 233 200
+wait 0.3
+panel-check 3
+console burst free
+up
+wait 1
+panel-check
+console panel off
+shot end

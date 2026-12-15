@@ -1,0 +1,69 @@
+# The gesture tour (nav-model §4.8; prototype captures launcher/screens/21–28): started from Settings › Gestures (it
+# also runs once on the first start), each step goes on after you do it; Skip ends it.
+wait 1.0
+drag 233 60 233 360 0.3
+wait 1.0
+tap 233 270
+wait 1.0
+shot settings-from-qs
+drag 233 420 233 40 0.3
+wait 1.2
+tap 233 405
+wait 1.5
+shot tour-1-swipe-up
+swipe up
+wait 1.5
+shot tour-2-tap-app
+tap 233 135
+wait 1.5
+shot tour-3-swipe-back
+swipe back
+wait 1.5
+shot tour-4-top-face
+press top
+wait 1.5
+shot tour-5-bottom-once
+button bottom press
+wait 1.5
+shot tour-6-top-again
+press top
+wait 1.5
+shot tour-5-quick-settings
+drag 233 10 233 330 0.3
+wait 1.5
+shot tour-6-close-qs
+drag 233 380 233 60 0.3
+wait 1.5
+shot tour-7-notifications
+swipe right
+wait 1.5
+swipe left
+wait 1.5
+shot tour-9-tiles
+swipe left
+wait 1.5
+shot tour-10-lock
+button bottom double
+wait 1.0
+press bottom
+wait 1.5
+shot tour-12-power
+button bottom hold
+wait 1.5
+shot tour-13-cancel
+# Skip asks first ("End the tour?"): no keeps the tour on its step, yes ends it
+tour
+wait 1.0
+tap 233 420
+wait 1.0
+expect text End the tour?
+shot tour-skip-ask
+tap 168 356
+wait 1.0
+expect text Swipe up for apps
+tap 233 420
+wait 1.0
+tap 304 356
+wait 1.0
+expect no-text Swipe up for apps
+shot tour-skipped

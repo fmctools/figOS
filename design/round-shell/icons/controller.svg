@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+<!-- figOS controller, round 4 (flat, every panel, each app's own palette), 2026-11-08: the disc flat and drawn by the OS; text outlined -->
+<circle id="disc" cx="96" cy="96" r="96" fill="#E35E3D"/>
+    <path fill="#f7ad97" stroke="none" d="M 117 40 L 137 40 C 146.38884 40 154 47.61116 154 57 L 154 77 C 154 86.38884 146.38884 94 137 94 L 117 94 C 107.61116 94 100 86.38884 100 77 L 100 57 C 100 47.61116 107.61116 40 117 40 Z"/>
+    <path fill="#f7ad97" stroke="none" d="M 57 100 L 77 100 C 86.38884 100 94 107.61116 94 117 L 94 137 C 94 146.38884 86.38884 154 77 154 L 57 154 C 47.61116 154 40 146.38884 40 137 L 40 117 C 40 107.61116 47.61116 100 57 100 Z"/>
+    <path fill="#f7ad97" stroke="none" d="M 117 100 L 137 100 C 146.38884 100 154 107.61116 154 117 L 154 137 C 154 146.38884 146.38884 154 137 154 L 117 154 C 107.61116 154 100 146.38884 100 137 L 100 117 C 100 107.61116 107.61116 100 117 100 Z"/>
+    <path fill="#fff1ec" stroke="none" d="M 55 34 L 79 34 C 90.59798 34 100 43.40202 100 55 L 100 79 C 100 90.59798 90.59798 100 79 100 L 55 100 C 43.40202 100 34 90.59798 34 79 L 34 55 C 34 43.40202 43.40202 34 55 34 Z"/>
+    <path fill="#8e2e17" stroke="#8e2e17" stroke-width="6" stroke-linejoin="round" d="M 58 52 L 84 67 L 58 82 Z"/>
+    <g opacity="0.85">
+        <path fill="#8e2e17" stroke="#8e2e17" stroke-width="3" stroke-linejoin="round" d="M 113 58 L 126 67 L 113 76 Z M 127 58 L 140 67 L 127 76 Z"/>
+    </g>
+    <g opacity="0.85">
+        <path fill="#8e2e17" stroke="#8e2e17" stroke-width="3" stroke-linejoin="round" d="M 70 112 L 57 129 L 67 129 L 63 142 L 77 124 L 67 124 Z"/>
+    </g>
+    <g opacity="0.85">
+        <path fill="#8e2e17" stroke="none" d="M 136 127 C 136 131.97057 131.97057 136 127 136 C 122.029434 136 118 131.97057 118 127 C 118 122.029434 122.029434 118 127 118 C 131.97057 118 136 122.029434 136 127 Z"/>
+    </g>
+</svg>

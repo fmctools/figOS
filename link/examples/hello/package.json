@@ -1,0 +1,6 @@
+{
+  "name": "figos-link-example-hello",
+  "private": true,
+  "type": "module",
+  "description": "The smallest figOS Link host (link/README.md)."
+}

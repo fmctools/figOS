@@ -1,0 +1,9 @@
+{
+  "id": "level",
+  "name": "Level",
+  "symbol": "LEVEL_APP",
+  "seed": "0xD97757",
+  "needs": [
+    "imu"
+  ]
+}

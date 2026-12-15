@@ -1,0 +1,5 @@
+# A factory reset under way at boot: the progress screen alone; it erases a block of flash a frame and
+# restarts when done.
+boot reset factory
+wait 1.0
+shot resetting

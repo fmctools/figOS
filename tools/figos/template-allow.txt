@@ -1,0 +1,4 @@
+# The template's own accepted problems for tools/figos/test-template.sh only (not copied into a new app: an app made
+# from the template is judged on its own). check | screen | label  # why
+# No budget line: the template passes smooth, no stalls and idle as it is.
+# No colour line: the colour check skips frames inside a screen transition (tools/host/src/host.c, the film's tint check).

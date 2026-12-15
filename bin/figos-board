@@ -1,0 +1,642 @@
+#!/usr/bin/env python3
+"""figos-board: figOS on a board over USB: the Waveshare ESP32-S3-Touch-AMOLED-1.75C or the Elecrow CrowPanel 1.28".
+
+Every command takes --port PORT (or FIGOS_PORT=PORT): the board's USB port. With one board on USB it's found; with
+several the tools stop and ask, they never take the first. A command that fails exits nonzero. --board ID (or
+FIGOS_BOARD=ID: waveshare-amoled-1.75c, crowpanel-1.28) names the board; without it flash reads the chip's flash size
+(32 MB the 1.75C, 16 MB the CrowPanel) and builds for that board, each in its own folder (build, build-crowpanel).
+
+  figos-board ports                the ports a board is on (macOS /dev/cu.usbmodem*, Linux /dev/ttyACM*, Windows COMn)
+  figos-board flash [PROJECT]      build and flash an ESP-IDF project (figOS by default, or FIGOS_PROJECT / PROJECT:
+                                   another project's firmware folder); ESP-IDF 5.5.2 in ~/esp/esp-idf; refuses a chip too small
+                                   and another board's firmware; on a board without figOS's partition table (the first
+                                   flash, over its factory firmware) it prints what it overwrites and asks for `yes`
+                                   (--yes: don't ask)
+  figos-board serial               start the serial reader (it owns the board's USB serial port while it runs)
+  figos-board wifi                 the board joins a Wi-Fi network (Improv over USB; the password is asked here, not shown)
+  figos-board set KEY [VALUE]      a setting in the board's NVS (no VALUE: asked here, not shown, for a secret)
+  figos-board shot [OUT.png] [--fb]  the screen as a PNG through the glass's mask, like a simulator shot: what was sent
+                                   to the panel (the firmware's shadow, `panel on`; no frame is drawn for it), --fb: a
+                                   whole frame drawn for the shot. Neither is the light from the glass:
+                                   design/os/device-capture.md
+  figos-board film OUT N [EVERY] [--do "CONSOLE;CONSOLE"]
+                                   the next N sends to the panel kept on the board, read back onto a sheet
+  figos-board compare SHOT.png GOLDEN.png [--diff OUT] [--tol 8] [--limit 0.1]
+                                   a diff image and a score, as tools/host/test.sh counts them; exits 1 over the limit
+  figos-board stale [OUT]          what the panel was sent against a whole frame drawn now: pixels left behind (on a
+                                   still screen; a moving one differs anyway)
+  figos-board log [N]              the board's last N log lines
+  figos-board version              the firmware's version, commit, ESP-IDF and ELF hash (the console's `version`)
+  figos-board flash-id             the flash chip's JEDEC id and size (esptool; the serial reader stopped around it)
+  figos-board coredump [--raw F]   the last crash's core dump, fetched over the console and decoded with the ELF that
+                                   was flashed (kept in FIGOS_BOARD_DIR/elf/ by flash and migrate)
+  figos-board migrate [PROJECT]    the one-time move to partition layout 2 (design/os/foundation.md): builds, backs up
+                                   NVS (settings, Wi-Fi, Link identity and grants), otadata and figstore (notes waiting
+                                   for the Mac) to FIGOS_BOARD_DIR/backups/, flashes the new table and firmware, erases
+                                   the new partitions, puts NVS and figstore back where layout 2 has them, verifies
+                                   them byte for byte and restarts the board. --dry-run: the plan only.
+  figos-board restore DIR          writes a backup's NVS and figstore back (where the board's table has them)
+  figos-board recover              a silent board: the USB link reset from the Mac (the firmware keeps running); else
+                                   into the ROM loader over USB (retried; no button held) and restarted
+
+The board's USB serial is owned by tools/board/serial.py (started here when it isn't running): opening and closing the
+port over and over left the board unreachable until the cable came out. Its files (serial.log, serial.in, serial.pid)
+are in FIGOS_BOARD_DIR (default ~/.figos/board). bin/figos dev --target board drives the board through the same reader.
+On Windows run it as `py bin\\figos-board …` or `bin\\figos-board …` (bin/figos-board.cmd); ESP-IDF's export.ps1 is used.
+"""
+import getpass, glob, importlib.util, os, subprocess, sys, time
+
+FIGOS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+D = os.path.expanduser(os.environ.get('FIGOS_BOARD_DIR') or os.path.join('~', '.figos', 'board'))
+# (loaded by path: tools/board on sys.path would make an `import serial` find the reader, tools/board/serial.py)
+_spec = importlib.util.spec_from_file_location('figos_boards', f'{FIGOS}/tools/board/boards.py')
+boards = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(boards)
+_spec = importlib.util.spec_from_file_location('figos_improv', f'{FIGOS}/tools/board/improv.py')
+improv = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(improv)
+# the serial tools need pyserial: ESP-IDF's own Python has it
+PY = boards.idf_python() or sys.executable
+ENV = {**os.environ, 'FIGOS_BOARD_DIR': D, 'FIGOS_PY': PY}
+
+
+# the board folder of the reader that runs, when another tool started it with its own FIGOS_BOARD_DIR
+if not os.environ.get('FIGOS_BOARD_DIR'): D = boards.owner_dir(D)   # an explicit FIGOS_BOARD_DIR wins
+ENV['FIGOS_BOARD_DIR'] = D
+
+def reader_alive(): return boards.pid_file_alive(f'{D}/serial.pid')
+
+
+def reader():
+    """The serial reader, on the port asked for: a reader on another port gives way to it."""
+    named = os.environ.get('FIGOS_PORT')
+    if reader_alive():
+        try: on = open(f'{D}/serial.port').read().strip()
+        except OSError: on = ''
+        if not named or on == named: return
+        reader_stop()
+    try: p = boards.pick()
+    except boards.BoardError as e: sys.exit(f'figos-board: {e}')
+    boards.spawn_detached([PY, f'{FIGOS}/tools/board/serial.py'], env={**ENV, 'FIGOS_PORT': p})
+    time.sleep(1.5)
+
+
+def set_values(pairs):
+    """Settings into the board's NVS through its console (`set KEY VALUE`); values are never printed. Stops at the first
+    the board doesn't confirm, and exits nonzero."""
+    reader()
+    for k, v in pairs:
+        try: ok = boards.set_setting(D, k, v)
+        except boards.BoardError as e: sys.exit(f'figos-board: {k} not set: {e}')
+        if not ok: sys.exit(f'figos-board: the board refused {k}: it could not store it')
+
+
+def current_ssid():
+    """The Wi-Fi network this computer is on, as the default for the board's: macOS ipconfig, Windows netsh."""
+    try:
+        if sys.platform == 'win32':
+            out = subprocess.run(['netsh', 'wlan', 'show', 'interfaces'], capture_output=True, text=True, errors='replace').stdout
+            for l in out.splitlines():
+                k, _, v = l.partition(':')
+                if k.strip() == 'SSID': return v.strip()
+            return ''
+        out = subprocess.run(['ipconfig', 'getsummary', 'en0'], capture_output=True, text=True).stdout
+        for l in out.splitlines():
+            l = l.strip()
+            if l.startswith('SSID :'):
+                v = l.split(':', 1)[1].strip()
+                return '' if v.startswith('<') else v      # newer macOS hides it from scripts (<redacted>)
+    except Exception: pass
+    return ''
+
+
+def wifi():
+    guess = current_ssid()
+    ssid = input(f'Wi-Fi network{f" [{guess}]" if guess else ""}: ').strip() or guess
+    if not ssid: sys.exit('no network given')
+    pw = getpass.getpass(f'Password for {ssid} (typed here, sent to the board over USB, not shown; empty: an open network): ')
+    reader()
+    # Improv Wi-Fi over the console (tools/board/improv.py, the firmware's core/improv.c): the board joins now and says
+    # whether it worked; it saves the network only when it joined
+    b = improv.Board(D, lambda x: boards.fifo_write(f'{D}/serial.in', x))
+    if b.speaks_improv() is not None:
+        print(f'Joining {ssid}…')
+        try: b.provision(ssid, pw)
+        except (RuntimeError, ValueError) as e: sys.exit(f'figos-board: not joined: {e}')
+        print(f'Joined {ssid}. The board keeps it with its other saved networks.')
+        return
+    # an older firmware, without Improv: the settings, then a restart
+    set_values([('ssid', ssid), ('pass', pw)])
+    boards.fifo_write(f'{D}/serial.in', 'reboot\n')
+    print(f'Set: Wi-Fi {ssid}. The board restarts and connects.')
+
+
+# ----- esptool and the partition table (migrate, flash-id) -----
+
+import hashlib, json, shutil, struct
+
+
+def reader_stop():
+    pid = f'{D}/serial.pid'
+    if boards.pid_file_alive(pid): boards.pid_stop(open(pid).read().strip())
+    try: p = boards.pick()                       # (another board's reader, on another port, keeps running)
+    except boards.BoardError: p = None
+    boards.stop_readers(p)
+    time.sleep(0.8)
+
+
+def port():
+    try: return boards.pick()
+    except boards.BoardError as e:
+        e.args = (f'figos-board: {e}',)
+        raise
+
+
+def usb_kick():
+    """Mac: a USB reset of the board from the host. The serial channel can die while the firmware runs (design/os/
+    foundation.md, "Recovering a board over USB"); this brings it back without touching the chip."""
+    if sys.platform != 'darwin': return False
+    src, exe = f'{FIGOS}/tools/board/usb-reenumerate.c', f'{D}/usb-reenumerate'
+    if not os.path.exists(exe) or os.path.getmtime(exe) < os.path.getmtime(src):
+        if subprocess.run(['clang', '-framework', 'IOKit', '-framework', 'CoreFoundation', src, '-o', exe], capture_output=True).returncode: return False
+    ok = subprocess.run([exe], capture_output=True).returncode == 0
+    time.sleep(2)
+    return ok
+
+
+def esptool(*args, after='no_reset', check=True):
+    """esptool on the board. The first connection tries the USB-JTAG unit's own reset (--before usb_reset), which reaches
+    a board whose firmware crashes or loops at boot with no button held, then the DTR/RTS one, four rounds; once in the
+    ROM loader (after='no_reset'), the next calls find it there."""
+    r = None
+    for attempt in range(8):
+        before = ('default_reset', 'usb_reset')[attempt % 2]
+        try: p = port()
+        except boards.BoardError as e:
+            if e.code != boards.EXIT_NONE or attempt == 7: sys.exit(str(e))   # (several boards: never a guess)
+            time.sleep(1); continue                                            # (a reset: its port comes back)
+        cmd = [PY, '-m', 'esptool', '--chip', 'esp32s3', '-p', p, '-b', '921600', '--before', before, '--after', after,
+               '--connect-attempts', '3', *args]
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        if r.returncode == 0 or 'Failed to connect' not in (r.stdout + r.stderr): break
+        print(f'  esptool: no answer with --before {before}; trying again')
+        if attempt % 2: usb_kick()
+    if check and r.returncode:
+        print(r.stdout[-2000:], r.stderr[-2000:])
+        sys.exit(f'esptool {args[0]} failed: unplug the board (and its battery), plug it in again, run this again')
+    return r.stdout
+
+
+def read_flash(off, size, path):
+    esptool('read_flash', hex(off), hex(size), path)
+    return open(path, 'rb').read()
+
+
+def parse_table(b):
+    """A partition table image: {label: (type, subtype, offset, size)}."""
+    out = {}
+    for i in range(0, len(b) - 31, 32):
+        e = b[i:i + 32]
+        if e[:2] != b'\xaa\x50': break
+        t, st, off, size = e[2], e[3], *struct.unpack('<II', e[4:12])
+        out[e[12:28].rstrip(b'\0').decode()] = (t, st, off, size)
+    return out
+
+
+def sha(b): return hashlib.sha256(b).hexdigest()
+
+
+def keep_elf(build):
+    """The ELF that was flashed, by its SHA-256 (the core dump names it): FIGOS_BOARD_DIR/elf/<sha>.elf."""
+    desc = os.path.join(build, 'project_description.json')
+    if not os.path.exists(desc): return None
+    elf = os.path.join(build, json.load(open(desc))['app_elf'])
+    if not os.path.exists(elf): return None
+    h = sha(open(elf, 'rb').read())
+    os.makedirs(f'{D}/elf', exist_ok=True)
+    dst = f'{D}/elf/{h}.elf'
+    if not os.path.exists(dst): shutil.copyfile(elf, dst)
+    return dst
+
+
+def check_flash_size(b):
+    """Refuses a board whose flash is smaller than the build at b was made for; call with the reader stopped."""
+    need = boards.needed_mb(json.load(open(os.path.join(b, 'flasher_args.json'))))
+    why = boards.flash_refusal(boards.detected_mb(esptool('flash_id')), need)
+    if why:
+        esptool('read_mac', after='hard_reset', check=False)
+        sys.exit(why)
+
+
+def build_dir(project):
+    return os.environ.get('FIGOS_IDF_BUILD_DIR') or boards.board_build_dir(project, os.environ.get('FIGOS_BOARD'))
+
+
+def idf(args, cwd=None, quiet=False):
+    """An ESP-IDF command (idf.py, esp-coredump, …) in the environment its export script makes (export.sh; Windows:
+    export.ps1). quiet: only the lines that say how it went are printed."""
+    try: env = {**boards.idf_env(base=ENV), 'FIGOS_BOARD_DIR': D}
+    except boards.BoardError as e: sys.exit(f'figos-board: {e}')
+    exe = boards.which(args[0], env)
+    if not exe: sys.exit(f'figos-board: ESP-IDF\'s environment has no {args[0]}: bin/figos doctor says what\'s wrong')
+    py = boards.which('python', env) or PY
+    cmd = ([py, exe] if exe.lower().endswith('.py') and boards.WIN else [exe]) + list(args[1:])
+    if not quiet: return subprocess.run(cmd, cwd=cwd, env=env)
+    r = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, errors='replace')
+    for l in (r.stdout + r.stderr).splitlines():
+        if any(k in l for k in (' error', 'error:', 'FAILED', 'fatal', 'Project build complete')): print(l)
+    return r
+
+
+def idf_build(project):
+    b = build_dir(project)
+    r = idf(['idf.py', '-B', b, 'build'], cwd=project, quiet=True)
+    if r.returncode or not os.path.exists(os.path.join(b, 'flasher_args.json')): sys.exit('the build failed: nothing flashed')
+    return b
+
+
+PRESERVE = ('nvs', 'figstore')        # what the migration carries over (otadata is reset: the new firmware is in ota_0)
+
+
+def plan(old, new):
+    """What the migration does with two tables ({label: (type, subtype, offset, size)}): the partitions it carries over
+    [(name, old offset, new offset, new size, same place)] and the ones it erases [(name, offset, size)]. Erased: the new
+    data partitions only; one the board already has (same name, type, offset and size: a second run, or a board a plain
+    flash already moved) keeps its data (the store, the system record, a crash dump). tools/board/test_migrate.py."""
+    moves = []
+    for name in PRESERVE:
+        if name not in old: continue
+        o, n = old[name], new[name]
+        if n[3] < o[3]: sys.exit(f'{name} would shrink ({o[3]:#x} -> {n[3]:#x}): refusing')
+        moves.append((name, o[2], n[2], n[3], o[2] == n[2]))
+    def same(nm): return nm in old and tuple(old[nm]) == tuple(new[nm])
+    erase = [(nm, v[2], v[3]) for nm, v in new.items()
+             if nm not in PRESERVE and v[0] == 1 and nm not in ('otadata', 'phy_init') and not same(nm)]
+    if 'ota_1' in new and not same('ota_1'): erase.append(('ota_1', new['ota_1'][2], new['ota_1'][3]))
+    return moves, erase
+
+
+# ----- the migration's phase record: one sector no partition table has (layouts 1 and 2 leave 0x17000–0x1FFFF empty),
+# so neither the new table nor any erase touches it; it says a migration began (and from which backup) until it's done.
+# Without it a cut just after the new table was written would look, on the next run, like a board already on layout 2,
+# and the new partitions would never be erased. tools/board/test_migrate.py cuts the power at every step.
+
+PHASE_AT, PHASE_MAGIC = 0x1F000, b'FIGMIG1\0'
+PH_NONE, PH_RUNNING, PH_DONE = 0, 1, 2
+
+
+def phase_pack(phase, stamp):
+    body = PHASE_MAGIC + struct.pack('<I', phase) + stamp.encode()[:16].ljust(16, b'\0')
+    import zlib
+    return body + struct.pack('<I', zlib.crc32(body))
+
+
+def phase_parse(b):
+    """(phase, backup stamp) from the record's 32 bytes; (PH_NONE, '') when there's none or it's damaged."""
+    import zlib
+    if len(b) < 32 or b[:8] != PHASE_MAGIC or struct.unpack('<I', b[28:32])[0] != zlib.crc32(b[:28]): return PH_NONE, ''
+    return struct.unpack('<I', b[8:12])[0], b[12:28].rstrip(b'\0').decode(errors='replace')
+
+
+class Esptool:
+    """The board over esptool (the ROM loader; the serial reader stopped). Files for writes go in `scratch`."""
+    def __init__(self, scratch): self.scratch = scratch
+    def read(self, off, size):
+        path = os.path.join(self.scratch, f'read-{off:x}.bin')
+        return read_flash(off, size, path)
+    def write(self, off, data):
+        path = os.path.join(self.scratch, f'write-{off:x}.bin')
+        open(path, 'wb').write(data)
+        esptool('write_flash', hex(off), path)
+    def write_files(self, args, files): esptool('write_flash', *args, *files)
+    def erase(self, off, size): esptool('erase_region', hex(off), hex(size))
+
+
+def outside_tables(*tables):
+    for t in tables:
+        for nm, v in t.items():
+            if v[2] < PHASE_AT + 0x1000 and PHASE_AT < v[2] + v[3]: sys.exit(f'{nm} overlaps the migration record at {PHASE_AT:#x}: refusing')
+
+
+def backup_ok(bk, man, names=None):
+    """Every backed-up file there, its size and SHA-256 the manifest's. Returns the problems ([] when all is well)."""
+    bad = []
+    for name, rec in man['parts'].items():
+        if names and name not in names: continue
+        f = os.path.join(bk, f'{name}.bin')
+        if not os.path.exists(f): bad.append(f'{name}.bin is missing'); continue
+        data = open(f, 'rb').read()
+        if len(data) != rec['size']: bad.append(f'{name}.bin is {len(data)} bytes, the manifest says {rec["size"]}')
+        elif sha(data) != rec['sha256']: bad.append(f'{name}.bin differs from its SHA-256 in the manifest')
+    return bad
+
+
+def cut_here(step):
+    """The test of a cut (FIGOS_MIGRATE_CUT=STEP): the tool stops right after STEP, as if the power or the cable went."""
+    if os.environ.get('FIGOS_MIGRATE_CUT') == step: raise SystemExit(f'test: the migration cut after {step}')
+
+
+def migrate_flash(board, bk, man, new, flash_args, flash_files, resume):
+    """The migration's writes, after the backup (bk, man): the phase record, the bootloader + table + firmware + otadata,
+    the new partitions erased, nvs and figstore moved if layout 2 had moved them and verified byte for byte against the
+    backup, the record done. resume: a cut run before (the record said so): everything is done again."""
+    old = {k: tuple(v) for k, v in man['old'].items()}
+    outside_tables(old, new)
+    moves, erase = plan(old, new)
+    if resume:      # a run cut short: table equality says nothing (the table may be the new one already): erase them all
+        erase = [(nm, v[2], v[3]) for nm, v in new.items() if nm not in PRESERVE and v[0] == 1 and nm not in ('otadata', 'phy_init')]
+        if 'ota_1' in new: erase.append(('ota_1', new['ota_1'][2], new['ota_1'][3]))
+    if phase_parse(board.read(PHASE_AT, 32)) != (PH_RUNNING, man['when']):   # (a resume keeps the record it found)
+        board.erase(PHASE_AT, 0x1000)
+        board.write(PHASE_AT, phase_pack(PH_RUNNING, man['when']))
+    if phase_parse(board.read(PHASE_AT, 32)) != (PH_RUNNING, man['when']): sys.exit('the migration record didn\'t read back: nothing else written')
+    cut_here('record')
+    print('flashing the bootloader, the table, the firmware and otadata')
+    board.write_files(flash_args, flash_files)
+    cut_here('table')
+    for nm, off, size in erase:
+        print(f'  erasing {nm} ({size // 1024} KB)')
+        board.erase(off, size)
+        cut_here(f'erase:{nm}')
+    for name, oo, no, nsize, same in moves:
+        data = open(f'{bk}/{name}.bin', 'rb').read()
+        if not same:
+            board.erase(no, nsize)
+            board.write(no, data)
+        back = board.read(no, len(data))
+        if back != data:
+            print(f'  {name} differs from its backup: writing it back')
+            board.erase(no, nsize)
+            board.write(no, data)
+            back = board.read(no, len(data))
+            if back != data: sys.exit(f'{name} could not be restored: the backup is in {bk}')
+        print(f'  {name}: verified, byte for byte ({sha(back)[:12]})')
+    cut_here('verify')
+    board.erase(PHASE_AT, 0x1000)
+    board.write(PHASE_AT, phase_pack(PH_DONE, man['when']))
+
+
+def migrate(project, dry):
+    b = idf_build(project)
+    fa = json.load(open(os.path.join(b, 'flasher_args.json')))
+    new = parse_table(open(os.path.join(b, 'partition_table', 'partition-table.bin'), 'rb').read())
+    for need in ('sysrec', 'storage', 'coredump', 'assets_0', 'nvs', 'figstore'):
+        if need not in new: sys.exit(f'the build table has no {need}: not layout 2 (partitions.csv)')
+    reader_stop()
+    try:
+        check_flash_size(b)
+        stamp = time.strftime('%Y%m%d-%H%M%S')
+        bk = f'{D}/backups/{stamp}'
+        os.makedirs(bk, exist_ok=True)
+        board = Esptool(bk)
+        phase, pstamp = phase_parse(board.read(PHASE_AT, 32))
+        resume = phase == PH_RUNNING
+        if resume:
+            # the run before was cut short: its backup is the one that counts (taken before anything was written)
+            obk = f'{D}/backups/{pstamp}'
+            if not os.path.exists(f'{obk}/manifest.json'): sys.exit(f'a migration was cut short, but its backup ({obk}) isn\'t on this Mac: refusing')
+            man = json.load(open(f'{obk}/manifest.json'))
+            bad = backup_ok(obk, man)
+            if bad: sys.exit('the backup of the migration that was cut short is damaged: ' + '; '.join(bad))
+            print(f'a migration was cut short: resuming with its backup {obk}')
+            try: os.rmdir(bk)
+            except OSError: pass
+            bk = obk
+            board.scratch = obk
+        else:
+            old = parse_table(read_flash(0x8000, 0xC00, f'{bk}/partition-table.bin'))
+            print('the board\'s table:', ', '.join(f'{k} {v[2]:#x}+{v[3]:#x}' for k, v in old.items()))
+            man = {'when': stamp, 'old': old, 'new': new, 'parts': {}}
+            for name in ('nvs', 'otadata', 'phy_init', 'figstore'):
+                if name not in old: continue
+                t, st, off, size = old[name]
+                data = read_flash(off, size, f'{bk}/{name}.bin')
+                man['parts'][name] = {'offset': off, 'size': size, 'type': t, 'subtype': st, 'sha256': sha(data)}
+                print(f'  backed up {name}: {size // 1024} KB, sha256 {sha(data)[:12]}')
+            json.dump(man, open(f'{bk}/manifest.json', 'w'), indent=1)
+            bad = backup_ok(bk, man)
+            if bad: sys.exit('the backup didn\'t read back right: ' + '; '.join(bad))
+            print(f'backup: {bk}')
+        old = {k: tuple(v) for k, v in man['old'].items()}
+        moves, erase = plan(old, new)
+        for name, oo, no, nsize, same in moves: print(f'  {name}: {"stays at" if same else "moves to"} {no:#x}')
+        if old == new and not resume: print('the board is on this layout already: nothing is erased, only the firmware is written')
+        files = []
+        for off, f in sorted(fa['flash_files'].items(), key=lambda kv: int(kv[0], 16)):
+            files += [off, os.path.join(b, f)]
+        if dry:
+            print('dry run: would flash', ', '.join(f'{o} {os.path.basename(f)}' for o, f in fa['flash_files'].items()))
+            print('         and erase', ', '.join(f'{nm} {o:#x}+{sz:#x}' for nm, o, sz in erase) or 'nothing')
+            esptool('read_mac', after='hard_reset')          # out of the ROM loader, back to the firmware
+            return
+        migrate_flash(board, bk, man, new, fa.get('write_flash_args', []), files, resume)
+        elf = keep_elf(b)
+        if elf: print(f'ELF kept: {elf}')
+        esptool('read_mac', after='hard_reset')
+    finally:
+        reader()
+    print('the board restarts on layout 2; its boot line:')
+    t0 = time.time()
+    while time.time() - t0 < 25:
+        time.sleep(1)
+        lines = [l for l in boards.log_tail(f'{D}/serial.log', 60000).splitlines() if 'recovery: boot:' in l]
+        if lines: print('  ' + lines[-1].strip()); break
+
+
+def restore_check(bk, man, cur):
+    """Everything restore() needs, checked before it erases anything: the files and their hashes, and each partition
+    on the board the same kind and size as the one backed up. Returns the problems."""
+    bad = backup_ok(bk, man, PRESERVE)
+    for name in PRESERVE:
+        if name not in man['parts']: continue
+        rec = man['parts'][name]
+        if name not in cur: bad.append(f'the board\'s table has no {name}'); continue
+        t, st, off, size = cur[name]
+        if size != rec['size']: bad.append(f'{name} on the board is {size:#x}, the backup {rec["size"]:#x}')
+        if 'type' in rec and (t, st) != (rec['type'], rec['subtype']): bad.append(f'{name} on the board is another kind ({t}/{st:#x})')
+    return bad
+
+
+def restore_flash(board, bk, man, cur):
+    bad = restore_check(bk, man, cur)
+    if bad: sys.exit('not restored, nothing written: ' + '; '.join(bad))
+    for name in PRESERVE:
+        if name not in man['parts']: continue
+        off, size = cur[name][2], cur[name][3]
+        data = open(f'{bk}/{name}.bin', 'rb').read()
+        print(f'writing {name} back at {off:#x}')
+        board.erase(off, size)
+        board.write(off, data)
+        if board.read(off, len(data)) != data: sys.exit(f'{name}: the read-back differs')
+        print(f'  {name}: verified')
+
+
+def restore(bk):
+    man = json.load(open(f'{bk}/manifest.json'))
+    bad = backup_ok(bk, man, PRESERVE)                     # (before the board is even touched)
+    if bad: sys.exit('not restored, nothing written: ' + '; '.join(bad))
+    reader_stop()
+    try:
+        cur = parse_table(read_flash(0x8000, 0xC00, f'{bk}/now-table.bin'))
+        restore_flash(Esptool(bk), bk, man, cur)
+        esptool('read_mac', after='hard_reset')
+    finally:
+        reader()
+
+
+def coredump(rest):
+    """Asks the firmware (`coredump`) for its core dump as base64 lines, then esp-coredump decodes it with the kept ELF."""
+    reader()
+    log = f'{D}/serial.log'
+    start = os.path.getsize(log)
+    boards.fifo_write(f'{D}/serial.in', 'coredump\n')
+    t0 = time.time()
+    while time.time() - t0 < 30:
+        time.sleep(0.5)
+        with open(log, 'rb') as f: f.seek(start); text = f.read().decode('utf-8', 'replace')
+        if '@CD end' in text or '@CD none' in text or '@CD error' in text: break
+    lines = [l.strip() for l in text.splitlines() if l.startswith('@CD ')]
+    if not lines or lines[0].startswith('@CD none'): print('no core dump on the board'); return
+    info = [l for l in lines if l.startswith(('@CD task', '@CD backtrace'))]
+    for l in info: print(l[4:])
+    import base64
+    data = b''.join(base64.b64decode(l[4:]) for l in lines if not l.startswith(('@CD task', '@CD backtrace', '@CD begin', '@CD end', '@CD error')))
+    raw = rest[rest.index('--raw') + 1] if '--raw' in rest else f'{D}/coredump-{time.strftime("%Y%m%d-%H%M%S")}.elf'
+    open(raw, 'wb').write(data)
+    print(f'core dump: {raw} ({len(data)} bytes)')
+    shaline = next((l for l in lines if l.startswith('@CD task')), '')
+    want = shaline.split(' sha ')[-1].strip() if ' sha ' in shaline else ''
+    elfs = [e for e in glob.glob(f'{D}/elf/*.elf') if want and os.path.basename(e).startswith(want)]
+    if not elfs: print(f'no kept ELF starts with {want or "?"}: flash (or migrate) keeps them in {D}/elf/'); return
+    print(f'ELF: {elfs[0]}')
+    idf(['esp-coredump', 'info_corefile', '-t', 'raw', '-c', raw, elfs[0]])
+
+
+def capture_tools():
+    s = importlib.util.spec_from_file_location('figos_capture', f'{FIGOS}/tools/board/capture.py')
+    m = importlib.util.module_from_spec(s)
+    s.loader.exec_module(m)
+    return m
+
+
+def opt(a, name, default=None):
+    if name in a:
+        i = a.index(name)
+        if i + 1 >= len(a): sys.exit(f'{name} needs a value')
+        v = a[i + 1]
+        del a[i:i + 2]
+        return v
+    return default
+
+
+def film(rest):
+    cap = capture_tools()
+    todo = [c.strip() for c in (opt(rest, '--do') or '').split(';') if c.strip()]
+    out, n, every = rest[0], int(rest[1]), int(rest[2]) if len(rest) > 2 else 1
+    reader()
+    def during():
+        for c in todo: boards.exchange(D, c)
+    try: pics = cap.burst(D, n, every, during)
+    except boards.BoardError as e: sys.exit(f'figos-board: {e}')
+    if not pics: sys.exit('figos-board: nothing was sent to the panel')
+    cap.sheet(out, [p.rows for p in pics], 6)
+    print(out)
+    print(f'{len(pics)} frames at {[(p.at - pics[0].at) // 1000 for p in pics]} ms')
+
+
+def compare_files(rest):
+    cap = capture_tools()
+    diff, tol, limit = opt(rest, '--diff'), int(opt(rest, '--tol', '8')), float(opt(rest, '--limit', '0.1'))
+    r = cap.compare(cap.read_png(rest[0])[2], cap.read_png(rest[1])[2], tol, limit, diff or os.path.splitext(rest[0])[0] + '.diff.png')
+    print(json.dumps(r))
+    sys.exit(0 if r['ok'] else 1)
+
+
+def stale(base):
+    cap = capture_tools()
+    reader()
+    try:
+        sent = cap.shot(D, 'panel')
+        if sent.source != 'panel': sys.exit('figos-board: this firmware has no panel shadow; flash a newer one')
+        fresh = cap.shot(D, 'fb')
+    except boards.BoardError as e: sys.exit(f'figos-board: {e}')
+    r = cap.compare(sent.rows, fresh.rows, 0, 0, base + '.diff.png')
+    cap.write_png(base + '.sent.png', sent.rows)
+    cap.write_png(base + '.fresh.png', fresh.rows)
+    print(json.dumps({**r, 'sent': base + '.sent.png', 'fresh': base + '.fresh.png', 'diff': base + '.diff.png'}))
+    sys.exit(0 if r['ok'] else 1)
+
+
+def main():
+    os.makedirs(D, exist_ok=True)
+    a = sys.argv[1:]
+    if '--port' in a:
+        i = a.index('--port')
+        if i + 1 >= len(a): sys.exit('--port needs a port (figos-board ports lists them)')
+        os.environ['FIGOS_PORT'] = ENV['FIGOS_PORT'] = a[i + 1]
+        del a[i:i + 2]
+    if '--board' in a:
+        i = a.index('--board')
+        if i + 1 >= len(a) or a[i + 1] not in boards.supported_boards():
+            sys.exit(f'--board needs one of {", ".join(boards.supported_boards())}')
+        os.environ['FIGOS_BOARD'] = ENV['FIGOS_BOARD'] = a[i + 1]
+        del a[i:i + 2]
+    if '--yes' in a:
+        a.remove('--yes')
+        os.environ['FIGOS_YES'] = ENV['FIGOS_YES'] = '1'
+    cmd, rest = (a[0], a[1:]) if a else ('', [])
+    if cmd == 'flash':
+        r = subprocess.run([PY, f'{FIGOS}/tools/board/flash.py', *rest[:1]], env=ENV)
+        sys.exit(r.returncode)
+    elif cmd == 'ports':
+        found = boards.ports()
+        print('\n'.join(found) if found else 'no board on USB')
+        sys.exit(0 if found else boards.EXIT_NONE)
+    elif cmd == 'version':
+        reader()
+        try: print(boards.exchange(D, 'version', want=lambda l: l.startswith(('@OK version', '@ERR unknown version'))).split(' ', 2)[-1])
+        except boards.BoardError as e: sys.exit(f'figos-board: {e}')
+    elif cmd == 'serial':
+        reader(); print(f'serial reader running; log {D}/serial.log')
+    elif cmd == 'wifi': wifi()
+    elif cmd == 'set' and rest:
+        v = ' '.join(rest[1:]) if len(rest) > 1 else getpass.getpass(f'{rest[0]} (not shown): ')
+        set_values([(rest[0], v)])
+    elif cmd == 'flash-id':
+        reader_stop()
+        try: print('\n'.join(l for l in esptool('flash_id', after='hard_reset').splitlines() if any(k in l for k in ('Manufacturer', 'Device', 'flash size', 'Chip is', 'Features'))))
+        finally: reader()
+    elif cmd == 'migrate':
+        proj = next((a for a in rest if not a.startswith('--')), None) or os.environ.get('FIGOS_PROJECT') or FIGOS
+        migrate(os.path.abspath(proj), '--dry-run' in rest)
+    elif cmd == 'restore' and rest: restore(rest[0])
+    elif cmd == 'coredump': coredump(rest)
+    elif cmd == 'recover':
+        reader_stop()
+        try:
+            if usb_kick(): print('the USB link reset from the Mac (the firmware keeps running)')
+            else:
+                esptool('read_mac', after='hard_reset')
+                print('reached over USB and restarted; `flash` writes a firmware the same way (no download mode by hand)')
+        finally:
+            reader()
+    elif cmd == 'shot':
+        reader()
+        sys.exit(subprocess.run([sys.executable, f'{FIGOS}/tools/board/shot.py', *rest], env=ENV).returncode)
+    elif cmd == 'film' and len(rest) >= 2:
+        film(rest)
+    elif cmd == 'compare' and len(rest) >= 2:
+        compare_files(rest)
+    elif cmd == 'stale':
+        stale(rest[0] if rest else 'board-stale')
+    elif cmd == 'log':
+        n = int(rest[0]) if rest else 40
+        p = f'{D}/serial.log'
+        if not os.path.exists(p): sys.exit('no board log yet: figos-board serial starts the reader')
+        print('\n'.join(boards.log_tail(p, max(1 << 20, n * 400)).splitlines()[-n:]))
+    else:
+        print(__doc__)
+
+
+if __name__ == '__main__':
+    main()

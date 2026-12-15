@@ -1,0 +1,36 @@
+# The OS: the watch face with its complications, the push into the battery screen from its complication, the face
+# again with the top button (a system screen: the top button goes to the face), and the swipe back from the left edge following the finger.
+# (A project's app can put a hero on the face with
+# fig_face_hero.)
+wait 1.5
+shot 39-face
+tap 100 310
+frames 2
+shot push-f02
+frames 3
+shot push-f05
+frames 5
+shot push-f10
+wait 1
+shot battery
+press top
+frames 3
+shot face-top-f03
+frames 4
+shot face-top-f07
+wait 0.6
+shot back-home
+# the swipe back follows the finger
+tap 100 310
+wait 1.0
+down 20 233
+frames 1
+move 120 233
+frames 2
+shot back-swipe-mid
+move 300 233
+frames 2
+shot back-swipe-past-half
+up
+wait 0.6
+shot back-swipe-home

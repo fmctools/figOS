@@ -1,0 +1,161 @@
+# The circular controls (fig_circular.h): their golden tour. Each on a fixture screen (src/fixture_circular.c) at rest
+# and mid-interaction: the carousel dragged and settled, the dot dial turned, the wheels (dark and light) rolled, the mode
+# dial turned, the thermostat dragged and tapped, the ring turned and switched to its second parameter, a slice pulled,
+# the pad's dot dragged.
+wait 0.5
+console circular carousel
+wait 1.2
+shot carousel
+down 300 212
+wait 0.05
+move 260 212
+wait 0.05
+move 200 212
+wait 0.05
+move 170 212
+wait 0.05
+shot carousel-mid
+up
+wait 1.2
+shot carousel-settled
+tap 400 212
+wait 1.0
+shot carousel-tapped-side
+press bottom
+wait 0.1
+home
+wait 0.8
+console circular dot
+wait 1.2
+shot dot
+down 233 73
+wait 0.05
+move 290 85
+wait 0.05
+move 340 130
+wait 0.05
+move 380 200
+wait 0.05
+shot dot-held
+up
+wait 1.0
+shot dot-turned
+press bottom
+wait 0.1
+home
+wait 0.8
+console circular wheels
+wait 1.2
+shot wheels
+down 320 200
+wait 0.05
+move 320 215
+wait 0.05
+move 320 235
+wait 0.05
+shot wheels-mid
+up
+wait 1.2
+shot wheels-settled
+press bottom
+wait 0.1
+home
+wait 0.8
+console circular wheels-light
+wait 1.2
+shot wheels-light
+press bottom
+wait 0.1
+home
+wait 0.8
+console circular mode
+wait 1.2
+shot mode
+down 310 96
+wait 0.05
+move 330 120
+wait 0.05
+move 350 140
+wait 0.05
+shot mode-mid
+up
+wait 1.2
+shot mode-settled
+press bottom
+wait 0.1
+home
+wait 0.8
+console circular thermo
+wait 1.2
+shot thermo
+down 260 368
+wait 0.05
+move 230 368
+wait 0.05
+move 200 368
+wait 0.05
+move 190 368
+wait 0.05
+shot thermo-mid
+up
+wait 1.2
+shot thermo-dragged
+tap 300 368
+wait 1.0
+shot thermo-tapped
+press bottom
+wait 0.1
+home
+wait 0.8
+console circular ring
+wait 1.2
+shot ring
+down 100 300
+wait 0.05
+move 80 240
+wait 0.05
+move 90 170
+wait 0.05
+move 130 110
+wait 0.05
+shot ring-mid
+up
+wait 1.0
+shot ring-turned
+tap 233 233
+wait 1.0
+shot ring-warmth
+press bottom
+wait 0.1
+home
+wait 0.8
+console circular slices
+wait 1.2
+shot slices
+down 300 170
+wait 0.05
+move 320 150
+wait 0.05
+move 340 130
+wait 0.05
+shot slices-held
+up
+wait 1.0
+shot slices-pulled
+press bottom
+wait 0.1
+home
+wait 0.8
+console circular pad
+wait 1.2
+shot pad
+down 151 309
+wait 0.05
+move 200 280
+wait 0.05
+move 260 220
+wait 0.05
+shot pad-held
+up
+wait 1.0
+shot pad-moved

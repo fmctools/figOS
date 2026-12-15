@@ -1,0 +1,7 @@
+# A mistake the harness must catch: a frame callback that blocks for 4 s.
+# expect-exit 6
+# expect-text watchdog: task "main" not fed for 3 s of the device
+wait 0.5
+console mistake block
+wait 5
+shot never

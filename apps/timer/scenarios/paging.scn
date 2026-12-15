@@ -1,0 +1,19 @@
+# Paging: Timer → Stopwatch → Alarm and back, filmed (each transition the same slide)
+set timer/tmr.page 0
+set timer/al.h 7
+set timer/al.m 30
+set timer/al.rep 2
+open timer
+wait 1.0
+drag 380 240 80 240 0.25
+film t12 14 1
+wait 1.0
+drag 380 240 80 240 0.25
+film t23 14 1
+wait 1.0
+drag 80 240 380 240 0.25
+film t32 14 1
+wait 1.0
+drag 80 240 380 240 0.25
+film t21 14 1
+wait 1.0

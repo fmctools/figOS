@@ -1,0 +1,1 @@
+# What figos check finds in Weather that is accepted for now: check | screen | label  # why

@@ -1,0 +1,59 @@
+# Never trapped in a note (2026-10-19: "back doesn't work while a cursor or selection is shown"): while editing a
+# swipe right from anywhere ends the editing first and a second one leaves; a tap off the text ends it; the top button
+# ends it, then goes to the face; the left edge band always leaves; a stroke on a handle stays an edit.
+wait 0.5
+link host Notes host|Sam's MacBook Pro|notes:notes.apple,notes.edit granted
+link reply status 0 {"backend":"apple","where":"Apple Notes › figOS","folder":"figOS","transcriber":"whisperkit","cleaner":"apple","needs":null,"pending":0}
+link reply note/list 0 {"notes":[{"id":"n7","title":"Dentist on Friday","preview":"Call the dentist before noon and move the cleaning to Friday at 4.","at":1792249000,"rev":3}],"total":1}
+link reply note/get 0 {"id":"n7","title":"Dentist on Friday","rev":3,"at":1792249000,"text":"Dentist on Friday\nCall the dentist before noon and move the cleaning to Friday at 4. Ask whether they take the new insurance card.","from":0,"total":124}
+link up Notes host
+open notes
+wait 2.0
+tap 233 160
+wait 1.5
+# 1. a cursor; a swipe right from the middle: the editing ends, the note stays; a second swipe: the list
+text tap noon
+wait 1.0
+shot 1-editing
+drag 150 250 420 250 0.25
+wait 1.0
+shot 1-swiped-editing-ends
+drag 150 250 420 250 0.25
+wait 1.2
+shot 1-swiped-again-list
+# 2. a selection's handle dragged right is an edit (not back); then a swipe from elsewhere ends the editing
+tap 233 160
+wait 1.5
+text hold cleaning 0.7
+wait 0.8
+text handle end 60 0
+wait 0.8
+shot 2-handle-drag-still-editing
+drag 100 110 420 110 0.25
+wait 1.0
+shot 2-swipe-ends-selection
+# 3. a tap off the text (below it) ends the editing
+text tap noon
+wait 1.0
+tap 30 233
+wait 1.0
+shot 3-tap-off-text-ends
+# 4. the top button: the editing ends; again: the face
+text tap noon
+wait 1.0
+press top
+wait 1.0
+shot 4-top-button-ends-editing
+press top
+wait 1.5
+shot 4-top-button-again-face
+# 5. the left edge band always leaves, even while editing
+open notes
+wait 1.5
+tap 233 160
+wait 1.5
+text tap noon
+wait 1.0
+swipe back
+wait 1.2
+shot 5-left-edge-leaves

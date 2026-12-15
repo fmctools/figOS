@@ -1,0 +1,443 @@
+{
+ "about": "Durable messages and files (link/SPEC.md §5.8): frame encodings with their fields, ACKs, and receiver runs (from a start state {S, H} and a clock, the frames in order; what is delivered and what is acked, handlers succeeding; the end state).",
+ "frames": [
+  {
+   "note": "QUEUE, never expires",
+   "type": 1,
+   "flags": 2,
+   "app": 1,
+   "id": 1,
+   "ref": 0,
+   "payload": "0a0b0c0d0100000000ffffffff086e6f74652f6164647b226964223a226e31222c2274657874223a22427579206d696c6b227d",
+   "hex": "1102010000000001000000330a0b0c0d0100000000ffffffff086e6f74652f6164647b226964223a226e31222c2274657874223a22427579206d696c6b227d",
+   "fields": {
+    "stream": 168496141,
+    "kind": 1,
+    "expires": 0,
+    "left": 4294967295,
+    "path": "note/add",
+    "body": "7b226964223a226e31222c2274657874223a22427579206d696c6b227d"
+   }
+  },
+  {
+   "note": "LATEST with a UTC deadline and 600 s left",
+   "type": 1,
+   "flags": 2,
+   "app": 1,
+   "id": 2,
+   "ref": 0,
+   "payload": "0a0b0c0d026ad5be8100000258067374617475737b226e223a327d",
+   "hex": "11020100000000020000001b0a0b0c0d026ad5be8100000258067374617475737b226e223a327d",
+   "fields": {
+    "stream": 168496141,
+    "kind": 2,
+    "expires": 1792392833,
+    "left": 600,
+    "path": "status",
+    "body": "7b226e223a327d"
+   }
+  },
+  {
+   "note": "QUEUE with 30 s left and no UTC deadline (the device's clock isn't valid)",
+   "type": 1,
+   "flags": 2,
+   "app": 1,
+   "id": 3,
+   "ref": 0,
+   "payload": "0a0b0c0d01000000000000001e086e6f74652f6164647b7d",
+   "hex": "1102010000000003000000180a0b0c0d01000000000000001e086e6f74652f6164647b7d",
+   "fields": {
+    "stream": 168496141,
+    "kind": 1,
+    "expires": 0,
+    "left": 30,
+    "path": "note/add",
+    "body": "7b7d"
+   }
+  },
+  {
+   "note": "a file's chunk 1 of 3, with its meta",
+   "type": 1,
+   "flags": 6,
+   "app": 1,
+   "id": 4,
+   "ref": 0,
+   "payload": "0a0b0c0d0100000000ffffffff0a6e6f74652f766f696365000000600000000000157b226964223a226e37222c226d73223a323130307d0830ef9dcc46b6e74272ec4262f62050f312d9ba401f621afaa1016c6a8a613f",
+   "hex": "1106010000000004000000570a0b0c0d0100000000ffffffff0a6e6f74652f766f696365000000600000000000157b226964223a226e37222c226d73223a323130307d0830ef9dcc46b6e74272ec4262f62050f312d9ba401f621afaa1016c6a8a613f",
+   "fields": {
+    "stream": 168496141,
+    "kind": 1,
+    "expires": 0,
+    "left": 4294967295,
+    "path": "note/voice",
+    "body": "0830ef9dcc46b6e74272ec4262f62050f312d9ba401f621afaa1016c6a8a613f",
+    "total": 96,
+    "offset": 0,
+    "meta": "7b226964223a226e37222c226d73223a323130307d"
+   }
+  },
+  {
+   "note": "a file's chunk 2 of 3",
+   "type": 1,
+   "flags": 6,
+   "app": 1,
+   "id": 4,
+   "ref": 0,
+   "payload": "0a0b0c0d0100000000ffffffff0a6e6f74652f766f696365000000600000002000008fc228d01bdcd3063908b6a45998198796d2c703c20443334a79829eeaa6dfd8",
+   "hex": "1106010000000004000000420a0b0c0d0100000000ffffffff0a6e6f74652f766f696365000000600000002000008fc228d01bdcd3063908b6a45998198796d2c703c20443334a79829eeaa6dfd8",
+   "fields": {
+    "stream": 168496141,
+    "kind": 1,
+    "expires": 0,
+    "left": 4294967295,
+    "path": "note/voice",
+    "body": "8fc228d01bdcd3063908b6a45998198796d2c703c20443334a79829eeaa6dfd8",
+    "total": 96,
+    "offset": 32,
+    "meta": ""
+   }
+  },
+  {
+   "note": "a file's chunk 3 of 3",
+   "type": 1,
+   "flags": 6,
+   "app": 1,
+   "id": 4,
+   "ref": 0,
+   "payload": "0a0b0c0d0100000000ffffffff0a6e6f74652f766f696365000000600000004000000830ef9dcc46b6e74272ec4262f62050f312d9ba401f621afaa1016c6a8a613f",
+   "hex": "1106010000000004000000420a0b0c0d0100000000ffffffff0a6e6f74652f766f696365000000600000004000000830ef9dcc46b6e74272ec4262f62050f312d9ba401f621afaa1016c6a8a613f",
+   "fields": {
+    "stream": 168496141,
+    "kind": 1,
+    "expires": 0,
+    "left": 4294967295,
+    "path": "note/voice",
+    "body": "0830ef9dcc46b6e74272ec4262f62050f312d9ba401f621afaa1016c6a8a613f",
+    "total": 96,
+    "offset": 64,
+    "meta": ""
+   }
+  }
+ ],
+ "acks": [
+  {
+   "note": "handled, OK",
+   "app": 1,
+   "id": 1,
+   "ref": 0,
+   "stream": 168496141,
+   "hex": "1200010000000001000000040a0b0c0d"
+  },
+  {
+   "note": "past its time",
+   "app": 1,
+   "id": 3,
+   "ref": 8,
+   "stream": 168496141,
+   "hex": "1200010000000003000800040a0b0c0d"
+  },
+  {
+   "note": "a file too big",
+   "app": 1,
+   "id": 4,
+   "ref": 6,
+   "stream": 168496141,
+   "hex": "1200010000000004000600040a0b0c0d"
+  }
+ ],
+ "receiver": [
+  {
+   "note": "in order from a fresh state",
+   "start": {
+    "S": 0,
+    "H": 0
+   },
+   "clock_valid": true,
+   "now": 1792392233,
+   "frames": [
+    "1102010000000001000000190a0b0c0d0100000000ffffffff086e6f74652f6164646f6e65",
+    "1102010000000002000000190a0b0c0d0100000000ffffffff086e6f74652f61646474776f"
+   ],
+   "expect": [
+    {
+     "deliver": {
+      "path": "note/add",
+      "body": "6f6e65",
+      "msgId": "723685415097204737"
+     }
+    },
+    {
+     "ack": {
+      "id": 1,
+      "ref": 0,
+      "stream": 168496141
+     }
+    },
+    {
+     "deliver": {
+      "path": "note/add",
+      "body": "74776f",
+      "msgId": "723685415097204738"
+     }
+    },
+    {
+     "ack": {
+      "id": 2,
+      "ref": 0,
+      "stream": 168496141
+     }
+    }
+   ],
+   "end": {
+    "S": 168496141,
+    "H": 2
+   }
+  },
+  {
+   "note": "a resend after a lost ACK is acked again, not delivered",
+   "start": {
+    "S": 168496141,
+    "H": 2
+   },
+   "clock_valid": true,
+   "now": 1792392233,
+   "frames": [
+    "1102010000000002000000190a0b0c0d0100000000ffffffff086e6f74652f61646474776f",
+    "11020100000000030000001b0a0b0c0d0100000000ffffffff086e6f74652f6164647468726565"
+   ],
+   "expect": [
+    {
+     "ack": {
+      "id": 2,
+      "ref": 0,
+      "stream": 168496141
+     }
+    },
+    {
+     "deliver": {
+      "path": "note/add",
+      "body": "7468726565",
+      "msgId": "723685415097204739"
+     }
+    },
+    {
+     "ack": {
+      "id": 3,
+      "ref": 0,
+      "stream": 168496141
+     }
+    }
+   ],
+   "end": {
+    "S": 168496141,
+    "H": 3
+   }
+  },
+  {
+   "note": "numbers may be skipped (expired or replaced on the sender)",
+   "start": {
+    "S": 168496141,
+    "H": 3
+   },
+   "clock_valid": true,
+   "now": 1792392233,
+   "frames": [
+    "1102010000000006000000190a0b0c0d0100000000ffffffff086e6f74652f616464736978"
+   ],
+   "expect": [
+    {
+     "deliver": {
+      "path": "note/add",
+      "body": "736978",
+      "msgId": "723685415097204742"
+     }
+    },
+    {
+     "ack": {
+      "id": 6,
+      "ref": 0,
+      "stream": 168496141
+     }
+    }
+   ],
+   "end": {
+    "S": 168496141,
+    "H": 6
+   }
+  },
+  {
+   "note": "a new stream starts over",
+   "start": {
+    "S": 168496141,
+    "H": 6
+   },
+   "clock_valid": true,
+   "now": 1792392233,
+   "frames": [
+    "110201000000000100000023776655440100000000ffffffff086e6f74652f61646461667465722061207265736574"
+   ],
+   "expect": [
+    {
+     "deliver": {
+      "path": "note/add",
+      "body": "61667465722061207265736574",
+      "msgId": "8603657888684048385"
+     }
+    },
+    {
+     "ack": {
+      "id": 1,
+      "ref": 0,
+      "stream": 2003195204
+     }
+    }
+   ],
+   "end": {
+    "S": 2003195204,
+    "H": 1
+   }
+  },
+  {
+   "note": "expired: no time left, or past its UTC deadline",
+   "start": {
+    "S": 168496141,
+    "H": 6
+   },
+   "clock_valid": true,
+   "now": 1792392233,
+   "frames": [
+    "1102010000000007000000110a0b0c0d01000000000000000001787b7d",
+    "1102010000000008000000110a0b0c0d016ad5bc280000003c01797b7d",
+    "1102010000000009000000110a0b0c0d016ad5bc650000003c017a7b7d"
+   ],
+   "expect": [
+    {
+     "ack": {
+      "id": 7,
+      "ref": 8,
+      "stream": 168496141
+     }
+    },
+    {
+     "ack": {
+      "id": 8,
+      "ref": 8,
+      "stream": 168496141
+     }
+    },
+    {
+     "deliver": {
+      "path": "z",
+      "body": "7b7d",
+      "msgId": "723685415097204745"
+     }
+    },
+    {
+     "ack": {
+      "id": 9,
+      "ref": 0,
+      "stream": 168496141
+     }
+    }
+   ],
+   "end": {
+    "S": 168496141,
+    "H": 9
+   }
+  },
+  {
+   "note": "a receiver whose clock isn't valid goes by left alone",
+   "start": {
+    "S": 168496141,
+    "H": 6
+   },
+   "clock_valid": false,
+   "now": 1792392233,
+   "frames": [
+    "1102010000000007000000110a0b0c0d016ad5bc280000003c01797b7d"
+   ],
+   "expect": [
+    {
+     "deliver": {
+      "path": "y",
+      "body": "7b7d",
+      "msgId": "723685415097204743"
+     }
+    },
+    {
+     "ack": {
+      "id": 7,
+      "ref": 0,
+      "stream": 168496141
+     }
+    }
+   ],
+   "end": {
+    "S": 168496141,
+    "H": 7
+   }
+  },
+  {
+   "note": "a file in three chunks, delivered whole with its meta",
+   "start": {
+    "S": 168496141,
+    "H": 3
+   },
+   "clock_valid": true,
+   "now": 1792392233,
+   "frames": [
+    "1106010000000004000000570a0b0c0d0100000000ffffffff0a6e6f74652f766f696365000000600000000000157b226964223a226e37222c226d73223a323130307d0830ef9dcc46b6e74272ec4262f62050f312d9ba401f621afaa1016c6a8a613f",
+    "1106010000000004000000420a0b0c0d0100000000ffffffff0a6e6f74652f766f696365000000600000002000008fc228d01bdcd3063908b6a45998198796d2c703c20443334a79829eeaa6dfd8",
+    "1106010000000004000000420a0b0c0d0100000000ffffffff0a6e6f74652f766f696365000000600000004000000830ef9dcc46b6e74272ec4262f62050f312d9ba401f621afaa1016c6a8a613f"
+   ],
+   "expect": [
+    {
+     "deliver": {
+      "path": "note/voice",
+      "body": "0830ef9dcc46b6e74272ec4262f62050f312d9ba401f621afaa1016c6a8a613f8fc228d01bdcd3063908b6a45998198796d2c703c20443334a79829eeaa6dfd80830ef9dcc46b6e74272ec4262f62050f312d9ba401f621afaa1016c6a8a613f",
+      "msgId": "723685415097204740",
+      "meta": "7b226964223a226e37222c226d73223a323130307d"
+     }
+    },
+    {
+     "ack": {
+      "id": 4,
+      "ref": 0,
+      "stream": 168496141
+     }
+    }
+   ],
+   "end": {
+    "S": 168496141,
+    "H": 4
+   }
+  },
+  {
+   "note": "a file sent again: acked at its first chunk, the rest ignored",
+   "start": {
+    "S": 168496141,
+    "H": 4
+   },
+   "clock_valid": true,
+   "now": 1792392233,
+   "frames": [
+    "1106010000000004000000570a0b0c0d0100000000ffffffff0a6e6f74652f766f696365000000600000000000157b226964223a226e37222c226d73223a323130307d0830ef9dcc46b6e74272ec4262f62050f312d9ba401f621afaa1016c6a8a613f",
+    "1106010000000004000000420a0b0c0d0100000000ffffffff0a6e6f74652f766f696365000000600000002000008fc228d01bdcd3063908b6a45998198796d2c703c20443334a79829eeaa6dfd8",
+    "1106010000000004000000420a0b0c0d0100000000ffffffff0a6e6f74652f766f696365000000600000004000000830ef9dcc46b6e74272ec4262f62050f312d9ba401f621afaa1016c6a8a613f"
+   ],
+   "expect": [
+    {
+     "ack": {
+      "id": 4,
+      "ref": 0,
+      "stream": 168496141
+     }
+    }
+   ],
+   "end": {
+    "S": 168496141,
+    "H": 4
+   }
+  }
+ ]
+}

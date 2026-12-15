@@ -1,0 +1,92 @@
+# Level's tour: flat (the bubble, level and tilted), on an edge (the angle and the horizon), a held reading, the menu,
+# Set zero (its dialog, then the zero), Edge fixed from the menu. The simulator's sensor: accel X Y Z in the screen's
+# axes (g; face up is 0 0 1).
+accel 0.03 -0.05 1
+wait 0.5
+open level
+wait 1.5
+shot 01-flat-tilted
+accel 0 0 1
+wait 1.0
+shot 02-flat-level
+accel -0.12 0.08 0.99
+wait 1.0
+shot 03-flat-far
+# stood on an edge, turned 7° (3 o'clock up)
+accel 0.12 0.99 0.05
+wait 1.5
+shot 04-edge
+accel 0.004 1 0.05
+wait 1.0
+shot 05-edge-level
+# hold: the top button keeps the reading; the device moves; the reading stays
+accel 0.3 0.95 0.05
+wait 1.0
+press top
+wait 0.4
+accel 0 0 1
+wait 1.0
+shot 06-held
+tap 233 300
+wait 0.8
+# the top bar: one blind button at 12 o'clock, the clock beside it; its blind (fit: four rows take the whole screen) keeps
+# its handle at the bottom, its rows stopping above it; they scroll; Set zero (set apart: it folds the blind, then asks)
+tap 233 26
+film 07a-menu-opening 14
+wait 1.0
+shot 07-menu
+drag 233 300 233 80 0.12
+wait 2.0
+shot 08-menu-end
+tap 233 368
+wait 1.0
+shot 09-zero-dialog
+tap 305 357
+wait 1.0
+shot 10-zero-set
+# with a zero set, the blind adds Clear zero; it asks first, as Set zero does (after the confirmation goes)
+wait 4.0
+tap 233 26
+wait 1.0
+drag 233 300 233 60 0.12
+wait 2.0
+expect text Clear zero
+shot 10b-menu-clear
+tap 233 398
+wait 1.0
+expect dialog
+shot 10c-clear-dialog
+tap 305 357
+wait 1.0
+shot 10d-zero-cleared
+wait 4.0
+# a full blind goes back up into the button with a drag up from its handle (a drag up elsewhere scrolls it, until
+# its list is at its end); the top button; back (it goes up, never sideways)
+tap 233 26
+wait 1.0
+drag 233 440 233 200 0.25
+wait 0.8
+shot 11-menu-swiped-up
+tap 233 26
+wait 1.0
+press top
+wait 0.8
+shot 12-menu-top-button
+# a drag down from the button pulls the blind with the finger (it leads the finger 1.3×)
+down 233 26
+frames 1
+move 233 50
+frames 1
+move 233 90
+frames 1
+move 233 140
+frames 2
+shot 13-menu-pulled
+move 233 220
+frames 1
+up
+wait 1.0
+shot 14-menu-pulled-open
+swipe back
+wait 1.0
+shot 15-menu-back

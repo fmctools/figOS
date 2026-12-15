@@ -1,0 +1,70 @@
+# The system: quick settings pulled down from the face (sheet 24), volume (26), brightness (27), battery (28), the app
+# list pulled up (40), the stopwatch app, Settings (25), Wi-Fi (29), About (30); TimeText scrolling away with Settings
+# and back at its top.
+wait 1.0
+drag 233 60 233 360 0.3
+frames 1
+shot qs-pull
+wait 0.8
+shot 24-qs
+tap 233 172
+wait 0.8
+shot 26-volume
+tap 233 100
+wait 0.4
+shot volume-up
+drag 100 233 380 233 0.25
+wait 0.6
+tap 361 172
+wait 0.8
+shot 27-brightness
+tap 82 233
+wait 0.4
+shot brightness-down
+drag 100 233 380 233 0.25
+wait 0.6
+tap 233 82
+wait 1.2
+shot 28-battery
+drag 100 233 380 233 0.25
+wait 0.6
+drag 233 400 233 100 0.3
+wait 0.8
+shot qs-closed
+drag 233 400 233 100 0.3
+frames 2
+shot apps-rise
+wait 0.8
+shot 40-apps
+tap 103 112
+wait 1.0
+shot stopwatch
+tap 233 420
+wait 2.5
+shot stopwatch-running
+button bottom press
+wait 1.2
+tap 363 112
+wait 1.0
+shot 25-settings
+tap 233 210
+wait 1.0
+shot 29-wifi
+drag 100 233 380 233 0.25
+wait 0.6
+drag 233 420 233 40 0.3
+wait 1.2
+drag 233 300 233 140 0.3
+wait 1.2
+shot settings-scrolled
+tap 233 395
+wait 1.0
+shot 30-about
+# back in Settings, scrolled down: a little way back up brings TimeText back, scaled and risen; at the top, whole
+drag 100 233 380 233 0.25
+wait 0.8
+drag 233 100 233 300 0.3
+wait 1.0
+drag 233 200 233 400 0.3
+wait 1.2
+shot settings-back-top

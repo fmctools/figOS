@@ -1,0 +1,3 @@
+# What figos check finds in Orbit that is accepted for now: check | screen | label  # why
+smooth@240 | orbit | *  # measured on the CrowPanel (2026-11-08): 52 frames a second, 19k px a frame; the 240 cost model is uncalibrated (crowpanel-1.28.json) and charges each moving region (.moving_boxes) a whole drawing pass
+idle | orbit | *  # the start screen plays itself (design/os/crowpanel.md, Orbit): a game demo that moves until a tap; on the board the screen still turns off after its timeout

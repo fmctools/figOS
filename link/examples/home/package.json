@@ -1,0 +1,6 @@
+{
+  "name": "figos-link-example-home",
+  "private": true,
+  "type": "module",
+  "description": "The Home example host for figOS Link: Apple Home on the device, through the figOS Home bridge app (README.md)."
+}

@@ -1,0 +1,62 @@
+# Installed apps (design/os/installable-apps.md): two WebAssembly apps installed from files, as `bin/figos install`
+# does: Tally (the example) and Crash (a deliberately bad app). Both in the launcher; Tally runs and keeps its count;
+# each of Crash's three faults (a write outside its memory, a bad pointer handed to the OS, a loop that never returns)
+# closes it with a message, and the OS and Tally go on.
+console app file ../../wasm-apps/tally/tally.wasm
+frames 2
+console app file ../../wasm-apps/crash/crash.wasm
+frames 2
+press bottom
+wait 1.0
+shot launcher
+press top
+wait 0.8
+open tally
+wait 1.0
+expect screen tally
+shot tally
+tap 233 430
+wait 0.4
+tap 233 430
+wait 0.4
+tap 233 430
+wait 0.4
+expect text 3
+tap 233 290
+wait 0.6
+expect text 2
+shot tally-2
+home
+wait 1.0
+open crash
+wait 1.0
+expect screen crash
+shot crash
+tap 233 150
+wait 0.8
+expect screen face
+expect text Crash stopped
+shot crash-write
+wait 6
+open crash
+wait 1.0
+expect screen crash
+tap 233 280
+wait 0.8
+expect screen face
+expect text Crash stopped
+shot crash-pointer
+wait 6
+open crash
+wait 1.0
+tap 233 430
+wait 0.8
+expect screen face
+expect text Crash stopped
+shot crash-loop
+wait 6
+open tally
+wait 1.0
+expect screen tally
+expect text 2
+shot tally-after

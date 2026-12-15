@@ -1,0 +1,6 @@
+{
+  "name": "figos-link-example-controller",
+  "private": true,
+  "type": "module",
+  "description": "The Controller example host for figOS Link (README.md)."
+}

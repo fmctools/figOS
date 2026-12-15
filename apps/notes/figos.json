@@ -1,0 +1,9 @@
+{
+  "id": "notes",
+  "name": "Notes",
+  "symbol": "NOTES_APP",
+  "seed": "0xFACD35",
+  "needs": [
+    "mic"
+  ]
+}

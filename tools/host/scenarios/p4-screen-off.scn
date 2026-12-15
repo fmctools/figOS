@@ -1,0 +1,45 @@
+# The screen-off timer (Settings › Display › Screen off after; API 1.18): with no touch or press for the length chosen
+# (here 15 s, Wear's default) the screen dims to 40 % for its last 3 s, then locks as two bottom presses do (it wakes
+# on the face); a touch while dimmed puts the brightness back and starts the count again; an app keeps it on with
+# fig_screen_keep_on while one of its screens is on top (the Timer for its last 10 s). (The harness's scenarios run
+# with the timer off unless they choose a length, as this one does.)
+wait 1.0
+button bottom press
+wait 1.2
+tap 363 112
+wait 1.0
+drag 233 330 233 130 0.3
+wait 1.0
+tap 233 375
+wait 1.0
+shot display
+drag 233 380 233 150 0.3
+wait 1.0
+tap 233 372
+wait 0.6
+shot display-15s
+home
+wait 1.0
+# idle since the tap on "15 s": still bright at 10.5 s, dimmed at 12.5 s
+wait 8.9
+shot idle-10s-on
+wait 2.0
+shot idle-12s-dimmed
+# a touch puts it back and counts again from there
+tap 233 233
+wait 0.5
+shot touch-undims
+wait 15.0
+shot idle-15s-off
+tap 233 233
+wait 0.6
+shot woke-on-face
+# the Timer keeps it on for its last 10 s: 12 s left, nothing touched; 16 s later (past the 15) it's still on, and
+# 15 s after the timer ended it goes off
+open timer
+wait 0.8
+console timer 20 12 run
+wait 16.0
+shot timer-kept-on
+wait 12.0
+shot timer-then-off

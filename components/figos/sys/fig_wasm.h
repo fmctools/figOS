@@ -1,0 +1,30 @@
+// (the OS's own) installed apps: WebAssembly modules in a sandbox (sys/wasm_apps.c, design/os/installable-apps.md)
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+
+struct fig_app;
+
+#define FIG_WASM_MAX 16                    // installed apps, at most (each a slot: its trampolines, ~0.5 KB of PSRAM)
+#define FIG_WASM_ID_MAX 15                 // an installed app's id (its store keys hold it: "c.ID.GEN.NNN" ≤ 31 bytes)
+#define FIG_WASM_SIZE_MAX (256 * 1024)     // a module, at most
+/// Apps in the OS's list, built-in and installed (os.c MAXAPPS): 16 built in (as before) and 16 installed. Each costs
+/// the OS 17 bytes of internal RAM (os.c's per-app arrays) and, installed, its slot in PSRAM; an installed app's runtime
+/// (~85 KB, PSRAM) exists only while it runs.
+#define FIG_APPS_MAX (16 + FIG_WASM_MAX)
+
+/// At boot, after the store opens and before the apps' on_start: the installed apps registered, stale chunks swept.
+void fig__wasm_boot(void);
+/// Each frame: the console's requests (install, remove, list), on the frame loop.
+void fig__wasm_frame(void);
+/// Installs (or updates) a module; on the frame loop. NULL, or why not (a sentence for the person installing).
+const char *fig__wasm_install(const uint8_t *bytes, uint32_t size, char *id_out, int id_cap);
+const char *fig__wasm_uninstall(const char *id);
+int fig__wasm_count(void);
+/// a is an installed app's.
+bool fig__wasm_is(const struct fig_app *a);
+/// The console's `app …` (fig_console_fn).
+void fig__wasm_console(const char *a, const char *rest);
+/// (os.c) An app leaves the list (an installed app removed): its screens must be gone already.
+void fig__app_unregister(const struct fig_app *app);
+const struct fig_app *fig__app_any(const char *id);

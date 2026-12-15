@@ -1,0 +1,11 @@
+// Installed apps where WAMR isn't built yet (the Windows simulator): none, and the console says so (sys/wasm_apps.c).
+#include <stdio.h>
+#include "figos.h"
+#include "fig_wasm.h"
+void fig__wasm_boot(void) {}
+void fig__wasm_frame(void) {}
+const char *fig__wasm_install(const uint8_t *b, uint32_t n, char *id, int cap) { (void)b; (void)n; (void)id; (void)cap; return "installed apps aren't in this build"; }
+const char *fig__wasm_uninstall(const char *id) { (void)id; return "installed apps aren't in this build"; }
+int fig__wasm_count(void) { return 0; }
+bool fig__wasm_is(const fig_app_t *a) { (void)a; return false; }
+void fig__wasm_console(const char *a, const char *rest) { (void)a; (void)rest; printf("@ERR app: installed apps aren't in this build\n"); }

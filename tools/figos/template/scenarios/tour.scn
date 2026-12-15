@@ -1,0 +1,38 @@
+# __Title__'s tour: every screen, dialog and motion (bin/figos sim __name__ tour). `open` jumps into the app from the
+# face; coordinates are panel pixels (0–465); times are seconds of the simulator's clock.
+wait 0.5
+open __name__
+wait 0.8
+expect screen __name__
+shot 01-home
+# Start: the session screen pushes in (film: its first 16 frames), the ring sweeps in on a spring
+tap 233 200
+film push-session 16
+wait 0.8
+expect screen __name__ session
+shot 02-session
+wait 3.0
+# Pause: the EdgeButton turns to Resume (filled)
+tap 233 420
+film pause 10
+wait 0.4
+shot 03-paused
+tap 233 420
+wait 0.6
+# End: the round button opens an AlertDialog; dismiss it, open it again, confirm
+tap 233 296
+wait 0.8
+expect dialog
+shot 04-end-dialog
+tap 168 358
+wait 0.6
+shot 05-dismissed
+tap 233 296
+wait 0.8
+tap 305 357
+wait 1.0
+expect screen __name__
+shot 06-back-home
+drag 233 380 233 120 0.3
+wait 0.8
+shot 07-scrolled

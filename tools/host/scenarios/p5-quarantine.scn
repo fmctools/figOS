@@ -1,0 +1,15 @@
+# Quarantine: Timer crashed at the end of two boots in a row, so this boot it isn't started: not in the
+# launcher, and Settings › System offers to turn it back on (asked first).
+boot crash timer 2
+wait 1.0
+drag 233 400 233 100 0.3
+wait 1.0
+shot launcher-without-timer
+press top
+wait 0.8
+push system
+wait 1.0
+shot system-page
+tap 233 390
+wait 0.8
+shot turn-on-timer

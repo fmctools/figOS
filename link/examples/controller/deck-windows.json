@@ -1,0 +1,30 @@
+{
+  "controls": [
+    { "id": "volume", "label": "Volume", "icon": "volume", "kind": "volume" },
+    { "id": "brightness", "label": "Brightness", "icon": "light", "kind": "brightness" }
+  ],
+  "actions": [
+    { "id": "playpause", "label": "Play / pause", "icon": "playpause", "kind": "media", "key": "playpause" },
+    { "id": "next", "label": "Next track", "icon": "next", "kind": "media", "key": "next" },
+    { "id": "previous", "label": "Previous track", "icon": "previous", "kind": "media", "key": "previous" },
+    { "id": "volup", "label": "Volume up", "icon": "volume_up", "kind": "media", "key": "volup" },
+    { "id": "voldown", "label": "Volume down", "icon": "volume_down", "kind": "media", "key": "voldown" },
+    { "id": "mute", "label": "Mute", "icon": "mute", "kind": "media", "key": "mute" },
+    { "id": "screenshot", "label": "Screenshot", "icon": "screenshot", "kind": "keys", "key": "win+shift+s" },
+    { "id": "lock", "label": "Lock the PC", "icon": "lock", "kind": "keys", "key": "win+l" },
+    { "id": "desktop", "label": "Show desktop", "icon": "apps", "kind": "keys", "key": "win+d" },
+    { "id": "say", "label": "Say hello", "icon": "terminal", "kind": "shell",
+      "command": "powershell -NoProfile -Command \"Add-Type -AssemblyName System.Speech; (New-Object System.Speech.Synthesis.SpeechSynthesizer).Speak('Hello from the device')\"" }
+  ],
+  "apps": {
+    "msedge": { "name": "Edge", "actions": [
+      { "id": "e.back", "label": "Back", "icon": "previous", "kind": "keys", "key": "alt+left", "app": "msedge" },
+      { "id": "e.reload", "label": "Reload", "icon": "refresh", "kind": "keys", "key": "ctrl+r", "app": "msedge" }
+    ] },
+    "chrome": { "name": "Chrome", "actions": [
+      { "id": "c.back", "label": "Back", "icon": "previous", "kind": "keys", "key": "alt+left", "app": "chrome" },
+      { "id": "c.reload", "label": "Reload", "icon": "refresh", "kind": "keys", "key": "ctrl+r", "app": "chrome" }
+    ] },
+    "spotify": { "name": "Spotify", "actions": [] }
+  }
+}

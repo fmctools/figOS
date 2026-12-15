@@ -1,0 +1,71 @@
+# Pomodoro's tour: the main screen, the phase blind, its Settings submenu and a length's values, running and paused, a phase ending (the
+# notification and the chime), the face with its complication and ongoing chip, the tile.
+wait 0.5
+open pomodoro
+film ring-in 20 2
+wait 1.0
+shot 01-ready
+# the phase: the top bar's blind button (TimeText beside it) grows the phase menu out of it as a blind; three phases
+# and Settings are more than fit's cap, so it takes the whole screen, its handle at the bottom; pick Short break,
+# then back to Focus
+tap 210 30
+film 02a-blind-from-button 16
+wait 1.0
+shot 02-menu
+tap 233 248
+wait 1.5
+shot 03-short-break
+tap 210 30
+wait 1.0
+tap 233 136
+wait 1.5
+# Settings: the blind's last row, set apart, with its ▾; its rows come down in place ("‹ Back" above them); Focus
+# opens its values the same way, the current one in view; 30 min picked: its check, then back up a level
+tap 210 30
+wait 1.0
+drag 233 300 233 80 0.12
+wait 1.5
+shot 04-menu-end
+tap 233 360
+wait 1.0
+shot 05-settings
+tap 233 200
+wait 1.0
+shot 06-focus-values
+tap 233 328
+wait 1.2
+shot 07-settings-30
+# "‹ Back": the phases again, where they were; then a swipe up from the handle puts the blind back up
+tap 233 40
+wait 1.0
+shot 07b-phases-again
+drag 233 440 233 120 0.3
+film 07c-swipe-up 14
+wait 1.0
+# Start (the EdgeButton), 3 s later Pause with the top button
+tap 233 410
+wait 3.0
+shot 08-running
+press top
+wait 0.6
+shot 09-paused
+# a focus session runs out: the notification, the chime (the main screen says so)
+console pomodoro focus 2 run
+wait 3.0
+shot 10-focus-done
+wait 4.0
+shot 11-break-ready
+# on the face: the time-left complication and the ongoing chip while the break runs
+tap 233 410
+wait 0.5
+home
+wait 1.0
+set fc.md.r pomodoro.left
+set fc.md.b pomodoro.today
+face md
+wait 1.0
+shot 12-face
+# the tile, a swipe left of the face
+swipe left
+wait 1.2
+shot 13-tile

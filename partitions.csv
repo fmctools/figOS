@@ -1,0 +1,28 @@
+# Name,   Type, SubType,  Offset,    Size
+# figOS layout 2 for 32 MiB flash (design/os/foundation.md; one cable reflash moves a board onto it: figos-board migrate).
+# nvs and figstore keep their offsets and sizes from layout 1, so the board's settings, Wi-Fi, Link identity and grants
+# (nvs) and the Link outbox (figstore: notes waiting for the Mac) are where they were.
+nvs,      data, nvs,      0x9000,    0x6000
+otadata,  data, ota,      0xf000,    0x2000
+phy_init, data, phy,      0x11000,   0x1000
+# NVS encryption's keys on a shipped device (unused and unencrypted on development boards)
+nvs_keys, data, nvs_keys, 0x12000,   0x1000
+# the system record: boot faults, the blamed app, quarantine, an interrupted reset (sys/recovery.c), two sectors
+sysrec,   data, 0x41,     0x13000,   0x2000
+# the update-state record (which firmware slot pairs with which asset bank), two sectors; written by the over-the-air
+# updater, which figOS doesn't have yet
+updmeta,  data, 0x42,     0x15000,   0x2000
+# firmware A/B, 6 MiB each. The reference firmware is about 3.8 MiB with its fonts, so each slot has about 2 MiB
+# free for more apps compiled into the image.
+ota_0,    app,  ota_0,    0x20000,   0x600000
+ota_1,    app,  ota_1,    0x620000,  0x600000
+# asset banks A/B, paired with the slots, for fonts, icons and sounds once they move out of the firmware image.
+# Nothing uses them yet.
+assets_0, data, 0x43,     0xc20000,  0x400000
+assets_1, data, 0x43,     0x1020000, 0x400000
+# ESP-IDF's core dump on a panic or a watchdog (figos-board coredump)
+coredump, data, coredump, 0x1420000, 0x40000
+# apps' data: the transactional store (core/store.c, fig_store_*)
+storage,  data, 0x44,     0x1460000, 0x9a0000
+# figOS Link's durable store (lk_store.c: notes and files waiting for the Mac), where layout 1 had it
+figstore, data, 0x40,     0x1e00000, 0x200000

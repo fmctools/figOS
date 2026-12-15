@@ -1,0 +1,7 @@
+# figos link test run link/examples/home/home.figlink: the device side of "home", read only, against the Home host
+# (node home.ts) with figOS Home running and allowed. Writes nothing.
+request home homes {} -> ok timeout 3000
+request home rooms {} -> ok timeout 3000
+request home scenes {} -> ok timeout 3000
+request home nope {} -> UNKNOWN_PATH
+request home set {"i":1,"k":"on","v":1} -> DENIED

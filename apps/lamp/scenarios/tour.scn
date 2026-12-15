@@ -1,0 +1,27 @@
+# Lamp: the colour ring turned by the knob, its hold to brightness and the effects, a tap on the ring, on and off
+open lamp
+wait 1
+shot 1-colour
+knob +4
+wait 0.6
+shot 2-colour-turned
+knob hold 0.6
+wait 0.5
+knob -3
+wait 0.6
+shot 3-brightness
+knob hold 0.6
+wait 0.5
+knob +2
+wait 1.2
+shot 4-effect
+knob hold 0.6
+wait 0.5
+tap 233 233
+wait 0.6
+shot 5-off
+tap 233 233
+wait 0.6
+tap 233 30
+wait 0.6
+shot 6-ring-tapped

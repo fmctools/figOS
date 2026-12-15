@@ -1,0 +1,84 @@
+# The way out when an app is the watch face: the app takes every touch on its face (a long press is its
+# own), so the picker is reached from the power menu's Change face (the bottom button is always the OS's) and from
+# Settings › Face; put away without a choice, the app stays the face; a watch face chosen there replaces it; and
+# Settings › Apps › the app › Use as face turns it off.
+wait 1
+face app stopwatch
+wait 1.2
+shot app-is-face
+hold 233 233 0.8
+wait 0.8
+shot long-press-is-the-apps
+# the power menu: Change face
+button bottom down
+wait 0.6
+button bottom up
+wait 0.8
+shot power-menu
+tap 233 102
+wait 1.2
+shot picker-from-power
+# put away (the top button): the app is still the face
+press top
+wait 1.2
+shot put-away-app-still-face
+# again, and pick Modular (the first face: three pages back)
+button bottom down
+wait 0.6
+button bottom up
+wait 0.8
+tap 233 102
+wait 1.2
+drag 120 200 380 200 0.25
+wait 0.6
+drag 120 200 380 200 0.25
+wait 0.6
+drag 120 200 380 200 0.25
+wait 0.8
+shot picker-on-modular
+tap 233 200
+wait 1.2
+shot modular-chosen
+button bottom press
+wait 1.2
+swipe back
+wait 1.2
+shot launcher-back-is-modular
+# Settings › Face, with the app as the face
+face app stopwatch
+wait 1
+button bottom press
+wait 0.8
+tap 363 112
+wait 1
+drag 233 420 233 60 0.3
+wait 0.6
+drag 233 420 233 60 0.3
+wait 1.2
+shot settings-face-row
+tap 233 272
+wait 1.2
+shot picker-from-settings
+tap 233 200
+wait 1.2
+shot kept-app-face
+# Settings › Apps › Stopwatch › Use as face: off
+button bottom press
+wait 0.8
+tap 363 112
+wait 1
+drag 233 420 233 60 0.3
+wait 0.6
+drag 233 420 233 60 0.3
+wait 1.2
+tap 233 378
+wait 1
+tap 233 205
+wait 1
+shot app-page-face-on
+tap 233 205
+wait 1
+shot app-page-face-off
+press top
+wait 1.2
+shot home-face-again

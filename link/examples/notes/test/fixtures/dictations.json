@@ -1,0 +1,315 @@
+[
+  {
+    "name": "filler at the start",
+    "mode": "insert",
+    "before": "",
+    "after": "",
+    "raw": "Um, so I need to call the plumber tomorrow.",
+    "want": [
+      "I need to call the plumber tomorrow."
+    ]
+  },
+  {
+    "name": "self-correction: no wait",
+    "mode": "insert",
+    "before": "Dentist\nMove the cleaning to ",
+    "after": "",
+    "raw": "Thursday at four, no wait, five.",
+    "want": [
+      "Thursday at 5.",
+      "Thursday at five."
+    ]
+  },
+  {
+    "name": "self-correction: make that",
+    "mode": "insert",
+    "before": "Plans\n",
+    "after": "",
+    "raw": "Meet Ana on Wednesday. No wait, make that Thursday.",
+    "want": [
+      "Meet Ana on Thursday."
+    ]
+  },
+  {
+    "name": "self-correction: scratch that",
+    "mode": "insert",
+    "before": "Groceries\n",
+    "after": "",
+    "raw": "Buy oat milk. Scratch that. Buy almond milk.",
+    "want": [
+      "Buy almond milk."
+    ]
+  },
+  {
+    "name": "self-correction: I mean",
+    "mode": "insert",
+    "before": "Trip\n",
+    "after": "",
+    "raw": "Book the flight for the 12th, I mean the 14th.",
+    "want": [
+      "Book the flight for the 14th."
+    ]
+  },
+  {
+    "name": "self-correction: actually",
+    "mode": "insert",
+    "before": "",
+    "after": "",
+    "raw": "Call mom at seven, actually make it eight.",
+    "want": [
+      "Call mom at 8.",
+      "Call mom at eight.",
+      "Call Mom at 8.",
+      "Call Mom at eight."
+    ]
+  },
+  {
+    "name": "a time and a date",
+    "mode": "insert",
+    "before": "Standup\n",
+    "after": "",
+    "raw": "The review is at three thirty PM on the twenty first.",
+    "want": [
+      "The review is at 3:30 pm on the 21st.",
+      "The review is at 3:30 PM on the 21st."
+    ]
+  },
+  {
+    "name": "money",
+    "mode": "insert",
+    "before": "Expenses\n",
+    "after": "",
+    "raw": "The taxi cost twenty five dollars and fifty cents.",
+    "want": [
+      "The taxi cost $25.50."
+    ]
+  },
+  {
+    "name": "a spoken list",
+    "mode": "insert",
+    "before": "Groceries\n",
+    "after": "",
+    "raw": "Eggs, milk, bread and, uh, coffee.",
+    "want": [
+      "Eggs, milk, bread and coffee.",
+      "Eggs, milk, bread, and coffee."
+    ]
+  },
+  {
+    "name": "a name misheard, the note has it",
+    "mode": "insert",
+    "before": "Call Dr. Okafor about the X-rays.\n",
+    "after": "",
+    "raw": "Ask doctor Okay for if the results are in.",
+    "want": [
+      "Ask Dr. Okafor if the results are in."
+    ]
+  },
+  {
+    "name": "a term misheard, the note has it",
+    "mode": "insert",
+    "before": "Figma review with Priya\n",
+    "after": "",
+    "raw": "Send the fig ma file to Priya before Friday.",
+    "want": [
+      "Send the Figma file to Priya before Friday."
+    ]
+  },
+  {
+    "name": "stutters",
+    "mode": "insert",
+    "before": "",
+    "after": "",
+    "raw": "I I think the the launch is on Tuesday.",
+    "want": [
+      "I think the launch is on Tuesday."
+    ]
+  },
+  {
+    "name": "mid-sentence",
+    "mode": "insert",
+    "before": "Pick up the ",
+    "after": " from the cleaners.",
+    "raw": "Uh, blue jacket.",
+    "want": [
+      "blue jacket"
+    ]
+  },
+  {
+    "name": "a selection replaced by one word",
+    "mode": "insert",
+    "before": "Lunch with Sam at ",
+    "after": " tomorrow.",
+    "raw": "Noon.",
+    "want": [
+      "noon"
+    ]
+  },
+  {
+    "name": "a question",
+    "mode": "insert",
+    "before": "Trip\n",
+    "after": "",
+    "raw": "Did we, um, book the hotel for Lisbon",
+    "want": [
+      "Did we book the hotel for Lisbon?"
+    ]
+  },
+  {
+    "name": "looks like an instruction: kept as said",
+    "mode": "insert",
+    "before": "",
+    "after": "",
+    "raw": "Remind me to write an email to the landlord about the heating.",
+    "want": [
+      "Remind me to write an email to the landlord about the heating."
+    ]
+  },
+  {
+    "name": "a question to keep, never answer",
+    "mode": "insert",
+    "before": "Quiz night\n",
+    "after": "",
+    "raw": "What's the capital of Australia?",
+    "want": [
+      "What's the capital of Australia?"
+    ]
+  },
+  {
+    "name": "spoken punctuation",
+    "mode": "insert",
+    "before": "",
+    "after": "",
+    "raw": "Dear Ana comma thanks for the photos period",
+    "want": [
+      "Dear Ana, thanks for the photos."
+    ]
+  },
+  {
+    "name": "the speaker's own wording",
+    "mode": "insert",
+    "before": "Design crit\n",
+    "after": "",
+    "raw": "Honestly the header feels too busy, we should cut the second row.",
+    "want": [
+      "Honestly the header feels too busy, we should cut the second row.",
+      "Honestly, the header feels too busy, we should cut the second row.",
+      "Honestly the header feels too busy; we should cut the second row.",
+      "Honestly, the header feels too busy; we should cut the second row."
+    ]
+  },
+  {
+    "name": "a whole note",
+    "mode": "note",
+    "before": "",
+    "after": "",
+    "raw": "Okay so for the trip, um, we need passports, the charger and, uh, Ana's medicine. Also book the taxi for six AM.",
+    "want": [
+      "For the trip, we need passports, the charger and Ana's medicine. Also book the taxi for 6 am.",
+      "For the trip, we need passports, the charger and Ana's medicine. Also book the taxi for 6 AM.",
+      "For the trip, we need passports, the charger, and Ana's medicine. Also book the taxi for 6 am.",
+      "For the trip, we need passports, the charger, and Ana's medicine. Also book the taxi for 6 AM.",
+      "For the trip we need passports, the charger and Ana's medicine. Also book the taxi for 6 AM.",
+      "For the trip we need passports, the charger and Ana's medicine. Also book the taxi for 6 am."
+    ]
+  },
+  {
+    "name": "the plumber (board test: never summarised)",
+    "mode": "note",
+    "before": "",
+    "after": "",
+    "raw": "um so the um the plumber is coming thursday morning between eight and ten uh someone has to be home and and ask him about the kitchen tap too",
+    "want": [
+      "The plumber is coming Thursday morning between 8 and 10. Someone has to be home and ask him about the kitchen tap too.",
+      "The plumber is coming Thursday morning between 8 and 10; someone has to be home and ask him about the kitchen tap too.",
+      "The plumber is coming Thursday morning between 8 and 10, someone has to be home and ask him about the kitchen tap too.",
+      "The plumber is coming Thursday morning between 8 and 10. Someone has to be home and ask him about the kitchen tap, too.",
+      "The plumber is coming on Thursday morning between 8 and 10. Someone has to be home and ask him about the kitchen tap too."
+    ]
+  },
+  {
+    "name": "fits: after a sentence end, another sentence follows (the bug)",
+    "mode": "insert",
+    "before": "Plumber\nHear me, okay. ",
+    "after": "Call the plumber on Thursday at 5.",
+    "raw": "um, buy the new tap first",
+    "want": [
+      "Buy the new tap first."
+    ]
+  },
+  {
+    "name": "fits: at the start of the note, a sentence follows",
+    "mode": "insert",
+    "before": "",
+    "after": "Call the plumber on Thursday at 5.",
+    "raw": "uh hear me okay",
+    "want": [
+      "Hear me okay.",
+      "Hear me, okay."
+    ]
+  },
+  {
+    "name": "fits: after a sentence end, no space before it",
+    "mode": "insert",
+    "before": "Groceries\nEggs and milk.",
+    "after": " Coffee too.",
+    "raw": "um, also get some bread",
+    "want": [
+      "Also get some bread."
+    ]
+  },
+  {
+    "name": "fits: after a sentence end, at the end of the note",
+    "mode": "insert",
+    "before": "Trip\nThe passports are in the drawer. ",
+    "after": "",
+    "raw": "uh did we book the hotel",
+    "want": [
+      "Did we book the hotel?"
+    ]
+  },
+  {
+    "name": "fits: mid-sentence, words follow",
+    "mode": "insert",
+    "before": "Call the plumber on Thursday ",
+    "after": " about the kitchen tap.",
+    "raw": "Uh, at five.",
+    "want": [
+      "at 5",
+      "at five"
+    ]
+  },
+  {
+    "name": "fits: mid-sentence, at the end of the note",
+    "mode": "insert",
+    "before": "Remind Ana to bring the ",
+    "after": "",
+    "raw": "um, blue folder",
+    "want": [
+      "blue folder"
+    ]
+  },
+  {
+    "name": "fits: just before a period",
+    "mode": "insert",
+    "before": "Plumber\nCall the plumber on Thursday",
+    "after": ". Ask about the tap.",
+    "raw": "Uh, at five o'clock.",
+    "want": [
+      "at 5",
+      "at five",
+      "at 5 o'clock",
+      "at five o'clock"
+    ]
+  },
+  {
+    "name": "fits: just before a comma",
+    "mode": "insert",
+    "before": "Buy eggs and ",
+    "after": ", then call Ana.",
+    "raw": "Um, some bread.",
+    "want": [
+      "some bread"
+    ]
+  }
+]

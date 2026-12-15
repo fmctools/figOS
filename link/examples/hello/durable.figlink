@@ -1,0 +1,16 @@
+# Durable messages (SPEC §5.8) against a host that serves "hello" and names "durable" (any @figos/link host does):
+# queued, delivered, kept across a dropped session and a restart of this fake device, a file in chunks, expiry.
+queue hello note/add {"text":"one"}
+queue hello note/add {"text":"two"}
+pending 2
+deliver within 5
+pending 0
+queue hello note/add {"text":"after a drop"}
+drop
+deliver within 5
+queue hello note/add {"text":"after a reboot"}
+reboot
+pending 1
+deliver within 5
+file hello note/voice 9000 {"ms":1200}
+deliver within 5

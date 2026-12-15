@@ -1,0 +1,20 @@
+# Line endings: LF in the repository and in every checkout, on Windows too (bin/figos's shebang, the shell scripts and
+# the Makefiles break with CRLF; ESP-IDF, clang and Python read LF everywhere). Windows' own scripts keep CRLF.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# never converted
+*.png binary
+*.jpg binary
+*.ttf binary
+*.otf binary
+*.mp4 binary
+*.pcm binary
+*.bin binary
+
+# third-party licences and recorded data, kept byte for byte as they were committed (CRLF or mixed)
+*-OFL.txt -text
+OFL.txt -text
+apps/weather/scenarios/data/*.json -text

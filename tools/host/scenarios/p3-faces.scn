@@ -1,0 +1,107 @@
+# The four faces (design/os/face-model.md §2) with every data set of the prototype's captures: normal (82 %, a running
+# timer, a running stopwatch), 0 (0 %, the timer done at 0:00, no stopwatch), full (100 % charging, a full timer),
+# long (7 %: error colour, 1h15 timer, a 2-hour stopwatch), missing (no timer). Then the digit roll on the minute, the
+# wake motion, the ongoing activity (a running timer on a face without a timer slot) and a slot's tap.
+battery 82
+console timer 600 272 run
+console stopwatch 95 run
+wait 1.2
+shot modular-normal
+battery 0
+console timer 600 0
+console stopwatch off
+wait 1.2
+shot modular-zero
+battery 100 charging
+console timer 600 600
+wait 1.2
+shot modular-full
+battery 7
+console timer 5400 4533 run
+console stopwatch 7300 run
+wait 1.2
+shot modular-long
+battery 64
+console timer off
+console stopwatch off
+wait 1.2
+shot modular-missing
+# Bold: the hour over the minutes (padded), the date and the inline slot between them
+face bd
+battery 82
+wait 1.2
+shot bold-normal
+battery 0
+wait 1.2
+shot bold-zero
+battery 100 charging
+wait 1.2
+shot bold-full
+battery 7
+wait 1.2
+shot bold-long
+# Bold has no timer slot: a running timer shows as the ongoing activity at 6 o'clock (its chip scales in)
+console timer 600 272 run
+frames 3
+shot bold-ongoing-f03
+wait 1.2
+shot bold-ongoing
+console timer off
+wait 1.2
+# Companion: offered only when an app has a hero (figOS alone has none: the picker leaves it out; set here directly)
+face co
+battery 82
+console timer 600 272 run
+wait 1.2
+shot companion-normal
+battery 7
+console timer 5400 4533 run
+wait 1.2
+shot companion-long
+console timer off
+wait 1.2
+shot companion-missing
+# Card: the time on a card, the chip in it, two circles under it
+face cd
+battery 82
+console timer 600 272 run
+console stopwatch 95 run
+wait 1.2
+shot card-normal
+battery 0
+console timer 600 0
+console stopwatch off
+wait 1.2
+shot card-zero
+battery 100 charging
+console timer 600 600
+wait 1.2
+shot card-full
+battery 7
+console timer 5400 4533 run
+console stopwatch 7300 run
+wait 1.2
+shot card-long
+battery 64
+console timer off
+console stopwatch off
+wait 1.2
+shot card-missing
+# the digit roll on the minute (3:37 → 3:38 at 15:38:00 on the harness's clock), and the wake motion
+face md
+battery 82
+wait 20.6
+film modular-minute-roll 12
+wait 1
+shot modular-3-38
+console lock
+wait 1
+button bottom press
+film modular-wake 12
+wait 1
+# a slot's tap opens what it shows (the battery: its screen)
+tap 126 296
+wait 1.2
+shot battery-from-slot
+home
+wait 0.5

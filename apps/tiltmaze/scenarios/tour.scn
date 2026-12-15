@@ -1,0 +1,78 @@
+# Tilt Maze's tour: a level's start (device flat: the ball stays), tilted (it rolls and hits walls), the menu as the
+# blind out of the top bar's blind button (TimeText beside it), a ball dropped by the goal's opening and tilted in (the goal, the time, Next level), the
+# next level, and Hard. The simulator's sensor: accel X Y Z in the screen's axes (g; face up is 0 0 1).
+set tiltmaze/tmz.lvl 1
+set tiltmaze/tmz.dif 1
+# no calibration and no best times from an earlier run (the simulator keeps its settings)
+set tiltmaze/tmz.zx 0
+set tiltmaze/tmz.zy 0
+set tiltmaze/tmz.b1.1 -
+set tiltmaze/tmz.b1.2 -
+set tiltmaze/tmz.b2.7 -
+accel 0 0 1
+wait 0.5
+open tiltmaze
+wait 1.2
+shot 01-start
+# tilted toward 9 o'clock (3 o'clock up): the ball rolls left along its ring, then toward 12
+accel 0.35 0 0.94
+wait 0.6
+shot 02-rolling
+film 03-rolling 12
+accel 0.2 -0.3 0.93
+wait 1.0
+shot 04-mid-level
+accel 0 0 1
+wait 1.0
+shot 05-at-rest
+# the low side going round the dial (the console's imu inject, as on the board): the ball keeps rolling; only its box
+# is redrawn and sent each frame
+console imu inject circle 0.4 2.5
+wait 1.0
+film 05b-circling 16
+console imu inject off
+accel 0 0 1
+wait 1.0
+# the goal: the ball by the goal's opening, tilted toward the centre
+console tiltmaze near
+accel -0.285 -0.093 0.954
+wait 0.3
+shot 07-into-goal
+wait 1.5
+shot 08-goal-reached
+# Next level (the EdgeButton): level 2, the ball back at the start
+tap 233 420
+wait 1.2
+accel 0 0 1
+shot 09-level-2
+# Hard, from the menu: more rings
+tap 225 28
+wait 1.0
+film 10-menu-opening 10
+shot 10-menu
+drag 233 300 233 120 0.15
+wait 1.0
+shot 11-menu-scrolled
+tap 233 300
+wait 1.0
+# Hard at level 7: six rings, shorter cells
+console tiltmaze diff 2
+console tiltmaze level 7
+wait 0.5
+shot 12-hard-7
+# Calibrate from the menu while held tilted: that angle is level from then on (the ball stays put)
+accel 0.12 0.1 0.988
+wait 0.1
+tap 225 28
+wait 1.0
+drag 233 330 233 80 0.15
+wait 1.5
+drag 233 330 233 230 0.3
+wait 1.5
+shot 13-menu-end
+tap 233 335
+wait 0.6
+shot 14-calibrated
+wait 4.5
+console tiltmaze info
+shot 15-still-after-calibrate

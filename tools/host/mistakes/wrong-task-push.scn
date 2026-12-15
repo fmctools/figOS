@@ -1,0 +1,7 @@
+# A mistake the harness must catch: a console command that changes the screen itself (a crash seen on the board).
+# expect-exit 5
+# expect-text fig_nav_push() called from task "console"
+wait 0.5
+console mistake push
+wait 1
+shot never

@@ -1,0 +1,18 @@
+# Orbit: the start screen playing itself, a round played with the knob (a slow-down, saves, a lost ball), the game over
+set tour.done 1
+open orbit
+wait 2.5
+shot 1-ready-demo
+tap 233 233
+wait 1.2
+shot 2-serve
+knob +6
+wait 0.8
+tap 233 233
+wait 0.4
+shot 3-slow
+knob -9 0.6
+wait 2
+shot 4-play
+wait 25
+shot 5-over

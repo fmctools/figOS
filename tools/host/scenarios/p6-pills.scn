@@ -1,0 +1,320 @@
+# The pill family (fig_pill.h): its golden tour. Every size on a fixture screen, at rest, dragged, tapped and folded; two
+# halves; a row with stops on a pushed page and .swipe_claim (a drag right on it adjusts; beside it, and from the left
+# edge, it is back); a page with a disc, where a swipe right is back; the rim slider and the split card.
+wait 0.5
+console pills disc
+wait 1.2
+shot disc-62
+down 233 300
+wait 0.07
+move 233 280
+wait 0.07
+move 233 240
+wait 0.07
+move 233 200
+wait 0.03
+shot disc-held
+wait 0.1
+move 233 120
+wait 0.2
+up
+wait 1.0
+shot disc-value-in-fill
+drag 233 120 233 -40 0.3
+wait 1.2
+shot disc-100
+drag 233 60 233 345 0.3
+wait 1.0
+shot disc-low
+drag 233 60 233 300 0.2
+wait 1.0
+shot disc-off
+tap 233 100
+wait 0.8
+shot disc-tap-one-step
+# a swipe right from the middle of a page with a vertical slider: back
+drag 120 233 420 240 0.2
+wait 1.0
+shot disc-back
+console pills sizes
+wait 1.2
+shot sizes
+drag 96 250 96 120 0.3
+wait 0.8
+drag 196 300 196 240 0.3
+wait 0.8
+drag 336 300 336 180 0.3
+wait 0.8
+drag 200 390 300 390 0.3
+wait 1.0
+shot sizes-dragged
+tap 96 270
+wait 0.8
+shot sizes-tap-sets
+press bottom
+wait 0.1
+home
+wait 0.8
+console pills halves
+wait 1.2
+shot halves
+drag 115 300 115 180 0.3
+wait 0.8
+drag 351 200 351 360 0.3
+wait 1.0
+shot halves-dragged
+home
+wait 0.8
+console pills row
+wait 1.2
+shot row
+drag 200 232 330 232 0.3
+wait 1.0
+shot row-dragged-right
+tap 120 232
+wait 0.8
+shot row-tap-sets
+drag 80 120 450 124 0.2
+wait 1.0
+shot row-beside-it-is-back
+console pills row
+wait 1.2
+drag 30 232 330 232 0.2
+wait 1.0
+shot row-left-edge-is-back
+console pills split
+wait 1.2
+shot split
+drag 140 420 300 430 0.3
+wait 1.0
+shot split-seek
+home
+wait 0.8
+# quick settings: the tiles show their level; a tap still pushes the page, grown out of the tile; a swipe right folds it back
+swipe down
+wait 1.0
+shot qs-tiles
+tap 233 172
+wait 1.2
+shot volume-page
+drag 233 300 233 180 0.3
+wait 1.0
+shot volume-dragged
+drag 120 233 450 240 0.2
+wait 1.2
+shot volume-back-in-qs
+tap 361 172
+wait 1.2
+shot brightness-page
+drag 233 200 233 330 0.3
+wait 1.0
+shot brightness-dragged
+drag 120 233 450 240 0.2
+wait 1.2
+shot brightness-back-in-qs
+tap 361 272
+wait 1.0
+home
+wait 0.8
+# Settings › Display: the row drags in place; a swipe right on it adjusts, beside it is back; vertical drags scroll the list
+swipe down
+wait 1.0
+tap 233 272
+wait 1.2
+drag 233 400 233 120 0.3
+wait 1.0
+shot settings-scrolled
+tap 233 300
+wait 1.2
+shot display
+drag 100 262 300 262 0.3
+wait 1.0
+shot display-row-dragged
+tap 400 262
+wait 0.8
+shot display-row-tapped
+drag 233 330 233 120 0.3
+wait 1.0
+shot display-scrolled
+# every level of both sliders with stops, each a tap: rounded corners at every one, the rest's too
+home
+wait 0.8
+swipe down
+wait 1.0
+tap 233 172
+wait 1.2
+drag 233 60 233 460 0.25
+wait 0.8
+drag 233 60 233 460 0.25
+wait 1.0
+shot level-vol-00
+tap 233 30
+wait 0.7
+shot level-vol-01
+tap 233 30
+wait 0.7
+shot level-vol-02
+tap 233 30
+wait 0.7
+shot level-vol-03
+tap 233 30
+wait 0.7
+shot level-vol-04
+tap 233 30
+wait 0.7
+shot level-vol-05
+tap 233 30
+wait 0.7
+shot level-vol-06
+tap 233 30
+wait 0.7
+shot level-vol-07
+tap 233 30
+wait 0.7
+shot level-vol-08
+tap 233 30
+wait 0.7
+shot level-vol-09
+tap 233 30
+wait 0.7
+shot level-vol-10
+tap 233 30
+wait 0.7
+# the fill between stops: a finger held at any height stays there; the value is the nearest stop
+drag 120 233 450 240 0.2
+wait 1.2
+tap 233 172
+wait 1.2
+down 233 120
+wait 0.07
+move 233 135
+wait 0.04
+move 233 150
+wait 0.04
+move 233 165
+wait 0.04
+move 233 180
+wait 0.04
+move 233 195
+wait 0.04
+move 233 210
+wait 0.04
+move 233 225
+wait 0.04
+move 233 237
+wait 0.04
+shot held-between-stops
+move 233 245
+wait 0.04
+shot strip-00
+move 233 253
+wait 0.04
+shot strip-01
+move 233 261
+wait 0.04
+shot strip-02
+move 233 269
+wait 0.04
+shot strip-03
+move 233 277
+wait 0.04
+shot strip-04
+move 233 285
+wait 0.04
+shot strip-05
+move 233 293
+wait 0.04
+shot strip-06
+move 233 301
+wait 0.04
+shot strip-07
+up
+film release-strip 12
+wait 0.6
+shot released-on-a-stop
+tap 233 60 0.03
+film tap-strip 12
+wait 0.6
+drag 120 233 450 240 0.2
+wait 1.2
+tap 361 172
+wait 1.2
+drag 233 60 233 460 0.25
+wait 0.8
+drag 233 60 233 460 0.25
+wait 1.0
+shot level-bright-1
+tap 233 30
+wait 0.7
+shot level-bright-2
+tap 233 30
+wait 0.7
+shot level-bright-3
+tap 233 30
+wait 0.7
+shot level-bright-4
+tap 233 30
+wait 0.7
+shot level-bright-5
+tap 233 30
+wait 0.7
+shot level-bright-6
+tap 233 30
+wait 0.7
+shot level-bright-7
+tap 233 30
+wait 0.7
+shot level-bright-8
+tap 233 30
+wait 0.7
+# the ends: the edge moves all the way, in both directions, with no jump; both halves and the disc, a finger held at each height
+home
+wait 0.8
+console pills halves
+wait 1.2
+drag 115 420 115 40 0.3
+wait 0.5
+drag 115 420 115 40 0.3
+wait 0.5
+drag 351 420 351 40 0.3
+wait 0.5
+drag 351 420 351 40 0.3
+wait 1.0
+shot ends-halves-100
+down 115 120
+wait 0.07
+move 115 150
+wait 0.2
+shot ends-half-98
+move 115 180
+wait 0.2
+shot ends-half-96
+move 115 210
+wait 0.2
+shot ends-half-93
+up
+wait 0.8
+drag 115 40 115 440 0.3
+wait 0.5
+drag 115 40 115 440 0.3
+wait 0.5
+drag 351 40 351 440 0.3
+wait 0.5
+drag 351 40 351 440 0.3
+wait 1.0
+shot ends-halves-0
+down 115 300
+wait 0.07
+move 115 280
+wait 0.2
+shot ends-half-2
+move 115 260
+wait 0.2
+shot ends-half-4
+move 115 230
+wait 0.2
+shot ends-half-7
+up
+wait 0.8
+home
+wait 0.8

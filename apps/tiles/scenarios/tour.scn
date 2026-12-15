@@ -1,0 +1,47 @@
+# 2048's tour: a fresh game, swipes in all four directions (films: the slide, the merge pop, the new tile), the score
+# as TimeText's lead, the new-game dialog on the top button, a game that's lost (its EdgeButton), the left edge's back.
+seed 7
+wait 0.5
+console tiles board 1100210000000000 0
+open tiles
+wait 1.0
+shot 01-start
+swipe left
+film slide-merge 14
+wait 0.8
+shot 02-left
+swipe up
+wait 0.8
+swipe right
+wait 0.8
+swipe down
+wait 0.8
+shot 03-moves
+# a swipe that starts left of the middle but isn't in the edge band is the board's, not back
+drag 120 233 360 233 0.25
+wait 0.8
+shot 04-right-not-back
+# the top button: New game? (dismiss, then the board is unchanged)
+press top
+wait 0.8
+shot 05-new-dialog
+tap 168 358
+wait 0.8
+# a full board one move from its end: the last move, game over, New game on the EdgeButton
+console tiles board 1134345645675678 3500
+wait 0.6
+shot 06-almost
+console tiles left
+wait 2.5
+shot 07-game-over
+tap 233 410
+wait 1.0
+shot 08-new-game
+# a high-value board, to see the tile colours
+console tiles board 123456789ab00000 20000
+wait 0.6
+shot 09-colours
+# back from the left edge band
+swipe back
+wait 1.0
+shot 10-back

@@ -1,0 +1,59 @@
+# The launcher (nav-model v6 §3): the Wear OS 6 grid raised from the face with a swipe up (round icons, three a row on the
+# sphere, the List view EdgeButton at the end), its rubber band, the list view and back, an app grown out of its icon and
+# swiped back into it, the Timer's presets in the slide-up sheet, and the pull down that puts the grid away. figOS alone
+# has three entries (Stopwatch, Timer, Settings): one row, already at its end.
+wait 1.0
+drag 233 400 233 100 0.3
+frames 2
+shot grid-rise-f02
+wait 0.8
+shot grid-opened
+down 233 300
+move 233 200
+frames 2
+move 233 100
+frames 2
+shot grid-rubber-band
+up
+wait 1.0
+shot grid-end
+tap 233 400
+wait 0.6
+shot list-view
+drag 233 380 233 80 0.3
+wait 1.0
+shot list-end
+tap 233 380
+wait 0.8
+shot grid-back
+tap 103 112
+frames 3
+shot open-from-icon-f03
+wait 1.0
+shot stopwatch-opened
+down 100 233
+move 200 233
+frames 2
+move 300 233
+frames 2
+shot back-into-icon-mid
+move 380 233
+frames 1
+up
+wait 1.0
+shot back-in-grid
+tap 233 112
+wait 1.0
+shot timer
+tap 283 288
+wait 1.0
+shot timer-presets
+tap 233 250
+wait 1.2
+shot timer-running
+button bottom press
+wait 1.0
+shot grid-timer-ring
+drag 233 150 233 420 0.3
+wait 1.0
+shot grid-put-away

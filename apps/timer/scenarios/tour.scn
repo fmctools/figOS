@@ -1,0 +1,152 @@
+# Timer: the clock tools in one app. The Timer page (presets on the carousel, centred on the glass: the middle one
+# sets it and it runs back on the Timer page; pause with the top button; reset), a swipe left to the Stopwatch page (start, run, stop, reset), back to the Timer; the tile.
+set timer/tmr.page 0
+open timer
+wait 0.8
+shot 01-timer-ready
+tap 171 322
+wait 1.0
+shot 02-presets
+tap 233 233
+wait 1.5
+shot 03-timer-running
+button top press
+wait 0.5
+shot 04-timer-paused
+drag 380 240 80 240 0.25
+wait 0.8
+shot 05-stopwatch-ready
+tap 233 322
+wait 2.5
+shot 06-stopwatch-running
+button top press
+wait 0.5
+shot 07-stopwatch-stopped
+tap 171 322
+wait 0.6
+shot 08-stopwatch-reset
+drag 80 240 380 240 0.25
+wait 0.8
+shot 09-back-on-timer
+tap 285 322
+wait 1.0
+console timer 300 0
+wait 0.3
+shot 10-times-up
+home
+wait 0.8
+swipe left
+wait 1.2
+shot 11-tile
+# the setting page: with no timer set, a tap on the digits; rest, fill, Start; a drag leans on eight stops; a swipe right is back
+home
+console timer 300 300
+console timer off
+wait 0.3
+open timer
+wait 0.8
+tap 233 196
+wait 1.2
+shot 12-setting
+drag 233 280 233 160 0.4
+wait 1.0
+shot 13-setting-dragged
+tap 233 120
+wait 1.0
+shot 14-setting-tap-sets
+drag 100 200 440 205 0.2
+wait 1.2
+shot 15-setting-back
+tap 233 196
+wait 1.2
+tap 233 420
+wait 1.5
+shot 16-setting-started
+# the presets' carousel dragged sideways (a circle mid-way), settled on Custom (the last circle); Custom opens the dot dial
+# at 0, turned to 15 minutes (held: the hairline), let go: back on the Timer page, running
+home
+console timer off
+wait 0.3
+open timer
+wait 0.8
+tap 171 322
+wait 1.0
+down 330 233
+frames 1
+move 280 233
+frames 1
+move 230 233
+frames 1
+move 200 233
+frames 2
+shot 17-presets-dragged
+up
+wait 1.0
+drag 400 233 60 233 0.15
+wait 0.6
+drag 400 233 60 233 0.15
+wait 1.5
+shot 18-presets-custom
+tap 233 233
+wait 1.5
+shot 19-custom
+down 233 73
+frames 1
+move 290 85
+frames 1
+move 340 130
+frames 1
+move 380 200
+frames 1
+move 393 233
+frames 2
+shot 20-custom-held
+up
+wait 1.5
+shot 21-custom-started
+console timer off
+# the Alarm page: two swipes left; the repeat as the capsule beside TimeText; the wheels (the next value below), dragged
+# up and held (larger values come up from below), settled; a row tapped below the box (one more); the repeat blind
+# (a tap on the status line, the repeat's first word; TimeText stays centred)
+console timer off
+set timer/al.h 7
+set timer/al.m 30
+set timer/al.rep 2
+drag 380 240 80 240 0.25
+wait 0.8
+drag 380 240 80 240 0.25
+wait 1.2
+shot 22-alarm
+down 320 260
+frames 1
+move 320 252
+frames 1
+move 320 244
+frames 1
+move 320 236
+frames 1
+move 320 228
+frames 1
+move 320 222
+frames 2
+shot 23-alarm-turning
+up
+wait 1.5
+shot 24-alarm-settled
+tap 150 300
+wait 1.2
+shot 25-alarm-row-tapped
+tap 233 420
+wait 1.0
+shot 26-repeat-blind
+tap 233 200
+wait 1.2
+console alarm ring
+wait 0.5
+shot 27-alarm-ringing
+tap 233 233
+wait 0.6
+shot 28-alarm-stopped
+drag 80 240 380 240 0.25
+wait 1.0
+shot 29-back-on-stopwatch

@@ -1,0 +1,13 @@
+# A page opened from its tile takes a finger at once. Brightness and volume in quick settings once ignored a slide begun
+# as they opened, until the open spring had settled (621 ms). Now the touch ends the opening and is the page's.
+wait 1.0
+drag 233 60 233 360 0.3
+wait 0.8
+tap 361 172
+wait 0.08
+expect screen brightness
+drag 233 120 233 420 0.25
+wait 0.8
+expect still
+expect setting bright 3
+shot slid

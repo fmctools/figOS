@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+<!-- figOS lamp, round 4 (flat, every panel, each app's own palette), 2026-11-08: the disc flat and drawn by the OS; text outlined -->
+<circle id="disc" cx="96" cy="96" r="96" fill="#35343E"/>
+    <path fill="none" stroke="#ee5858" stroke-width="15" d="M 97.560005 40.02 C 101.408104 40.126152 105.23501 40.62881 108.979996 41.52"/>
+    <path fill="none" stroke="#ee7e58" stroke-width="15" d="M 112 42.33 C 115.68538 43.43104 119.24752 44.908848 122.63 46.740005"/>
+    <path fill="none" stroke="#eea358" stroke-width="15" d="M 125.34 48.300003 C 128.61952 50.316288 131.68239 52.66538 134.48 55.31"/>
+    <path fill="none" stroke="#eec958" stroke-width="15" d="M 136.69 57.52 C 139.33463 60.317616 141.68372 63.38048 143.7 66.66"/>
+    <path fill="none" stroke="#eeee58" stroke-width="15" d="M 145.26 69.37 C 147.09116 72.75248 148.56895 76.31462 149.67 80"/>
+    <path fill="none" stroke="#c9ee58" stroke-width="15" d="M 150.48 83.02 C 151.37119 86.76499 151.87384 90.591896 151.98 94.439995"/>
+    <path fill="none" stroke="#a3ee58" stroke-width="15" d="M 151.98 97.560005 C 151.87384 101.408104 151.37119 105.23501 150.48 108.979996"/>
+    <path fill="none" stroke="#7eee58" stroke-width="15" d="M 149.67 112 C 148.56895 115.68538 147.09116 119.24752 145.26 122.63"/>
+    <path fill="none" stroke="#58ee58" stroke-width="15" d="M 143.7 125.34 C 141.68372 128.61952 139.33463 131.68239 136.69 134.48"/>
+    <path fill="none" stroke="#58ee7e" stroke-width="15" d="M 134.48 136.69 C 131.68239 139.33463 128.61952 141.68372 125.34 143.7"/>
+    <path fill="none" stroke="#58eea3" stroke-width="15" d="M 122.63 145.26 C 119.24752 147.09116 115.68538 148.56895 112 149.67"/>
+    <path fill="none" stroke="#58eec9" stroke-width="15" d="M 108.979996 150.48 C 105.23501 151.37119 101.408104 151.87384 97.560005 151.98"/>
+    <path fill="none" stroke="#58eeee" stroke-width="15" d="M 94.439995 151.98 C 90.591896 151.87384 86.76499 151.37119 83.02 150.48"/>
+    <path fill="none" stroke="#58c9ee" stroke-width="15" d="M 80 149.67 C 76.31462 148.56895 72.75248 147.09116 69.37 145.26"/>
+    <path fill="none" stroke="#58a3ee" stroke-width="15" d="M 66.66 143.7 C 63.38048 141.68372 60.317616 139.33463 57.52 136.69"/>
+    <path fill="none" stroke="#587eee" stroke-width="15" d="M 55.31 134.48 C 52.66538 131.68239 50.316288 128.61952 48.300003 125.34"/>
+    <path fill="none" stroke="#5858ee" stroke-width="15" d="M 46.740005 122.63 C 44.908848 119.24752 43.43104 115.68538 42.33 112"/>
+    <path fill="none" stroke="#7e58ee" stroke-width="15" d="M 41.52 108.979996 C 40.62881 105.23501 40.126152 101.408104 40.02 97.560005"/>
+    <path fill="none" stroke="#a358ee" stroke-width="15" d="M 40.02 94.439995 C 40.126152 90.591896 40.62881 86.76499 41.52 83.02"/>
+    <path fill="none" stroke="#c958ee" stroke-width="15" d="M 42.33 80 C 43.43104 76.31462 44.908848 72.75248 46.740005 69.37"/>
+    <path fill="none" stroke="#ee58ee" stroke-width="15" d="M 48.300003 66.66 C 50.316288 63.38048 52.66538 60.317616 55.31 57.52"/>
+    <path fill="none" stroke="#ee58c9" stroke-width="15" d="M 57.52 55.31 C 60.317616 52.66538 63.38048 50.316288 66.66 48.300003"/>
+    <path fill="none" stroke="#ee58a3" stroke-width="15" d="M 69.37 46.740005 C 72.75248 44.908848 76.31462 43.43104 80 42.33"/>
+    <path fill="none" stroke="#ee587e" stroke-width="15" d="M 83.02 41.52 C 86.76499 40.62881 90.591896 40.126152 94.439995 40.02"/>
+    <path fill="#ffffff" stroke="none" d="M 118 96 C 118 108.15026 108.15026 118 96 118 C 83.84974 118 74 108.15026 74 96 C 74 83.84974 83.84974 74 96 74 C 108.15026 74 118 83.84974 118 96 Z"/>
+</svg>

@@ -1,0 +1,152 @@
+# The time without Wi-Fi (design/os/time-setting.md): no RTC, so after a power loss the faces and TimeText say
+# "Time not set"; a tap on the face opens Settings › Date & time; the pickers (the twin wheels, the third column as the
+# top bar's capsule, Next while the other half isn't known either, then Set); the zone from the table built in; 12/24 h;
+# where the time came from (Wi-Fi, by hand, kept through a restart) on the card.
+console time unset
+wait 1.0
+shot 01-modular-unset
+face bd
+wait 0.6
+shot 02-bold-unset
+face co
+wait 0.6
+shot 03-companion-unset
+face cd
+wait 0.6
+shot 04-card-unset
+face md
+wait 0.6
+tap 233 160
+wait 1.0
+expect screen date & time
+expect text Time not set
+shot 05-datetime-unset
+drag 233 400 233 150 0.3
+wait 1.2
+shot 06-datetime-rows
+# the date first: Next goes on to the time
+tap 233 285
+wait 1.0
+expect screen set date
+shot 07-date-next
+drag 330 233 330 160 0.3
+wait 1.0
+tap 233 420
+wait 1.0
+expect screen set time
+shot 08-time-after-date
+drag 150 233 150 120 0.3
+wait 1.0
+shot 09-time-turned
+tap 233 40
+wait 1.0
+shot 10-ampm-blind
+tap 233 130
+wait 1.0
+shot 11-am-picked
+tap 233 420
+wait 1.2
+expect screen date & time
+expect no-text Time not set
+shot 12-datetime-by-hand
+# the year from the date picker's capsule (the date known now: Set)
+tap 233 270
+wait 1.0
+expect screen set date
+shot 13-date-set
+tap 233 40
+wait 1.0
+shot 14-year-blind
+drag 233 300 233 150 0.3
+wait 1.0
+shot 15-year-blind-scrolled
+tap 233 233
+wait 1.0
+shot 16-year-picked
+tap 233 420
+wait 1.2
+expect screen date & time
+# the time zone: a region, then its zones
+drag 233 400 233 40 0.3
+wait 1.2
+shot 17-datetime-end
+tap 233 200
+wait 1.0
+expect screen time zone
+shot 18-regions
+tap 233 310
+wait 1.0
+expect screen time zones
+shot 19-americas
+tap 233 330
+wait 0.15
+shot 20-zone-checked
+wait 1.2
+expect screen date & time
+shot 21-zone-chosen
+# 24 h: the switch, then the time picker without AM/PM
+drag 233 400 233 40 0.3
+wait 1.2
+tap 233 316
+wait 0.6
+shot 22-24h-on
+drag 233 120 233 420 0.2
+wait 0.6
+drag 233 120 233 420 0.2
+wait 1.2
+drag 233 400 233 150 0.3
+wait 1.2
+tap 233 265
+wait 1.0
+expect screen set time
+shot 23-time-24h
+swipe back
+wait 1.0
+# Wi-Fi's time replaces the one set by hand; after a restart the card says it was kept
+console time sync
+drag 233 120 233 420 0.2
+wait 1.2
+shot 24-datetime-wifi
+console time kept
+wait 0.6
+shot 25-datetime-kept
+home
+wait 1.2
+shot 26-modular-24h
+# Settings' row
+button bottom press
+wait 1.2
+tap 363 112
+wait 1.0
+expect screen settings
+drag 233 420 233 60 0.3
+wait 1.0
+drag 233 420 233 60 0.3
+wait 1.0
+drag 233 420 233 60 0.3
+wait 1.0
+drag 233 420 233 60 0.3
+wait 1.5
+shot 27-settings-row
+# not set again: from the face's tap, the time first (Next), then the date
+console time unset
+console time 24h off
+home
+wait 1.2
+tap 233 160
+wait 1.0
+expect screen date & time
+drag 233 400 233 150 0.3
+wait 1.2
+tap 233 175
+wait 1.0
+expect screen set time
+shot 28-time-next
+tap 233 420
+wait 1.0
+expect screen set date
+shot 29-date-after-time
+tap 233 420
+wait 1.2
+expect screen date & time
+shot 30-datetime-set

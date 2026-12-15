@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+<!-- figOS level, round 4 (glass, panels 400 px and wider, each app's own palette), 2026-11-08: the disc flat and drawn by the OS; text outlined -->
+<circle id="disc" cx="96" cy="96" r="96" fill="#F4E8CC"/>
+    <defs>
+        <linearGradient id="m" x1="0" y1="0" x2="0" y2="1" gradientUnits="userSpaceOnUse" gradientTransform="matrix(128 0 0 56 32 68)">
+            <stop offset="0" stop-color="#fffaef" stop-opacity="0.96"/>
+            <stop offset="1" stop-color="#fffaef" stop-opacity="0.7"/>
+        </linearGradient>
+    </defs>
+    <path fill="#e2d3ae" stroke="#ffffff" stroke-opacity="0.7" stroke-width="1.5" d="M 60 60 L 132 60 C 151.88225 60 168 76.11775 168 96 L 168 96 C 168 115.88225 151.88225 132 132 132 L 60 132 C 40.11775 132 24 115.88225 24 96 L 24 96 C 24 76.11775 40.11775 60 60 60 Z"/>
+    <path fill="url(#m)" stroke="none" d="M 60 68 L 132 68 C 147.46397 68 160 80.536026 160 96 L 160 96 C 160 111.463974 147.46397 124 132 124 L 60 124 C 44.53603 124 32 111.463974 32 96 L 32 96 C 32 80.536026 44.53603 68 60 68 Z"/>
+    <path fill="#ee5424" stroke="none" d="M 84.5 73 L 107.5 73 C 112.19442 73 116 76.80558 116 81.5 L 116 81.5 C 116 86.19442 112.19442 90 107.5 90 L 84.5 90 C 79.80558 90 76 86.19442 76 81.5 L 76 81.5 C 76 76.80558 79.80558 73 84.5 73 Z"/>
+    <path fill="#000000" stroke="#6d382a" stroke-width="4" stroke-linecap="round" d="M 70 66 L 70 126 M 122 66 L 122 126"/>
+</svg>

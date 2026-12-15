@@ -1,0 +1,40 @@
+# Lamp's ring on the lights (design/os/leds.md): while the colour ring turns, by the knob or a finger round the ring, an
+# arc of the chosen colour follows the marker round the five; 0.8 s after the turn stops the lamp shows on all five again.
+open lamp
+wait 1
+expect leds dark
+shot 1-off
+knob +2 0.3
+wait 0.05
+shot 2-knob-turning
+knob +2 0.3
+wait 0.05
+shot 3-knob-turning-on
+wait 1.2
+shot 4-handed-back
+down 359 383
+wait 0.1
+move 403 331
+wait 0.08
+move 426 267
+wait 0.08
+move 426 199
+wait 0.08
+move 403 135
+wait 0.08
+move 359 83
+wait 0.08
+move 300 49
+wait 0.08
+move 233 37
+wait 0.08
+shot 5-finger-on-ring
+up
+wait 0.4
+shot 6-just-let-go
+wait 1
+shot 7-handed-back
+tap 233 233
+wait 0.6
+shot 8-off
+expect leds dark

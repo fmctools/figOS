@@ -1,0 +1,20 @@
+{
+  "id": "m5stack-dial",
+  "name": "M5Stack Dial (sketch: specs from M5Stack's docs, not checked on a board)",
+  "supported": false,
+  "status": "unsupported, a sketch: 240 x 240 round TFT, no PSRAM; figOS needs a PSRAM frame buffer and 466 x 466 geometry, so the simulator refuses it",
+  "soc": { "chip": "ESP32-S3 (M5StampS3)", "cpu_mhz": 240, "cores": 2, "internal_ram_kb": 512, "psram_mb": 0, "flash_mb": 8 },
+  "display": { "width": 240, "height": 240, "shape": "round", "corner_px": 0, "panel": "GC9A01 TFT", "bus": "SPI 80 MHz, 1 line", "dp_per_px": 0.75 },
+  "inputs": { "touch": "FT3267", "buttons": ["dial-press"], "rotary": { "detents_per_turn": 64 }, "crown": null },
+  "sensors": ["RTC8563"],
+  "audio": { "speaker": "buzzer" },
+  "cost": {
+    "width": 240, "height": 240, "shape": "round",
+    "send_ns_per_px": 220,
+    "send_note": "estimate: 16 bits a pixel at 80 MHz on one line is 200 ns on the wire, plus conversion",
+    "draw_scale": 60, "overhead_ms": 0.5, "frame_budget_ms": 16.7, "stall_ms": 100, "slow_share": 0.10,
+    "alpha_screen_share": 0.5, "alpha_frames": 15, "app_internal_heap_kb": 16, "app_psram_heap_kb": 0, "app_static_kb": 8,
+    "calibrated": false
+  },
+  "differences": ["no PSRAM: a 240 x 240 RGB565 frame (113 KB) has to live in internal RAM, or draw in bands", "the dial is the main input: lists scroll by detents, the press is select, back is a long press", "one button, no IMU, a buzzer for sounds"]
+}

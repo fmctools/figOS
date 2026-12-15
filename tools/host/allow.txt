@@ -1,0 +1,19 @@
+# Problems figOS's own scenarios' checks find that are design calls, not mistakes: check | screen | label  # why
+# (tools/host/test.sh passes this file with --allow; the README's "Layout checks" says what each check is)
+outside-box | connected devices | row 0  # its ListHeader's title, "Connected devices", is 334 px in a 320 px box: centred, it reads whole on the glass; widening the box moves the list's push transition (168 frames of p3-link change): a call for whoever owns Settings
+list-end | pair | *  # Pair's last row (the code card) ends 9 px past the glass at the end of the list, and "Now confirm the code on the computer" under it is cut by the glass: the pairing screen's layout needs redesigning
+list-end | apps | *  # the launcher's list view ends in its own spacer row, under the stacked "Grid view" EdgeButton: the spacer is small on purpose
+list-end | * | blind's list  # a blind's list keeps its pad above the handle, so its last row rests in the shrinking edge at 0.80: whether a blind's last row should end at full size is a design call (menu.c, top-bar-pattern.md)
+small-target@240 | * | *  # at 240 a dp is 1.25 panel px (decision D1, multi-size.md section 4, not decided): 48 dp is 116 px of the 466 layout, and the toolkit's 96 px targets (CompactButton, the EdgeButton) fall under it; the toolkit's targets at 240 wait for D1
+neutral-tint | thermo | *  # the thermostat's warm near-black ink (the numerals) on the heat field: the field's own ink, on purpose (fig_field)
+dither-cast | * | (247, 93, 57)  # found: the dot dial's orange field (FIG_FIELD_DOT) is shown with red up 3 and blue down 3 levels against green: a 4-level cast toward red. The other fields are sent as dither-free panel levels (theme.c); this one could be too: an engineering call (theme.c)
+dither-cast | * | (239, 81, 41)  # found: the cross pad's orange (its lines and dot) shows the same 4-level cast toward red: the same call
+neutral-tint | * | (110, 99, 99)  # found: Link's status card on a problem state ("not connected", "not answering") sits on errorContainer at low strength: a reddish grey on purpose (link_status.c); the OS's, so no app carries it
+neutral-tint | * | (116, 108, 95)  # found: a warm seed's primary at the text view's selection strength (and Timer's dragged preset) over a grey container: the toolkit's selection tint (textview.c); a known issue (docs/known-issues.md)
+neutral-tint | * | (79, 76, 65)  # found: the text view's handles and loupe under a warm seed: the same selection tint
+neutral-tint | * | (88, 86, 76)  # found: the dictation pill in the text view under a warm seed: the same selection tint
+neutral-tint | * | (89, 84, 74)  # found: the pill slider's rest blended toward a warm seed's fill mid-drag (pill.c): the toolkit's, a known issue
+neutral-tint | * | (120, 112, 99)  # found: the same pill blend, a row-sized pill mid-drag
+neutral-tint | * | (85, 80, 70)  # found: the same pill blend, mid-tap
+neutral-tint | * | (90, 84, 74)  # found: the slice chart's rest under a warm seed mid-drag: the same blend
+neutral-tint | * | (70, 65, 58)  # found: the slice chart's rest under a warm seed while its ring lights: the same pill blend

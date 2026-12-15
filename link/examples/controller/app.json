@@ -1,0 +1,8 @@
+{
+  "name": "Controller Host",
+  "id": "dev.figos.example.controller",
+  "entry": "controller.ts",
+  "settings": "accessibility",
+  "why": "Controller Host runs the actions you press on your figOS device.",
+  "symbol": "slider.horizontal.3"
+}

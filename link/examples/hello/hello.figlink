@@ -1,0 +1,9 @@
+# figos link test run link/examples/hello/hello.figlink: the device side of "hello", played against the hello host
+expect hello time within 3
+request hello ping -> ok
+request hello nope -> UNKNOWN_PATH
+ping
+send hello note hi from the fake device
+reboot
+expect hello time within 3
+request hello ping -> ok timeout 500

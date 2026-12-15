@@ -1,0 +1,1143 @@
+#include "fig_os.h"
+#include "gfx.h"
+#include "shapes.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+
+#include "board.h"
+#include "settings.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "esp_task_wdt.h"
+#include "esp_system.h"
+#include "esp_lcd_panel_io.h"
+#include "esp_lcd_panel_ops.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "freertos/queue.h"
+#include "mbedtls/base64.h"
+#include "esp_rom_crc.h"
+#include "console.h"
+#include "shot_codec.h"
+
+// The frame is 8 bits a channel (651 KB of PSRAM), so blending and gradients keep their precision; it becomes the
+// panel's 16 bits only on the way out, with an ordered dither, so the tube's long gradients don't band. There are two:
+// one is drawn while the other goes to the panel, from the second core.
+typedef struct { int x0, y0, x1, y1; } rect_t;
+static uint8_t *fbs[2], *fb;
+static int cur;                          // the frame being drawn
+static rect_t drawn[2];                  // what each frame has drawn on it (cleared before it's drawn again)
+static rect_t now;
+#define RAW_N 8
+static rect_t raw[RAW_N];                // what writers touched outside the frame clip (gfx_retain clears it): a few boxes
+static int nraw;
+static bool fc_on;                       // gfx_frame_clip: every writer is clipped to fc
+static rect_t fc;
+static bool retain;                      // gfx_retain: this frame redraws only fc; the panel keeps the rest
+volatile bool gfx_want_snap;            // the next gfx_end copies the frame for a screenshot                       // drawn on this frame so far
+static bool all = true;
+static int cov_y0 = 0, cov_y1 = FIG_H;   // gfx_cov_clip (panel px)
+#if GFX_SCALED
+static int cov_ry0 = 0, cov_ry1 = FIG_REF_H;   // what was asked for (reference px), for gfx_cov_clip_get
+static rect_t fc_req;                    // the frame clip asked for (reference px), for gfx_frame_clip_get
+#endif
+static SemaphoreHandle_t idle[2];        // given when a frame has been sent and can be drawn again
+static QueueHandle_t to_send;
+
+#define BAND_LINES 8
+static uint16_t *band[2];
+static uint16_t *volatile shadow;        // `panel on`: every pixel sent, where it landed (PSRAM; the panel's memory as we wrote it)
+// `burst`: the shadow copied after each EVERYth send, each with its time; the sender's, until `burst free`
+static struct { uint16_t *frames; uint32_t *off; size_t cap, used; int64_t *at; int max, every, skip; volatile int n; volatile bool on; } bs;
+
+/// `burst` keeps one whole frame, the newest, and for each frame before it what the next one changed: the frames differ in
+/// a thin band, and whole frames left room for 2 with Wi-Fi up (dither makes them poor at run-length coding too). bs.frames
+/// is the newest frame, then the changes: [index high, index low, count, count old pixels]. False: no room left.
+#define BURST_PX (FIG_W * FIG_H)
+static bool burst_keep(const uint16_t *p)
+{
+    uint16_t *cur = bs.frames;
+    if (bs.n == 0) { memcpy(cur, p, BURST_PX * 2); bs.used = BURST_PX; bs.off[0] = BURST_PX; return true; }
+    size_t o = bs.used;
+    bs.off[bs.n] = (uint32_t)o;
+    for (uint32_t i = 0; i < BURST_PX;) {
+        if (p[i] == cur[i]) { i++; continue; }
+        uint32_t e = i + 1;                       // a run, to the next 8 unchanged pixels (a new header costs 3)
+        for (uint32_t same = 0; e < BURST_PX && e - i < 65535; e++) {
+            if (p[e] == cur[e]) { if (++same >= 8) { e -= 7; break; } } else same = 0;
+        }
+        uint32_t n = e - i;
+        if (o + 3 + n > bs.cap) {                 // full: this frame is dropped, and the newest frame must be the last one kept
+            for (size_t q = bs.used; q < o;) {
+                uint32_t qi = (uint32_t)bs.frames[q] << 16 | bs.frames[q + 1], qn = bs.frames[q + 2];
+                memcpy(cur + qi, bs.frames + q + 3, qn * 2);
+                q += 3 + qn;
+            }
+            return false;
+        }
+        bs.frames[o++] = (uint16_t)(i >> 16); bs.frames[o++] = (uint16_t)i; bs.frames[o++] = (uint16_t)n;
+        memcpy(bs.frames + o, cur + i, n * 2); memcpy(cur + i, p + i, n * 2);
+        o += n; i = e;
+    }
+    bs.used = o;
+    return true;
+}
+static void burst_read(int k, uint16_t *out)
+{
+    memcpy(out, bs.frames, BURST_PX * 2);
+    for (int j = bs.n - 1; j > k; j--) {          // back from the newest to frame k
+        uint32_t o = bs.off[j], end = j + 1 < bs.n ? bs.off[j + 1] : (uint32_t)bs.used;
+        while (o < end) {
+            uint32_t i = (uint32_t)bs.frames[o] << 16 | bs.frames[o + 1], n = bs.frames[o + 2];
+            memcpy(out + i, bs.frames + o + 3, n * 2);
+            o += 3 + n;
+        }
+    }
+}
+
+#define GFX_REGIONS 12
+typedef struct { int which; rect_t r; int64_t mark; int8_t nr; rect_t rs[GFX_REGIONS]; } send_t;   // nr > 0: send rs, not r
+static rect_t *regs;                     // gfx_frame_region: this retained frame's regions, [GFX_REGIONS] (PSRAM)
+static int nreg;
+volatile int64_t gfx_mark_t0;            // set by the frame loop when a touch begins: that frame's send is logged
+volatile int64_t gfx_send_us, gfx_send_px; volatile int gfx_sends;   // for the frame log: time in send_frame, pixels sent
+
+// Where a send's time goes (the frame log, every 5 s): converting, clearing, in draw_bitmap (which first waits for the
+// band before to go), the last wait; per band, and the time between sends finishing (what the eye sees as cadence).
+typedef struct {
+    int64_t conv, clear, draw, tail, wire_px; int bands, sends;
+    int band_h[32];          // band totals, 25 us buckets
+    int gap_h[64];           // between sends finishing, 1 ms buckets
+    int64_t gap_sum, gap_sq; int gap_n, gap_max;
+    int64_t begin_wait, ldraw, ldraw_max, px; int frames;
+    int ahead, behind, te_missed;                          // sends started at once / after waiting for their window / untimed
+} gfx_stats_t;
+static int64_t t_begin, mark_queued;
+volatile int64_t gfx_begin_wait_us;      // the last gfx_begin's wait for a free frame
+bool gfx_stats_quiet_slow;
+static gfx_stats_t *stp;                // in PSRAM: internal RAM is the scarce kind
+#define st (*stp)
+static int64_t last_start;
+
+// Each band goes out by DMA while the next is filled. The panel driver sends a band's window (CASET/RASET) only after
+// the band before it has gone, so once band n+1 is issued, band n's buffer is free; a no-op command at the end waits
+// for the last one. (Counting the driver's on_color_trans_done instead lost one now and then, and the loop waited for
+// ever.)
+// RGB888 → RGB565 through tables with the dither built in: index = value + a centred offset (−4…+3 for red and blue's
+// 8-step buckets, −2…+1 for green's 4-step ones), out = the 5/6-bit level already shifted into place and byte-swapped
+// for the panel. Three lookups and two ORs a pixel (it was conversion, not the panel clock, that set the send time:
+// 215 ns a pixel at 40 MHz and at 80). Centred, so black stays black (the old offsets were all positive and lifted it).
+static uint16_t TR[264], TG[264], TB[264];             // index v + 4
+static const uint8_t bayer[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
+
+static void tables_init(void)
+{
+    for (int i = 0; i < 264; i++) {
+        int v = i - 4;
+        int r = v < 0 ? 0 : v > 255 ? 255 : v;
+        uint16_t pr = (r >> 3) << 11, pg = (r >> 2) << 5, pb = r >> 3;
+        TR[i] = (pr >> 8) | (pr << 8); TG[i] = (pg >> 8) | (pg << 8); TB[i] = (pb >> 8) | (pb << 8);
+    }
+}
+
+
+// One row of the frame (RGB888 at src, absolute column x, row y) into w panel pixels at out.
+volatile int gfx_conv_variant;           // which conversion: 0 the four-column loop; 2 by column (faster alone, slower in use: see performance.md)
+static inline __attribute__((always_inline)) void conv_row_bytes(const uint8_t *src, uint16_t *out, int w, int x, int y)
+{
+    const uint8_t *bl = bayer[y & 3];
+    // this row's offsets for the four columns of the pattern, as table bases (+4 centres the index)
+    const uint16_t *tr[4], *tg[4], *tb[4];
+    for (int c = 0; c < 4; c++) {
+        int d = bl[(x + c) & 3];
+        tr[c] = TR + (d >> 1); tg[c] = TG + 2 + (d >> 2); tb[c] = TB + (d >> 1);
+    }
+    int i = 0;
+    for (; i + 4 <= w; i += 4, src += 12) {
+        out[0] = tr[0][src[0]] | tg[0][src[1]] | tb[0][src[2]];
+        out[1] = tr[1][src[3]] | tg[1][src[4]] | tb[1][src[5]];
+        out[2] = tr[2][src[6]] | tg[2][src[7]] | tb[2][src[8]];
+        out[3] = tr[3][src[9]] | tg[3][src[10]] | tb[3][src[11]];
+        out += 4;
+    }
+    for (; i < w; i++, src += 3) { int c = i & 3; *out++ = tr[c][src[0]] | tg[c][src[1]] | tb[c][src[2]]; }
+}
+
+// The same, one column of the 4 × 4 pattern at a time: each pass needs only its three table bases (the four-column
+// loop had twelve, more than the registers, so the compiler kept reloading them), two pixels an iteration.
+static inline __attribute__((always_inline)) void conv_row_cols(const uint8_t *src, uint16_t *out, int w, int x, int y)
+{
+    const uint8_t *bl = bayer[y & 3];
+    for (int c = 0; c < 4 && c < w; c++) {
+        int d = bl[(x + c) & 3];
+        const uint16_t *tr = TR + (d >> 1), *tg = TG + 2 + (d >> 2), *tb = TB + (d >> 1);
+        const uint8_t *s = src + 3 * c;
+        uint16_t *o = out + c;
+        int n = (w - c + 3) >> 2;               // pixels c, c + 4, c + 8, … below w
+        for (; n >= 2; n -= 2, s += 24, o += 8) {
+            o[0] = tr[s[0]] | tg[s[1]] | tb[s[2]];
+            o[4] = tr[s[12]] | tg[s[13]] | tb[s[14]];
+        }
+        if (n) o[0] = tr[s[0]] | tg[s[1]] | tb[s[2]];
+    }
+}
+
+void gfx__conv_row(const uint8_t *src, uint16_t *out, int w, int x, int y)
+{
+    if (gfx_conv_variant == 2) conv_row_cols(src, out, w, x, y);
+    else conv_row_bytes(src, out, w, x, y);
+}
+
+static void send_frame(uint8_t *f, rect_t r)
+{
+    int x0 = r.x0 & ~1, y0 = r.y0 & ~1, x1 = (r.x1 + 1) & ~1, y1 = (r.y1 + 1) & ~1;   // the CO5300: even windows
+    if (x1 > FIG_W) x1 = FIG_W & ~1;
+    if (y1 > FIG_H) y1 = FIG_H & ~1;
+    if (x0 >= x1 || y0 >= y1) return;
+    int k = 0;
+    const int rx0 = x0, rx1 = x1;
+    for (int y = y0; y < y1;) {
+        // bands on fixed 8-row boundaries (the first one cut short), so a row is sent with the same chord whatever
+        // rectangle it's part of: what lands outside the glass is then the same as in a full send
+        int yb = y & ~(BAND_LINES - 1), h = yb + BAND_LINES - y;
+        if (h > y1 - y) h = y1 - y;
+        // only the part of the band inside the round glass: the widest of its rows' chords (even-aligned), cut to the
+        // rectangle being sent. A full frame is 21% fewer bytes
+        int cx0 = FIG_W, cx1 = 0;
+        for (int j = 0; j < BAND_LINES && yb + j < FIG_H; j++) { int a, b; shape_round_inset(yb + j, &a, &b); if (a < cx0) cx0 = a; if (b > cx1) cx1 = b; }
+        x0 = (cx0 > rx0 ? cx0 : rx0) & ~1; x1 = ((cx1 < rx1 ? cx1 : rx1) + 1) & ~1;
+        if (x1 > FIG_W) x1 = FIG_W & ~1;
+        if (x0 >= x1) {                     // nothing of it inside the glass: cleared, not sent
+            for (int j = 0; j < h; j++) memset(f + ((y + j) * FIG_W + rx0) * 3, 0, (rx1 - rx0) * 3);
+            y += h;
+            continue;
+        }
+        int w = x1 - x0;
+        int64_t tb0 = esp_timer_get_time();
+        uint16_t *out = band[k];
+        for (int j = 0; j < h; j++) {
+            gfx__conv_row(f + ((y + j) * FIG_W + x0) * 3, out, w, x0, y + j);
+            if (shadow) memcpy(shadow + (y + j) * FIG_W + x0, out, w * 2);   // (`panel on`: what the wire carries)
+            out += w;
+            int64_t tc = esp_timer_get_time();
+            // sent: this row of the frame goes back to black now, while it's in the cache (no separate clear pass)
+            memset(f + ((y + j) * FIG_W + rx0) * 3, 0, (rx1 - rx0) * 3);   // the whole rectangle, outside the glass too
+            int64_t td = esp_timer_get_time();
+            st.clear += td - tc; st.conv -= td - tc;
+        }
+        int64_t tb1 = esp_timer_get_time();
+        st.conv += tb1 - tb0;
+        esp_err_t e = esp_lcd_panel_draw_bitmap(board_lcd(), x0, y, x1, y + h, band[k]);
+        if (e != ESP_OK) ESP_LOGE("gfx", "draw_bitmap %d,%d %d,%d: %s", x0, y, x1, y + h, esp_err_to_name(e));
+        int64_t tb2 = esp_timer_get_time();
+        st.draw += tb2 - tb1; st.bands++; st.wire_px += w * h;
+        int hb = (int)((tb2 - tb0) / 25); st.band_h[hb > 31 ? 31 : hb]++;
+        k ^= 1;
+        y += h;
+    }
+    int64_t tn = esp_timer_get_time();
+    board_lcd_sync();                                                    // returns once all is sent
+    st.tail += esp_timer_get_time() - tn;
+}
+
+static int hist_pct(const int *h, int n, int total, float p)
+{
+    int want = (int)(total * p + 0.999f), c = 0;
+    for (int i = 0; i < n; i++) { c += h[i]; if (c >= want) return i; }
+    return n - 1;
+}
+
+volatile bool gfx_stats_hold;          // a measuring window (perf.c "pwin") is open: the periodic log leaves the counts alone
+void gfx_log_stats_quiet(void) { memset(&st, 0, sizeof st); }
+
+void gfx_log_stats(void) { if (!gfx_stats_hold) gfx_log_stats_now(); }
+
+void gfx_log_stats_now(void)
+{
+    gfx_stats_t s = st;
+    memset(&st, 0, sizeof st);
+    if (!s.sends) return;
+    float n = s.sends;
+    if (s.frames) ESP_LOGI("gfx", "loop: %d frames, drawing %.2f ms (max %.1f), waiting for a buffer %.2f ms, %.0fk px damaged a frame",
+                           s.frames, s.ldraw / 1000.0 / s.frames, s.ldraw_max / 1000.0, s.begin_wait / 1000.0 / s.frames, s.px / 1000.0 / s.frames);
+    ESP_LOGI("gfx", "send split per send: conv %.2f clear %.2f draw_bitmap %.2f tail %.2f ms; %d bands, %.0fk px on the wire",
+             s.conv / n / 1000, s.clear / n / 1000, s.draw / n / 1000, s.tail / n / 1000, (int)(s.bands / n), s.wire_px / n / 1000);
+    extern int64_t qspi_us_issue, qspi_us_wait;
+    ESP_LOGI("gfx", "qspi per send: queueing %.2f ms, waiting %.2f ms", qspi_us_issue / n / 1000, qspi_us_wait / n / 1000);
+    qspi_us_issue = qspi_us_wait = 0;
+    ESP_LOGI("gfx", "band us p50 %d p95 %d max<%d", hist_pct(s.band_h, 32, s.bands, 0.5f) * 25 + 25,
+             hist_pct(s.band_h, 32, s.bands, 0.95f) * 25 + 25, hist_pct(s.band_h, 32, s.bands, 1.0f) * 25 + 25);
+    if (s.gap_n > 1) {
+        double m = (double)s.gap_sum / s.gap_n, sd = sqrt((double)s.gap_sq / s.gap_n - m * m);
+        if (s.ahead + s.behind + s.te_missed) ESP_LOGI("gfx", "refresh-timed sends: %d at once, %d waited for their window, %d with no window or no refresh edges", s.ahead, s.behind, s.te_missed);
+        ESP_LOGI("gfx", "present interval ms: mean %.2f sd %.2f p50 %d p95 %d p99 %d max %.1f (n %d)", m / 1000, sd / 1000,
+                 hist_pct(s.gap_h, 64, s.gap_n, 0.5f) + 1, hist_pct(s.gap_h, 64, s.gap_n, 0.95f) + 1,
+                 hist_pct(s.gap_h, 64, s.gap_n, 0.99f) + 1, s.gap_max / 1000.0, s.gap_n);
+    }
+}
+
+// Sends are timed against the panel's refresh (its tearing-effect line, board.c), so a frame never lands half over the
+// last one. Each refresh blanks for ~0.6 ms after its edge, then scans the rows top to bottom in the rest of the
+// ~16.8 ms period. Writing rows y0…y1 in S (predicted from the last sends, with margin) is tear-free when, for some
+// refresh k, the writes stay behind refresh k − 1's scan (it shows all of the old frame) and ahead of refresh k's (it
+// shows all of the new): rows are written at an even rate, so it's enough to check the first and last row. The send
+// starts at the earliest such moment: right away when it fits (a fast send just after an edge, or a slow one once
+// the scan has passed its first row), otherwise when the next window opens. "te" 0 (setting) sends at once, as before.
+volatile int gfx_te_mode = 1;
+volatile int64_t gfx_send_occ_us;        // the last send, from taking the frame to its end (the frame loop paces by it)
+static float ns_px = 100;                // what a pixel of the damaged rectangle has been costing (predicts sends)
+#ifndef HOST
+// the send timer wakes the sender with a task notification (a semaphore cost ~90 B of internal RAM)
+static TaskHandle_t sender_task;
+static esp_timer_handle_t at_timer;
+static void at_fire(void *arg) { xTaskNotifyGive(sender_task); }
+static void wait_until(int64_t t)
+{
+    int64_t d = t - esp_timer_get_time();
+    if (d < 50) return;
+    esp_timer_stop(at_timer);                // (still armed if the last wait timed out)
+    ulTaskNotifyTake(pdTRUE, 0);             // a stale wake from a wait that timed out
+    esp_timer_start_once(at_timer, d);
+    // a wake can come early (a stale notification): wait until the time is reached
+    for (int i = 0; i < 4 && esp_timer_get_time() < t - 50; i++) ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS((t - esp_timer_get_time()) / 1000 + 2));
+}
+#endif
+
+static void sender(void *arg)
+{
+    send_t job;
+#ifndef HOST
+    sender_task = xTaskGetCurrentTaskHandle();
+    const esp_timer_create_args_t ta = { .callback = at_fire, .name = "send-at" };
+    esp_timer_create(&ta, &at_timer);
+#endif
+    for (;;) {
+        xQueueReceive(to_send, &job, portMAX_DELAY);
+        int px = (job.r.x1 - job.r.x0) * (job.r.y1 - job.r.y0);
+        int64_t edge = 0;
+        int64_t got = esp_timer_get_time();
+#ifndef HOST
+        if (gfx_te_mode && px > 0) {
+            int64_t e;
+            board_te_count(&e);
+            int P = board_te_period_us();
+            if (P > 0 && got - e < 3 * P) {
+                const int blank = 620, scan = P - blank, margin = 200;
+                int64_t S = (int64_t)(ns_px * px * 1.15f / 1000) + 300;
+                int64_t r0 = blank + (int64_t)job.r.y0 * scan / FIG_H, r1 = blank + (int64_t)job.r.y1 * scan / FIG_H;
+                int64_t start = -1;
+                for (int k = 0; k < 4 && start < 0; k++) {
+                    int64_t ek = e + (int64_t)k * P;
+                    int64_t lo = got, v;
+                    if ((v = ek - P + r0) > lo) lo = v;           // behind refresh k − 1 at the first row
+                    if ((v = ek - P + r1 - S) > lo) lo = v;       // … and at the last
+                    int64_t hi = ek + r0;                         // ahead of refresh k at the first row
+                    if ((v = ek + r1 - S) < hi) hi = v;           // … and at the last
+                    if (lo + margin <= hi - margin) start = lo + margin;
+                }
+                if (start < 0) { start = got; st.te_missed++; }  // longer than any window: as soon as possible
+                else if (start - got > 300) st.behind++; else st.ahead++;
+                wait_until(start);
+                edge = e;
+            } else st.te_missed++;
+        }
+#endif
+        int64_t t0 = esp_timer_get_time();
+        if (last_start && t0 - last_start < 1000000) {
+            int g = (int)(t0 - last_start);
+            st.gap_sum += g; st.gap_sq += (int64_t)g * g; st.gap_n++; if (g > st.gap_max) st.gap_max = g;
+            st.gap_h[g / 1000 > 63 ? 63 : g / 1000]++;
+        }
+        last_start = t0;
+        if (job.nr > 0) for (int k = 0; k < job.nr; k++) send_frame(fbs[job.which], job.rs[k]);   // a frame of regions
+        else send_frame(fbs[job.which], job.r);
+        int64_t t1 = esp_timer_get_time();
+        gfx_send_us += t1 - t0;
+        gfx_send_px += px;
+        gfx_sends++;
+        if (px > 20000) ns_px = ns_px * 0.8f + 0.2f * (t1 - t0) * 1000.0f / px;
+        gfx_send_occ_us = t1 - got;
+        if (job.mark) {
+            // the frame drawn from the touch's first sample: when it was queued, when its send started (at or after the
+            // refresh edge), and when the scan shows its first changed row (ahead: as the row is written; behind: one
+            // period after the scan passed it)
+            int P = 16825;
+#ifndef HOST
+            if (board_te_period_us() > 0) P = board_te_period_us();
+#endif
+            const int blank = 620, scan = P - blank;
+            int64_t row = edge ? edge + blank + (int64_t)job.r.y0 * scan / FIG_H : t0;
+            while (edge && row < t0) row += P;
+            ESP_LOGI("gfx", "touch to photon: sampled +0, queued +%.1f, send starts +%.1f, its first row on the glass ~+%.1f ms (rect y %d-%d)",
+                     (mark_queued - job.mark) / 1000.0, (t0 - job.mark) / 1000.0, (row - job.mark) / 1000.0, job.r.y0, job.r.y1);
+        }
+        st.sends++;
+        if (bs.on && job.r.x0 < job.r.x1 && ++bs.skip >= bs.every) {
+            bs.skip = 0;
+            if (!burst_keep(shadow)) bs.on = false;      // full: it ends with what it has
+            else {
+                bs.at[bs.n] = esp_timer_get_time();
+                if (bs.n + 1 >= bs.max) bs.on = false;
+                bs.n++;
+            }
+        }
+        xSemaphoreGive(idle[job.which]);
+    }
+}
+
+void gfx_init(void)
+{
+    for (int i = 0; i < 2; i++) {
+        fbs[i] = heap_caps_calloc(FIG_W * FIG_H, 3, MALLOC_CAP_SPIRAM);
+        band[i] = heap_caps_malloc(FIG_W * BAND_LINES * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        idle[i] = xSemaphoreCreateBinary();
+        xSemaphoreGive(idle[i]);
+        drawn[i] = (rect_t){ 0, 0, 0, 0 };
+    }
+    fb = fbs[0];
+    stp = heap_caps_calloc(1, sizeof *stp, MALLOC_CAP_SPIRAM);
+    if (!stp) stp = calloc(1, sizeof *stp);
+    tables_init();
+#ifndef HOST
+    char tv[4] = "";
+    if (settings_get("te", tv, sizeof tv) && tv[0] == '0') gfx_te_mode = 0;
+#endif
+    to_send = xQueueCreate(1, sizeof(send_t));
+    // above the tube's strips on the second core: it wakes for each band and keeps the panel's DMA fed
+    xTaskCreatePinnedToCore(sender, "send", 4096, NULL, 6, NULL, 1);
+    { extern void gfx_capture_init(void); gfx_capture_init(); }
+}
+
+uint8_t *gfx_rgb(void) { return fb; }
+uint8_t *gfx__frame(int i) { return fbs[i & 1]; }
+
+void gfx_invalidate(void) { all = true; }
+
+// ----- retained frames (gfx.h: a screen's moving part, API 1.9) -----
+
+void gfx_frame_clip(int x0, int y0, int x1, int y1)
+{
+#if GFX_SCALED
+    fc_req = (rect_t){ x0 < 0 ? 0 : x0, y0 < 0 ? 0 : y0, x1 > FIG_REF_W ? FIG_REF_W : x1, y1 > FIG_REF_H ? FIG_REF_H : y1 };
+    x0 = (int)floorf(gfx_px(x0)); y0 = (int)floorf(gfx_px(y0)); x1 = (int)ceilf(gfx_px(x1)); y1 = (int)ceilf(gfx_px(y1));
+#endif
+    gfx__frame_clip_set_px(x0, y0, x1, y1);
+}
+void gfx__frame_clip_set_px(int x0, int y0, int x1, int y1)
+{
+    // on even pixels, as the panel takes its windows (send_frame): everything sent is drawn
+    x0 &= ~1; y0 &= ~1; x1 = (x1 + 1) & ~1; y1 = (y1 + 1) & ~1;
+    fc = (rect_t){ x0 < 0 ? 0 : x0, y0 < 0 ? 0 : y0, x1 > FIG_W ? FIG_W : x1, y1 > FIG_H ? FIG_H : y1 };
+    if (fc.x1 < fc.x0) fc.x1 = fc.x0;
+    if (fc.y1 < fc.y0) fc.y1 = fc.y0;
+    fc_on = true;
+    shape__clip_apply();
+}
+void gfx_frame_clip_off(void) { fc_on = false; shape__clip_apply(); }
+bool gfx__frame_clip_px(int *x0, int *y0, int *x1, int *y1)
+{
+    if (!fc_on) return false;
+    *x0 = fc.x0; *y0 = fc.y0; *x1 = fc.x1; *y1 = fc.y1;
+    return true;
+}
+bool gfx_frame_clip_get(int *x0, int *y0, int *x1, int *y1)
+{
+#if GFX_SCALED
+    if (!fc_on) return false;
+    *x0 = fc_req.x0; *y0 = fc_req.y0; *x1 = fc_req.x1; *y1 = fc_req.y1;
+    return true;
+#else
+    return gfx__frame_clip_px(x0, y0, x1, y1);
+#endif
+}
+void gfx_retain(void) { if (fc_on || nreg) retain = true; }
+/// The frame clip now is one of this retained frame's regions (os.c: a screen's moving parts, .moving_boxes): each is
+/// drawn under its own clip, and gfx_end sends each on its own (the panel keeps what's between them).
+void gfx_frame_region(void)
+{
+    if (!regs) regs = heap_caps_calloc(GFX_REGIONS, sizeof(rect_t), MALLOC_CAP_SPIRAM);
+    if (regs && fc_on && nreg < GFX_REGIONS) regs[nreg++] = fc;
+}
+
+// ----- the frame's hash (gfx.h, "unchanged frames are not drawn or sent") -----
+
+static uint32_t hz;                      // the running hash of what this pass draws
+static bool hz_dirty;                    // something drew that the hash can't describe
+static bool probing;
+static uint32_t panel_hash;              // the hash of the frame last sent (what the panel shows)
+static bool panel_valid;                 // panel_hash describes the panel
+static bool last_stable;                 // the last frame drawn equalled the one before it
+volatile int gfx_skipped;
+bool gfx_skip_off;
+
+static bool hz_hold;                     // gfx_hash_hold: a token stands for what's drawn now
+static inline void hz_word(uint32_t w) { hz = (hz ^ w) * 16777619u; hz ^= hz >> 15; }
+void gfx_hash_hold(bool on) { hz_hold = on; }
+void gfx_hash_f(int tag, const float *v, int n)
+{
+    if (hz_hold) return;
+    hz_word(0x9E370000u | (uint32_t)tag);
+    for (int i = 0; i < n; i++) { uint32_t w; memcpy(&w, &v[i], 4); hz_word(w); }
+}
+void gfx_hash_bytes(const void *p, size_t n)
+{
+    if (hz_hold) return;
+    const uint8_t *b = p;
+    uint32_t h = hz;
+    for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 16777619u;
+    hz = h ^ (uint32_t)n;
+}
+void gfx_hash_dirty(void) { if (!hz_hold) hz_dirty = true; }
+bool gfx_probing(void) { return probing; }
+bool gfx_probe_worth(void) { return !gfx_skip_off && last_stable && panel_valid && !all && !gfx_want_snap; }
+bool gfx_retain_ok(void) { return !gfx_skip_off && panel_valid && !all && !gfx_want_snap; }
+uint32_t gfx_probe_hash(bool *dirty)
+{
+    probing = false;
+    if (dirty) *dirty = hz_dirty;
+    return hz;
+}
+static void clip_reset(void)   // every pass starts unclipped
+{
+    shape_clip_reset(); cov_y0 = 0; cov_y1 = FIG_H;
+#if GFX_SCALED
+    cov_ry0 = 0; cov_ry1 = FIG_REF_H;
+#endif
+}
+void gfx_probe_begin(void) { probing = true; clip_reset(); hz = 2166136261u; hz_dirty = false; }
+bool gfx_probe_end(void)
+{
+    probing = false;
+    bool same = !hz_dirty && panel_valid && hz == panel_hash;
+    if (!same) last_stable = false;
+    return same;
+}
+void gfx_skip(void) { gfx_skipped++; }
+bool gfx_wait_idle(int ms)
+{
+    bool ok = true;
+    for (int i = 0; i < 2; i++) {
+        if (xSemaphoreTake(idle[i], pdMS_TO_TICKS(ms)) == pdTRUE) xSemaphoreGive(idle[i]);
+        else ok = false;
+    }
+    return ok;
+}
+
+void gfx_frame_clip_end_clean(void)
+{
+    // what writers that don't clip drew outside the clip goes back to black now (another layer draws there next)
+    if (!probing && fc_on)
+        for (int k = 0; k < nraw; k++) {
+            rect_t q = raw[k];
+            for (int y = q.y0; y < q.y1; y++) {
+                uint8_t *row = fb + y * FIG_W * 3;
+                if (y < fc.y0 || y >= fc.y1) { memset(row + q.x0 * 3, 0, (q.x1 - q.x0) * 3); continue; }
+                if (q.x0 < fc.x0) memset(row + q.x0 * 3, 0, ((q.x1 < fc.x0 ? q.x1 : fc.x0) - q.x0) * 3);
+                if (q.x1 > fc.x1) { int a = q.x0 > fc.x1 ? q.x0 : fc.x1; memset(row + a * 3, 0, (q.x1 - a) * 3); }
+            }
+        }
+    nraw = 0;
+    gfx_frame_clip_off();
+}
+
+// ----- a layer kept as a picture (gfx.h gfx_snap_*): a screen that doesn't change while it moves (nav's screen under an
+// opening app, or leaving one) is drawn once into a frame of its own, then each frame copied transformed and dimmed, only
+// where the other layer leaves room: drawing the launcher (45 ms) and painting the app's disc black (13–25 ms) every
+// frame made opening an app 11 fps on the board (2026-11-05) -----
+static uint8_t *lsnap;                    // FIG_W × FIG_H × 3, PSRAM, on first use
+static int16_t *lsnap_x;                  // each row's drawn extent [x0, x1) in the picture (2 × FIG_H; x0 ≥ x1: none)
+static bool lsnap_on;
+static uint8_t *lsnap_saved_fb;
+static bool lsnap_saved_fc;
+static void lsnap_mark(int x0, int y0, int x1, int y1)
+{
+    for (int y = y0; y < y1; y++) {
+        if (x0 < lsnap_x[2 * y]) lsnap_x[2 * y] = (int16_t)x0;
+        if (x1 > lsnap_x[2 * y + 1]) lsnap_x[2 * y + 1] = (int16_t)x1;
+    }
+}
+bool gfx_snap_begin(void)
+{
+    if (probing) return false;
+    if (!lsnap) lsnap = heap_caps_calloc(1, FIG_W * FIG_H * 3, MALLOC_CAP_SPIRAM);          // (black)
+    if (!lsnap_x) lsnap_x = heap_caps_calloc(2 * FIG_H, sizeof(int16_t), MALLOC_CAP_SPIRAM);  // (0, 0: empty rows)
+    if (!lsnap || !lsnap_x) return false;
+    // only the rows the last picture drew need clearing; then every row starts empty
+    for (int y = 0; y < FIG_H; y++) {
+        int a = lsnap_x[2 * y], b = lsnap_x[2 * y + 1];
+        if (a < b) memset(lsnap + (y * FIG_W + a) * 3, 0, (b - a) * 3);
+        lsnap_x[2 * y] = FIG_W; lsnap_x[2 * y + 1] = 0;
+    }
+    lsnap_on = true;
+    lsnap_saved_fb = fb; lsnap_saved_fc = fc_on;
+    fb = lsnap; fc_on = false;
+    clip_reset(); shape__clip_apply();
+    hz_hold = true;
+    return true;
+}
+void gfx_snap_end(void)
+{
+    hz_hold = false; lsnap_on = false;
+    fb = lsnap_saved_fb; fc_on = lsnap_saved_fc;
+    nraw = 0;
+    clip_reset(); shape__clip_apply();
+}
+void gfx_snap_blit(float k, float tx, float ty, float a, float dcx, float dcy, float dr)
+{
+    if (probing) { float v[7] = { k, tx, ty, a, dcx, dcy, dr }; gfx_hash_f(200, v, 7); hz_dirty = true; return; }
+    if (!lsnap || a <= 0.004f || k <= 0.01f) return;
+    gfx_hash_dirty();
+#if GFX_SCALED
+    tx = gfx_px(tx); ty = gfx_px(ty); dcx = gfx_px(dcx); dcy = gfx_px(dcy); dr = gfx_px(dr);
+#endif
+    int A = (int)(a * 256 + 0.5f); if (A > 256) A = 256;
+    const float c = FIG_W / 2.0f;
+    int32_t step = (int32_t)(65536.0f / k);                       // source px a destination px, 16.16
+    for (int y = 0; y < FIG_H; y++) {
+        if (y < cov_y0 || y >= cov_y1 || (fc_on && (y < fc.y0 || y >= fc.y1))) continue;
+        int sy = (int)floorf(c + (y + 0.5f - c - ty) / k);
+        if (sy < 0 || sy >= FIG_H) continue;
+        // the destination's span inside the glass, less the disc the other layer takes (its edge blended over 1 px)
+        int gx0, gx1; shape_round_inset(y, &gx0, &gx1);
+        float h = -1, dy = y + 0.5f - dcy;
+        if (dr > 0 && fabsf(dy) < dr) h = sqrtf(dr * dr - dy * dy);
+        int spans[2][2] = { { gx0, gx1 }, { 0, 0 } };
+        float el = 0, er = 0;
+        if (h >= 0) {
+            el = dcx - h; er = dcx + h;
+            int l = (int)floorf(el), r = (int)ceilf(er);
+            spans[0][1] = l < gx1 ? (l > gx0 ? l : gx0) : gx1;
+            spans[1][0] = r > gx0 ? (r < gx1 ? r : gx1) : gx0; spans[1][1] = gx1;
+        }
+        const uint8_t *srow = lsnap + sy * FIG_W * 3;
+        int ex0 = lsnap_x[2 * sy], ex1 = lsnap_x[2 * sy + 1];          // the picture's drawn part of that row
+        if (ex0 >= ex1) continue;
+        uint8_t *drow = fb + y * FIG_W * 3;
+        for (int q = 0; q < 2; q++) {
+            int x0 = spans[q][0], x1 = spans[q][1];
+            if (fc_on) { if (x0 < fc.x0) x0 = fc.x0; if (x1 > fc.x1) x1 = fc.x1; }
+            if (x1 <= x0) continue;
+            int32_t sx = (int32_t)((c + (x0 + 0.5f - c - tx) / k) * 65536.0f);
+            uint8_t *d = drow + x0 * 3;
+            for (int x = x0; x < x1; x++, sx += step, d += 3) {
+                int si = sx >> 16;
+                if (si < ex0 || si >= ex1) continue;           // black there (and the frame is black): nothing to write
+                const uint8_t *p = srow + si * 3;
+                if (!(p[0] | p[1] | p[2])) continue;
+                int w = A;
+                if (h >= 0) {                                        // the pixel the disc's edge crosses: what's outside it
+                    if (q == 0 && x == x1 - 1) { float cv = el - x; w = (int)(A * (cv < 0 ? 0 : cv > 1 ? 1 : cv)); }
+                    if (q == 1 && x == x0) { float cv = x + 1 - er; w = (int)(A * (cv < 0 ? 0 : cv > 1 ? 1 : cv)); }
+                }
+                if (w >= 256) { d[0] = p[0]; d[1] = p[1]; d[2] = p[2]; }
+                else { d[0] = (uint8_t)((p[0] * w) >> 8); d[1] = (uint8_t)((p[1] * w) >> 8); d[2] = (uint8_t)((p[2] * w) >> 8); }
+            }
+            gfx_touch(x0, y, x1, y + 1);
+        }
+    }
+}
+
+void gfx_begin(void)
+{
+    // sent, so it can be drawn again (never more than a few ms; if the panel ever stops answering, say so and draw on)
+    static int late;
+    int64_t tw = esp_timer_get_time();
+    if (xSemaphoreTake(idle[cur], pdMS_TO_TICKS(500)) != pdTRUE) {
+        ESP_LOGE("gfx", "frame %d not sent after 500 ms", cur);
+        if (++late >= 3) esp_restart();                 // the panel stopped answering: start over
+    } else late = 0;
+    t_begin = esp_timer_get_time();
+    st.begin_wait += t_begin - tw;
+    gfx_begin_wait_us = t_begin - tw;
+    fb = fbs[cur];
+    // nothing to clear: the sender zeroed every row it sent, and what this buffer drew is inside what it sent
+    now = (rect_t){ FIG_W, FIG_H, 0, 0 };
+    nraw = 0;
+    fc_on = retain = false;
+    clip_reset();
+    hz = 2166136261u; hz_dirty = false;
+}
+
+void gfx_touch(int x0, int y0, int x1, int y1)
+{
+    if (probing) return;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > FIG_W) x1 = FIG_W;
+    if (y1 > FIG_H) y1 = FIG_H;
+    if (x0 >= x1 || y0 >= y1) return;
+    if (lsnap_on) lsnap_mark(x0, y0, x1, y1);
+    if (fc_on) {
+        if (x0 < fc.x0 || y0 < fc.y0 || x1 > fc.x1 || y1 > fc.y1) {
+            // a writer that doesn't clip (a bitmap blit): keep its box to clear at gfx_end; past RAW_N, merged into the
+            // nearest one
+            rect_t b = { x0, y0, x1, y1 };
+            if (nraw < RAW_N) raw[nraw++] = b;
+            else {
+                int best = 0; long ba = -1;
+                for (int i = 0; i < RAW_N; i++) {
+                    rect_t u = { raw[i].x0 < b.x0 ? raw[i].x0 : b.x0, raw[i].y0 < b.y0 ? raw[i].y0 : b.y0,
+                                 raw[i].x1 > b.x1 ? raw[i].x1 : b.x1, raw[i].y1 > b.y1 ? raw[i].y1 : b.y1 };
+                    long ar = (long)(u.x1 - u.x0) * (u.y1 - u.y0);
+                    if (ba < 0 || ar < ba) { ba = ar; best = i; }
+                }
+                rect_t *r = &raw[best];
+                if (b.x0 < r->x0) r->x0 = b.x0;
+                if (b.y0 < r->y0) r->y0 = b.y0;
+                if (b.x1 > r->x1) r->x1 = b.x1;
+                if (b.y1 > r->y1) r->y1 = b.y1;
+            }
+        }
+        if (x0 < fc.x0) x0 = fc.x0;
+        if (y0 < fc.y0) y0 = fc.y0;
+        if (x1 > fc.x1) x1 = fc.x1;
+        if (y1 > fc.y1) y1 = fc.y1;
+        if (x0 >= x1 || y0 >= y1) return;
+    }
+    if (x0 < now.x0) now.x0 = x0;
+    if (y0 < now.y0) now.y0 = y0;
+    if (x1 > now.x1) now.x1 = x1;
+    if (y1 > now.y1) now.y1 = y1;
+}
+
+static void snap_take(void);
+
+void gfx_end(void)
+{
+    if (now.x0 >= now.x1) now = (rect_t){ 0, 0, 0, 0 };
+    // what changed on the panel: this frame's drawing and the last one's (now cleared)
+    rect_t prev = drawn[cur ^ 1], r;
+    bool inval = all;
+    if (retain && !all && nreg) {                    // several regions: their union is what this frame touched
+        fc = regs[0];
+        for (int k = 1; k < nreg; k++) {
+            if (regs[k].x0 < fc.x0) fc.x0 = regs[k].x0;
+            if (regs[k].y0 < fc.y0) fc.y0 = regs[k].y0;
+            if (regs[k].x1 > fc.x1) fc.x1 = regs[k].x1;
+            if (regs[k].y1 > fc.y1) fc.y1 = regs[k].y1;
+        }
+    }
+    if (retain && !all) {
+        // a retained frame (gfx_retain): it redrew its clip alone; that is what's sent, and the panel keeps the rest. A
+        // writer that can't clip (a bitmap blit) may have drawn past it: those pixels are cleared here, unsent (the
+        // panel already shows them as they are)
+        for (int k = 0; k < nraw; k++) {
+            rect_t q = raw[k];
+            for (int y = q.y0; y < q.y1; y++) {
+                uint8_t *row = fb + y * FIG_W * 3;
+                if (y < fc.y0 || y >= fc.y1) { memset(row + q.x0 * 3, 0, (q.x1 - q.x0) * 3); continue; }
+                if (q.x0 < fc.x0) memset(row + q.x0 * 3, 0, ((q.x1 < fc.x0 ? q.x1 : fc.x0) - q.x0) * 3);
+                if (q.x1 > fc.x1) { int a = q.x0 > fc.x1 ? q.x0 : fc.x1; memset(row + a * 3, 0, (q.x1 - a) * 3); }
+            }
+        }
+        r = fc;
+        // what the panel shows outside it is still the last frames' drawing: the next full frame must clear all of it
+        now = (rect_t){ fc.x0 < prev.x0 ? fc.x0 : prev.x0, fc.y0 < prev.y0 ? fc.y0 : prev.y0,
+                        fc.x1 > prev.x1 ? fc.x1 : prev.x1, fc.y1 > prev.y1 ? fc.y1 : prev.y1 };
+        if (prev.x0 >= prev.x1) now = fc;
+    }
+    else if (all) { r = (rect_t){ 0, 0, FIG_W, FIG_H }; all = false; }
+    else if (prev.x0 >= prev.x1) r = now;
+    else if (now.x0 >= now.x1) r = prev;
+    else r = (rect_t){ now.x0 < prev.x0 ? now.x0 : prev.x0, now.y0 < prev.y0 ? now.y0 : prev.y0,
+                       now.x1 > prev.x1 ? now.x1 : prev.x1, now.y1 > prev.y1 ? now.y1 : prev.y1 };
+    drawn[cur] = now;
+    // what the panel will show: stable when it's the frame it showed already (then the next frames are probed first)
+    last_stable = !hz_dirty && panel_valid && hz == panel_hash && !inval;
+    panel_hash = hz; panel_valid = !hz_dirty;
+    { extern volatile int64_t text_raster_us; extern volatile int text_raster_n;
+      int64_t d = esp_timer_get_time() - t_begin;
+      extern char *nav_prof;
+      if (d > 40000 && !gfx_stats_quiet_slow) ESP_LOGW("gfx", "slow frame: drawing %.1f ms, of it %d glyphs rasterised in %.1f ms; %s", d / 1000.0,
+                                text_raster_n, text_raster_us / 1000.0, nav_prof ? nav_prof : "");
+      text_raster_us = 0; text_raster_n = 0;
+      st.ldraw += d; if (d > st.ldraw_max) st.ldraw_max = d; st.frames++;
+      st.px += (int64_t)(r.x1 - r.x0) * (r.y1 - r.y0); }
+    if (gfx_want_snap) { gfx_want_snap = false; snap_take(); }
+    send_t job = { cur, r, gfx_mark_t0, 0 };
+    if (retain && nreg && r.x0 == fc.x0 && r.y0 == fc.y0 && r.x1 == fc.x1 && r.y1 == fc.y1) {   // (a retained frame of regions)
+        job.nr = (int8_t)nreg;
+        memcpy(job.rs, regs, sizeof regs[0] * nreg);
+        int64_t px = 0;
+        for (int k = 0; k < nreg; k++) px += (int64_t)(regs[k].x1 - regs[k].x0) * (regs[k].y1 - regs[k].y0);
+        st.px += px - (int64_t)(r.x1 - r.x0) * (r.y1 - r.y0);   // (the frame log counts what's sent)
+    }
+    nreg = 0;
+    if (gfx_mark_t0) { job.mark = gfx_mark_t0; gfx_mark_t0 = 0; mark_queued = esp_timer_get_time(); }
+    xQueueSend(to_send, &job, portMAX_DELAY);
+    cur ^= 1;
+    retain = fc_on = false;
+}
+
+// ----- shapes: spans with integer coverage and blending, in shapes.c -----
+
+void gfx_over(int x, int y, float r, float g, float b, float a)
+{
+    if ((unsigned)x >= FIG_W || (unsigned)y >= FIG_H || !(a > 0)) return;
+    { float v[6] = { (float)x, (float)y, r, g, b, a }; gfx_hash_f(2, v, 6); }
+    if (probing || (fc_on && (x < fc.x0 || x >= fc.x1 || y < fc.y0 || y >= fc.y1))) return;
+    shape_over_px(fb + (y * FIG_W + x) * 3, shape_u8(r), shape_u8(g), shape_u8(b), shape_u8(a));
+}
+
+void gfx_blend(int x, int y, fig_color_t c, float a)
+{
+    if ((unsigned)x >= FIG_W || (unsigned)y >= FIG_H || !(a > 0)) return;
+    { float v[6] = { (float)x, (float)y, c.r, c.g, c.b, a }; gfx_hash_f(3, v, 6); }
+    if (probing || (fc_on && (x < fc.x0 || x >= fc.x1 || y < fc.y0 || y >= fc.y1))) return;
+    shape_blend_px(fb + (y * FIG_W + x) * 3, shape_u8(c.r), shape_u8(c.g), shape_u8(c.b), shape_u8(a));
+}
+
+
+void gfx_cov_clip(int y0, int y1)
+{
+    { float v[2] = { (float)y0, (float)y1 }; gfx_hash_f(4, v, 2); }
+#if GFX_SCALED
+    cov_ry0 = y0 < 0 ? 0 : y0; cov_ry1 = y1 > FIG_REF_H ? FIG_REF_H : y1;
+    y0 = (int)floorf(gfx_px(y0)); y1 = (int)ceilf(gfx_px(y1));
+#endif
+    cov_y0 = y0 < 0 ? 0 : y0;
+    cov_y1 = y1 > FIG_H ? FIG_H : y1;
+}
+void gfx__cov_clip_px(int *y0, int *y1) { *y0 = cov_y0; *y1 = cov_y1; }
+void gfx__cov_clip_set_px(int y0, int y1)
+{
+    { float v[2] = { (float)y0, (float)y1 }; gfx_hash_f(4, v, 2); }
+    cov_y0 = y0 < 0 ? 0 : y0;
+    cov_y1 = y1 > FIG_H ? FIG_H : y1;
+}
+#if GFX_SCALED
+void gfx_cov_clip_get(int *y0, int *y1) { *y0 = cov_ry0; *y1 = cov_ry1; }
+#else
+void gfx_cov_clip_get(int *y0, int *y1) { *y0 = cov_y0; *y1 = cov_y1; }
+#endif
+
+void gfx_cov_row(int x, int y, const uint8_t *cov, int n, uint32_t rgb, int alpha)
+{
+    if (probing) { hz_dirty = true; return; }     // (text.c hashes before it gets here; any other caller can't be hashed)
+    if (y < cov_y0 || y >= cov_y1 || alpha <= 0 || n <= 0) return;
+    if (alpha > 256) alpha = 256;
+    if (x < 0) { cov -= x; n += x; x = 0; }
+    if (x + n > FIG_W) n = FIG_W - x;
+    if (fc_on) {
+        if (y < fc.y0 || y >= fc.y1) return;
+        if (x < fc.x0) { cov += fc.x0 - x; n -= fc.x0 - x; x = fc.x0; }
+        if (x + n > fc.x1) n = fc.x1 - x;
+    }
+    if (n <= 0) return;
+    if (lsnap_on) lsnap_mark(x, y, x + n, y + 1);
+    const int cr = (rgb >> 16) & 255, cg = (rgb >> 8) & 255, cb = rgb & 255;
+    uint8_t *p = fb + (y * FIG_W + x) * 3;
+    for (int i = 0; i < n; i++, p += 3) {
+        int v = cov[i];
+        if (!v) continue;
+        int k = ((v + (v >> 7)) * alpha) >> 8;            // 0…256 (255 at full alpha is 256: the colour exactly)
+        if (k >= 256) { p[0] = cr; p[1] = cg; p[2] = cb; continue; }
+        int ik = 256 - k;
+        p[0] = (p[0] * ik + cr * k + 128) >> 8;
+        p[1] = (p[1] * ik + cg * k + 128) >> 8;
+        p[2] = (p[2] * ik + cb * k + 128) >> 8;
+    }
+}
+
+void gfx_scale_row(int y, int x0, int x1, int k)
+{
+    if ((unsigned)y >= FIG_H || k >= 256) return;
+    { float v[4] = { (float)y, (float)x0, (float)x1, (float)k }; gfx_hash_f(1, v, 4); }
+    if (probing) return;
+    if (x0 < 0) x0 = 0;
+    if (x1 > FIG_W) x1 = FIG_W;
+    if (fc_on) {
+        if (y < fc.y0 || y >= fc.y1) return;
+        if (x0 < fc.x0) x0 = fc.x0;
+        if (x1 > fc.x1) x1 = fc.x1;
+    }
+    if (x0 >= x1) return;
+    uint8_t *p = fb + (y * FIG_W + x0) * 3;
+    int n = (x1 - x0) * 3;
+    if (k <= 0) { memset(p, 0, n); return; }
+    // (v·k + 128) >> 8 for every byte (0 stays 0), four bytes a word: two bytes a multiply in 16-bit lanes, so a
+    // full-screen fade is a quarter of the multiplies and no per-byte branch (it was 40 ms of a frame in PSRAM)
+    while (n && ((uintptr_t)p & 3)) { *p = (uint8_t)((*p * k + 128) >> 8); p++; n--; }
+    uint32_t *w = (uint32_t *)p;
+    for (; n >= 4; n -= 4, w++) {
+        uint32_t v = *w;
+        if (!v) continue;
+        uint32_t lo = ((v & 0x00FF00FF) * k + 0x00800080) >> 8 & 0x00FF00FF;
+        uint32_t hi = (((v >> 8) & 0x00FF00FF) * k + 0x00800080) & 0xFF00FF00;
+        *w = lo | hi;
+    }
+    p = (uint8_t *)w;
+    for (; n; n--, p++) *p = (uint8_t)((*p * k + 128) >> 8);
+}
+
+void gfx_scale_rect(int x0, int y0, int x1, int y1, int k)
+{
+    if (y0 < 0) y0 = 0;
+    if (y1 > FIG_H) y1 = FIG_H;
+    for (int y = y0; y < y1; y++) gfx_scale_row(y, x0, x1, k);
+}
+
+#if GFX_SCALED
+// the app-facing calls take reference px (fig_gfx.h): mapped to the panel here
+#define P gfx_px
+// (GCC can't see that scaled_xy fills buf before it's read when n ≤ cap)
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
+static float *scaled_xy(const float *xy, int n, float *buf, int cap)
+{
+    float *o = n <= cap ? buf : heap_caps_malloc(sizeof(float) * 2 * n, MALLOC_CAP_SPIRAM);
+    if (o) for (int i = 0; i < 2 * n; i++) o[i] = P(xy[i]);
+    return o;
+}
+void fig_gfx_fill_rect(int x, int y, int w, int h, fig_color_t c, float a)
+{
+    int x0 = (int)lroundf(P(x)), y0 = (int)lroundf(P(y)), x1 = (int)lroundf(P(x + w)), y1 = (int)lroundf(P(y + h));
+    shapes_fill_rect_f(x0, y0, x1 - x0, y1 - y0, c, a);
+}
+void fig_gfx_fill_ellipse(float cx, float cy, float rx, float ry, fig_color_t c, float a) { shapes_fill_ellipse_f(P(cx), P(cy), P(rx), P(ry), c, a); }
+void fig_gfx_fill_circle(float cx, float cy, float r, fig_color_t c, float a) { shapes_fill_ellipse_f(P(cx), P(cy), P(r), P(r), c, a); }
+void fig_gfx_fill_rrect(float x, float y, float w, float h, float r, fig_color_t c, float a) { shapes_fill_rrect_f(P(x), P(y), P(w), P(h), P(r), c, a); }
+void fig_gfx_arc(float cx, float cy, float r, float w, float a0, float a1, fig_color_t c, float a) { shapes_arc_f(P(cx), P(cy), P(r), P(w), a0, a1, c, a); }
+void fig_gfx_line(float x0, float y0, float x1, float y1, float w, fig_color_t c, float a)
+{
+    float xy[4] = { P(x0), P(y0), P(x1), P(y1) };
+    shapes_stroke_f(xy, 2, P(w), c, a);
+}
+void fig_gfx_polyline(const float *xy, int n, float w, fig_color_t c, float a)
+{
+    float buf[2 * 64], *q = scaled_xy(xy, n, buf, 64);
+    if (!q) return;
+    shapes_stroke_f(q, n, P(w), c, a);
+    if (q != buf) heap_caps_free(q);
+}
+void fig_gfx_fill_poly(const float *xy, int n, fig_color_t c, float a)
+{
+    float buf[2 * 64], *q = scaled_xy(xy, n, buf, 64);
+    if (!q) return;
+    shapes_fill_poly_f(q, n, c, a);
+    if (q != buf) heap_caps_free(q);
+}
+void fig_gfx_quad(float x0, float y0, float cx, float cy, float x1, float y1, float w, fig_color_t c, float a)
+{
+    float xy[2 * 13];
+    for (int i = 0; i <= 12; i++) {
+        float t = i / 12.0f, u = 1 - t;
+        xy[2 * i] = P(u * u * x0 + 2 * u * t * cx + t * t * x1);
+        xy[2 * i + 1] = P(u * u * y0 + 2 * u * t * cy + t * t * y1);
+    }
+    shapes_stroke_f(xy, 13, P(w), c, a);
+}
+#undef P
+#else
+void fig_gfx_fill_rect(int x, int y, int w, int h, fig_color_t c, float a) { shapes_fill_rect_f(x, y, w, h, c, a); }
+void fig_gfx_fill_ellipse(float cx, float cy, float rx, float ry, fig_color_t c, float a) { shapes_fill_ellipse_f(cx, cy, rx, ry, c, a); }
+void fig_gfx_fill_circle(float cx, float cy, float r, fig_color_t c, float a) { shapes_fill_ellipse_f(cx, cy, r, r, c, a); }
+void fig_gfx_fill_rrect(float x, float y, float w, float h, float r, fig_color_t c, float a) { shapes_fill_rrect_f(x, y, w, h, r, c, a); }
+void fig_gfx_arc(float cx, float cy, float r, float w, float a0, float a1, fig_color_t c, float a) { shapes_arc_f(cx, cy, r, w, a0, a1, c, a); }
+
+void fig_gfx_line(float x0, float y0, float x1, float y1, float w, fig_color_t c, float a)
+{
+    float xy[4] = { x0, y0, x1, y1 };
+    shapes_stroke_f(xy, 2, w, c, a);
+}
+
+void fig_gfx_polyline(const float *xy, int n, float w, fig_color_t c, float a) { shapes_stroke_f(xy, n, w, c, a); }
+
+void fig_gfx_quad(float x0, float y0, float cx, float cy, float x1, float y1, float w, fig_color_t c, float a)
+{
+    float xy[2 * 13];
+    for (int i = 0; i <= 12; i++) {
+        float t = i / 12.0f, u = 1 - t;
+        xy[2 * i] = u * u * x0 + 2 * u * t * cx + t * t * x1;
+        xy[2 * i + 1] = u * u * y0 + 2 * u * t * cy + t * t * y1;
+    }
+    shapes_stroke_f(xy, 13, w, c, a);
+}
+
+void fig_gfx_fill_poly(const float *xy, int n, fig_color_t c, float a) { shapes_fill_poly_f(xy, n, c, a); }
+
+#endif
+
+// ----- the display (fig_gfx.h, multi-size.md §3.2) -----
+#ifndef FIG_PX_PER_DP
+#define FIG_PX_PER_DP (FIG_W >= 450 ? 2.0f : FIG_W / 192.0f)   // 2 px a dp at 466; 1.25 at 240 (D1's proposal, not decided)
+#endif
+const fig_display_t *fig_display(void)
+{
+    static const fig_display_t d = { FIG_W, FIG_H, FIG_CX, FIG_CY, FIG_W / 2.0f, FIG_PX_PER_DP, FIG_W / FIG_PX_PER_DP,
+                                     FIG_W / FIG_PX_PER_DP < 225 ? FIG_SCREEN_SMALL : FIG_SCREEN_LARGE, FIG_REF_K };
+    return &d;
+}
+
+// ----- the frame over the console -----
+
+// Rows as shot_codec.h has them, in base64 through the console (which drops what the Mac doesn't read in time; damaged
+// rows are asked for again from the same picture). Three pictures, tools/board/capture.py says which it got:
+//   `shot`        the frame buffer of a whole frame drawn for the purpose: gfx_want_snap turns off retained and skipped
+//                 frames. It shows what the OS would draw now, which can differ from what the panel holds
+//   `shot panel`  the shadow after `panel on`: every pixel that went down the wire, with no frame redrawn for it
+//   `burst get I` the shadow as it was after a send, from a `burst`
+// Neither is the glass: the panel's memory and optics aren't read (design/os/device-capture.md).
+static inline void esp_task_wdt_reset_user_safe(void) { esp_task_wdt_reset(); }   // (the frame loop runs dumps)
+static volatile bool snap_ready;
+volatile bool gfx_want_panel;           // `shot panel`
+static volatile int want_burst = -1;    // `burst get I`
+static uint16_t *snap;                  // the picture being sent: panel pixels, kept so damaged rows can be sent again
+static int64_t snap_at;
+static const char *snap_src = "fb";
+static uint8_t *zb;                     // a row, encoded, then in base64 (PSRAM)
+
+static bool send(const char *b, size_t n)
+{
+    bool ok = fwrite(b, 1, n, stdout) == n;
+    fflush(stdout);
+    return ok;
+}
+
+// the span of row y that is ever sent: its band's widest chord, even-aligned, as send_frame
+static void row_span(int y, int *a, int *b)
+{
+    int yb = y & ~(BAND_LINES - 1), c0 = FIG_W, c1 = 0;
+    for (int j = 0; j < BAND_LINES && yb + j < FIG_H; j++) { int p, q; shape_round_inset(yb + j, &p, &q); if (p < c0) c0 = p; if (q > c1) c1 = q; }
+    *a = c0 & ~1; *b = (c1 + 1) & ~1;
+    if (*b > FIG_W) *b = FIG_W & ~1;
+    if (*a > *b) *a = *b;
+}
+
+#define ZRAW SHOT_ROW_MAX(FIG_W)
+#define ZB64 (ZRAW * 4 / 3 + 48)
+void gfx_dump_rows(int y0, int y1)
+{
+    if (!snap) return;
+    if (!zb) zb = heap_caps_malloc(ZRAW + ZB64, MALLOC_CAP_SPIRAM);
+    if (!zb) { send("@ERR shot: no memory\n", 21); return; }
+    char *out = (char *)zb + ZRAW;
+    if (y0 < 0) y0 = 0;
+    fflush(stdout);
+    for (int y = y0; y < y1 && y < FIG_H; y++) {
+        int a, b, ua = 0, ub = 0;
+        row_span(y, &a, &b);
+        if (y >= 4) row_span(y - 4, &ua, &ub);
+        int n = shot_encode_row(snap, FIG_W, y, a, b, ua, ub, zb);
+        int h = snprintf(out, ZB64, "@Z %d %d %d %08lx ", y, a, b, (unsigned long)esp_rom_crc32_le(0, zb, n));
+        size_t m = 0;
+        mbedtls_base64_encode((unsigned char *)out + h, ZB64 - h - 2, &m, zb, n);
+        out[h + m] = '\n';
+        if (!send(out, h + m + 1)) return;
+        if ((y & 31) == 0) esp_task_wdt_reset_user_safe();
+    }
+    send("@END\n", 5);
+}
+
+static void snap_alloc(void) { if (!snap) snap = heap_caps_malloc(FIG_W * FIG_H * 2, MALLOC_CAP_SPIRAM); }
+
+// A whole frame for `shot`, in the panel's pixels: the same dither as the send, so it compares with `shot panel`.
+static void snap_take(void)
+{
+    snap_alloc();
+    if (snap) for (int y = 0; y < FIG_H; y++) gfx__conv_row(fb + y * FIG_W * 3, snap + y * FIG_W, FIG_W, 0, y);
+    snap_src = "fb";
+    snap_at = esp_timer_get_time();
+    snap_ready = true;
+}
+
+// The shadow with no send under way: both frames idle (the frame loop is the only one that queues them).
+static void shadow_take(void)
+{
+    snap_alloc();
+    if (!snap || !shadow) { send("@ERR shot panel: panel on first\n", 32); return; }
+    for (int i = 0; i < 2; i++) xSemaphoreTake(idle[i], portMAX_DELAY);
+    memcpy(snap, shadow, FIG_W * FIG_H * 2);
+    for (int i = 0; i < 2; i++) xSemaphoreGive(idle[i]);
+    snap_src = "panel";
+    snap_at = esp_timer_get_time();
+    snap_ready = true;
+}
+
+void gfx_dump(void)
+{
+    if (gfx_want_panel) { gfx_want_panel = false; shadow_take(); }
+    int k = want_burst;
+    if (k >= 0) {
+        want_burst = -1;
+        snap_alloc();
+        if (snap && !bs.on && bs.frames && k < bs.n) {
+            burst_read(k, (uint16_t *)snap);
+            snap_src = "burst"; snap_at = bs.at[k]; snap_ready = true;
+        } else send("@ERR burst get\n", 15);
+    }
+    if (!snap_ready) return;                              // gfx_end takes the picture before the sender clears it
+    snap_ready = false;
+    char head[64];
+    int n = snprintf(head, sizeof head, "\n@FB %d %d z %s %lld\n", FIG_W, FIG_H, snap_src, (long long)snap_at);
+    fflush(stdout);
+    if (send(head, n)) gfx_dump_rows(0, FIG_H);
+}
+
+// panel on|off|status: the shadow, off until asked for and never kept: 434 KB of PSRAM, and a copy per band on the
+// sender. On, every pixel is sent once so the shadow is whole.
+static void cmd_panel(const char *a, const char *b)
+{
+    if (a && !strcmp(a, "on")) {
+        if (!shadow) {
+            uint16_t *p = heap_caps_calloc(FIG_W * FIG_H, 2, MALLOC_CAP_SPIRAM);
+            if (!p) { printf("@ERR panel: no memory\n"); return; }
+            shadow = p;
+            gfx_invalidate();
+        }
+    } else if (a && !strcmp(a, "off")) {
+        uint16_t *p = shadow;
+        if (bs.frames) { printf("@ERR panel: burst free first\n"); return; }
+        shadow = NULL;
+        for (int i = 0; i < 2; i++) xSemaphoreTake(idle[i], portMAX_DELAY);    // (the sender is past it)
+        for (int i = 0; i < 2; i++) xSemaphoreGive(idle[i]);
+        heap_caps_free(p);
+    }
+    printf("@OK panel %s\n", shadow ? "on" : "off");
+}
+
+// burst N [EVERY]: the next N sends (every EVERYth) kept as they went out; burst get I; burst status; burst free
+static void cmd_burst(const char *a, const char *b)
+{
+    if (!a) { printf("@ERR burst N [EVERY] | get I | status | free\n"); return; }
+    if (!strcmp(a, "status")) { printf("@OK burst %d of %d%s\n", bs.n, bs.max, bs.on ? " running" : ""); return; }
+    if (!strcmp(a, "get") && b) { want_burst = atoi(b); console_poked = true; printf("@OK burst get\n"); return; }
+    bool anew = strcmp(a, "free");
+    if (bs.on) bs.on = false;
+    for (int i = 0; i < 2; i++) xSemaphoreTake(idle[i], portMAX_DELAY);
+    for (int i = 0; i < 2; i++) xSemaphoreGive(idle[i]);
+    heap_caps_free(bs.frames); heap_caps_free(bs.at); heap_caps_free(bs.off);
+    bs.frames = NULL; bs.at = NULL; bs.off = NULL; bs.n = bs.max = 0; bs.used = 0;
+    if (!anew) { printf("@OK burst free\n"); return; }
+    if (!shadow) { printf("@ERR burst: panel on first\n"); return; }
+    int want = atoi(a), every = 1;
+    if (b) every = atoi(b);
+    if (want < 1) want = 1;
+    if (want > 240) want = 240;
+    size_t room = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM), keep = 512 * 1024;
+    size_t bytes = room > keep ? room - keep : 0;
+    if (bytes < BURST_PX * 2 + 64 * 1024) { printf("@ERR burst: no room\n"); return; }
+    if (bytes > 1536 * 1024) bytes = 1536 * 1024;   // (Wi-Fi and TLS want PSRAM too)
+    bs.frames = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
+    bs.at = heap_caps_malloc(want * sizeof(int64_t), MALLOC_CAP_SPIRAM);
+    bs.off = heap_caps_malloc(want * sizeof(uint32_t), MALLOC_CAP_SPIRAM);
+    if (!bs.frames || !bs.at || !bs.off) {
+        heap_caps_free(bs.frames); heap_caps_free(bs.at); heap_caps_free(bs.off);
+        bs.frames = NULL; bs.at = NULL; bs.off = NULL;
+        printf("@ERR burst: no room\n");
+        return;
+    }
+    bs.cap = bytes / 2; bs.used = 0;
+    bs.max = want; bs.every = every < 1 ? 1 : every; bs.skip = 0; bs.n = 0; bs.on = true;
+    printf("@OK burst %d\n", want);
+}
+
+void gfx_capture_init(void) { fig_console_add("panel", cmd_panel); fig_console_add("burst", cmd_burst); }
+uint16_t *gfx__shadow(void) { return shadow; }
+int gfx__burst_count(void) { return bs.n; }

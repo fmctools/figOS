@@ -1,0 +1,19 @@
+# ESP-IDF
+build/
+# another board's firmware (FIGOS_BOARD=crowpanel-1.28 idf.py -B build-crowpanel)
+build-*/
+managed_components/
+sdkconfig
+sdkconfig.old
+# release folders (tools/board/make-release.py), and those served to web/ for testing
+dist/
+web/releases/
+# host harness and tools
+tools/host/build/
+tools/host/build-*/
+tools/text-host/build/
+tools/fonts/.cache/
+test/shapes/out/
+__pycache__/
+*.pyc
+.DS_Store

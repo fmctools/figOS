@@ -1,0 +1,28 @@
+# The OS's motion in each of figOS's scenarios by the cost model, when this file was last written (make os-baseline):
+# the scenario, the share of its OS frames on the glass longer than two refreshes (%), its worst frame (ms).
+# make test fails a run whose share grows by more than 10 points or whose worst frame grows by more than 30 %
+# (tools/host/src/host.c, budgets, "OS motion"; AGENTS.md rule 9).
+p10-time 73 240.0
+p11-wifi 66 153.3
+p12-installed-apps 38 69.0
+p2-buttons 19 92.7
+p2-face 8 59.7
+p2-gestures 11 65.1
+p2-home 15 74.0
+p2-launcher 19 62.3
+p2-system 56 124.0
+p2-tour 21 133.7
+p3-app-face 56 122.0
+p3-face-edit 83 115.7
+p3-face-escape 59 136.0
+p3-faces 1 34.2
+p3-link 66 129.7
+p4-open-then-slide 13 79.2
+p4-quick-settings 23 74.8
+p4-screen-off 40 167.1
+p5-quarantine 43 140.4
+p5-resetting 0 23.1
+p5-safe-mode 90 63.6
+p6-pills 11 132.7
+p7-capture 14 63.2
+p8-circular 42 194.3

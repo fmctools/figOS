@@ -1,0 +1,8 @@
+# A mistake the harness must catch: memory that runs out (allocation-failure injection): the next internal-RAM
+# allocation fails, and it is a task's stack: the create fails as on the board, logged as an error.
+# expect-exit 1
+# expect-text no room for task small's 2048-byte stack
+wait 0.5
+alloc fail internal 1
+console mistake stack
+wait 1

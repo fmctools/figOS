@@ -1,0 +1,3 @@
+# What figos check finds in the Controller that is a design call: check | screen | label  # why
+small-target | controller | Refresh  # the deck's Refresh button is 84 px tall (42 dp), under 48 dp: making it 96 px moves the deck's layout (a design call)
+smooth | controller | *  # the deck's list scrolls at 19.8 fps by the cost model (4 motions of 5-17 frames in the tour; 72 of its 361 drawn frames over two refreshes). The board agrees: its pacing line (figOS of 2026-11-03) shows "controller" at 0/3/29 frames of 1/2/3 refreshes (work 48 ms). The fix is the list's drawing or scan-out compositing (design/os/performance.md), not this app

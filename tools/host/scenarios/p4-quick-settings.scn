@@ -1,0 +1,21 @@
+# Who owns the pull down from the top (nav-model §1.2): quick settings come down on the system's screens
+# (the face, the launcher) and over an app only when it opts in (fig_app_t.quick_settings) and the screen has no blind.
+# Timer doesn't opt in: the pull is its own (nothing comes down). The fixture Stopwatch opts in: quick settings.
+wait 1.0
+open timer
+wait 0.8
+drag 233 18 233 260 0.3
+wait 0.8
+shot no-qs-over-timer
+home
+wait 1.0
+drag 233 18 233 260 0.3
+wait 0.8
+shot qs-on-face
+press top
+wait 0.8
+open stopwatch
+wait 0.8
+drag 233 18 233 260 0.3
+wait 0.8
+shot qs-over-opted-in-app

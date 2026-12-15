@@ -1,0 +1,164 @@
+{
+ "about": "A session (link/SPEC.md §5) from fixed keys: the device connects, IK, HELLOs, a request, a message, PING, forget. Records without TCP's length prefix.",
+ "device_static": "942aea7ebed6b7500132dc869f7384205a94e95808470f82dfb811b9d9a2378a",
+ "host_static": "bd75ac5b4583a96d55b37c87e3b72f1572d9e19df5a28d544005518213672435",
+ "host_public": "ff3f51432a0974e6bf7606d23af41223dea274a11c39c6599013672c99855d4b",
+ "device_ephemeral": "b71284618ed6d8dc029aae2182e5ba074b3dca7248ee776058099ce9a0a9a579",
+ "host_ephemeral": "fa548d63c95d17480b61a4cf96f8555633f1fd5739a30b5ee05d0d9c2c20275f",
+ "handshake_hash": "195d316cd771f69e3aed0dc7f0a557e45d6b3ac95ce55a22e3f017bfda77a9bc",
+ "records": [
+  {
+   "from": "device",
+   "hex": "6669676c696e6b01010100",
+   "note": "preamble (the prologue): figlink, TCP, one version 1.0"
+  },
+  {
+   "from": "device",
+   "hex": "3e746d09d9f48ba69229a83d2fe01fc32460504c819a0e547a689e5f7f0755197e8b2ad1b1d55bec6773922ed18409b48769374ea221489c359cdc071d931d5e9920d0784da9691904be571c06a7cbb53c6a62d191fed434bdea9070f0f54007",
+   "note": "IK message 1 (e, es, s, ss)"
+  },
+  {
+   "from": "host",
+   "hex": "df5dfc45b34543aa3e04f5bd7c230d1b2a53f88e677166ec1567b8b06893217a41f2f5db0a1089176331c830ba60ec01136b",
+   "note": "IK message 2 (e, ee, se), payload: version 1.0"
+  },
+  {
+   "from": "device",
+   "hex": "3f19d79ef809d05c45673edbcb93b004318d8efbed844c800bed2d28a02cf07940450c48ef7c41349e615547a244d721dcad12e5f9924876e8e6117f0decad4291f6bb18ee6f346ebee6fc18d76c9c75745d40ebeb5e9f0c5756c44a18dbfe27a2f0aa9377ea335e9cdda1a5386a41ce61",
+   "note": "the device's HELLO"
+  },
+  {
+   "from": "host",
+   "hex": "16173841283fb6e89349c2d0768b6b41a0196aa2ed91d62c97ecf1255fc19f441c127ae333c9a3d64ebd3c39bc8849f0062b625ac8c4017436cd370f81fc266434319fb7ee357671ae44deb5844c0cd23158c303ca268007cc10f3cc9fdb68d4c5d6fed08b8b3f24d52b3a190387f8ee72c7afe8413147e33dec114aedfde14600b6057b7385c62fe53550f692a606ef72d88f90f72bc1d5",
+   "note": "the host's HELLO"
+  },
+  {
+   "from": "device",
+   "hex": "29f4969ebd4eae584508a5a5ac68e0087fe5074f0694e7acb06f7571343c53baeceeb589138abbe9743753560385a1658c7d4d05",
+   "note": "REQ hello ping"
+  },
+  {
+   "from": "host",
+   "hex": "27ba5a4ed9ec914c62bce8e912267d4c4dc21d908bb7171dedef50af02d362c0235bf24afe6e",
+   "note": "RSP ok"
+  },
+  {
+   "from": "host",
+   "hex": "b0e5a7308f6823bf82290c4fd69b7fb21614603df4b2f0d4c6910dd5ee77cc5afcf25bf2807d49b8e748",
+   "note": "MSG hello time"
+  },
+  {
+   "from": "device",
+   "hex": "c6c1cf3e9995e050fac0c657ac64b0f7ad79f033013d275085aecdd2",
+   "note": "PING"
+  },
+  {
+   "from": "host",
+   "hex": "b2d184f3b14a2c8318a187fb943e94b5c3cdc4273427f34baf2b6ed2",
+   "note": "PONG"
+  },
+  {
+   "from": "device",
+   "hex": "f774af3c5a618a6f100fe1a8379e4d678f1a0555eef3b653a21b6e163e30a5aff752057609dd6e00a7295d",
+   "note": "MSG sys/forget (the device forgot the host)"
+  }
+ ],
+ "frames": [
+  {
+   "from": "device",
+   "frame": {
+    "type": 0,
+    "flags": 0,
+    "app": 0,
+    "id": 0,
+    "ref": 0,
+    "payload": "7b226c696e6b223a5b312c305d2c22646576696365223a226669674f532d54455354222c226f73223a226669674f53222c2261707073223a5b7b226964223a2268656c6c6f222c2269223a312c2276223a317d5d7d"
+   },
+   "note": "the device's HELLO"
+  },
+  {
+   "from": "host",
+   "frame": {
+    "type": 0,
+    "flags": 0,
+    "app": 0,
+    "id": 0,
+    "ref": 0,
+    "payload": "7b226c696e6b223a5b312c305d2c226e616d65223a2248656c6c6f20686f7374222c22636f6d7075746572223a2254657374204d6163222c22736572766573223a5b7b226964223a2268656c6c6f222c2263617073223a5b2268656c6c6f2e70696e67225d2c2276223a317d5d2c226665617475726573223a5b5d7d"
+   },
+   "note": "the host's HELLO"
+  },
+  {
+   "from": "device",
+   "frame": {
+    "type": 3,
+    "flags": 0,
+    "app": 1,
+    "id": 1,
+    "ref": 0,
+    "payload": "000003e801020304050607080470696e677b226e223a317d"
+   },
+   "note": "REQ hello ping"
+  },
+  {
+   "from": "host",
+   "frame": {
+    "type": 4,
+    "flags": 0,
+    "app": 1,
+    "id": 1,
+    "ref": 0,
+    "payload": "7b22706f6e67223a317d"
+   },
+   "note": "RSP ok"
+  },
+  {
+   "from": "host",
+   "frame": {
+    "type": 1,
+    "flags": 0,
+    "app": 1,
+    "id": 1,
+    "ref": 0,
+    "payload": "010203040474696d6531323a3030"
+   },
+   "note": "MSG hello time"
+  },
+  {
+   "from": "device",
+   "frame": {
+    "type": 13,
+    "flags": 0,
+    "app": 0,
+    "id": 9,
+    "ref": 0,
+    "payload": ""
+   },
+   "note": "PING"
+  },
+  {
+   "from": "host",
+   "frame": {
+    "type": 13,
+    "flags": 1,
+    "app": 0,
+    "id": 9,
+    "ref": 0,
+    "payload": ""
+   },
+   "note": "PONG"
+  },
+  {
+   "from": "device",
+   "frame": {
+    "type": 1,
+    "flags": 0,
+    "app": 0,
+    "id": 2,
+    "ref": 0,
+    "payload": "000000070a7379732f666f72676574"
+   },
+   "note": "MSG sys/forget (the device forgot the host)"
+  }
+ ]
+}

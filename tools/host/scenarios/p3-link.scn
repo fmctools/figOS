@@ -1,0 +1,58 @@
+# figOS Link's system UI (link/SPEC.md) with the network played by the scenario (link …): Settings ›
+# Connected devices with nothing paired, the pairing window, a host app asking (its code, "name not verified", a switch
+# per app it asked for, all off), Allow, the computer's confirmation, the list with it, its page, a switch, Forget.
+wait 1.0
+console link devices
+wait 1.0
+shot devices-empty
+drag 233 400 233 120 0.3
+wait 1.2
+shot devices-empty-end
+tap 233 430
+wait 1.5
+shot pair-waiting
+link pair Controller host|Sam's MacBook Pro|timer:timer.remote;notes:notes.apple
+wait 1.0
+shot pair-ask
+drag 233 400 233 120 0.3
+wait 1.2
+shot pair-ask-scrolled
+tap 233 340
+wait 0.5
+shot pair-switch-on
+drag 233 380 233 60 0.3
+wait 1.2
+drag 233 380 233 60 0.3
+wait 1.2
+shot pair-ask-end
+tap 233 440
+wait 0.6
+shot pair-allowed
+link pair-confirm
+wait 0.4
+shot paired
+wait 4.5
+shot devices-one
+tap 233 200
+wait 1.2
+shot host-page
+drag 233 400 233 60 0.3
+wait 1.2
+drag 233 400 233 60 0.3
+wait 1.2
+shot host-page-end
+tap 233 440
+wait 1.0
+shot forget-ask
+tap 305 357
+wait 1.5
+shot forgotten
+wait 4.5
+# a host app that the user said no to on the computer
+console link pair
+wait 1.5
+link pair Notes host|Studio Mac|notes
+wait 0.6
+link pair-decline
+wait 1.0
+shot pair-declined

@@ -1,0 +1,137 @@
+# The button and gesture model (design/round-shell/nav-model.md §1.1):
+# the bottom button's one press shows the launcher 250 ms after its release (a shell switch: back from it is the face),
+# unless a second press comes within those 250 ms: that one locks (the screen goes dark), no launcher shown; while locked any
+# single press of either button, or a tap, wakes it on the watch face (with the face's wake motion) and does nothing
+# else; the hold opens the power
+# menu; a swipe left to right is back from anywhere on the screen; the top button is the app's (the stopwatch starts
+# and stops with it); over quick settings it puts them away (and goes no further); on the system's surfaces it switches
+# between the face and the launcher.
+wait 1.0
+open stopwatch
+wait 0.8
+button top press
+wait 1.2
+shot stopwatch-top-started
+button top press
+wait 0.5
+shot stopwatch-top-stopped
+# one press: the launcher, once the 250 ms for a second press have passed (until then the stopwatch stays)
+button bottom press
+frames 2
+shot press-pending
+wait 0.8
+shot press-launcher
+# a press on the launcher: it stays
+button bottom press
+wait 0.8
+shot press-launcher-again
+# back from the launcher reached that way is the face (not the stopwatch it left)
+swipe back
+wait 0.8
+shot launcher-back-face
+# two presses: the screen off, no launcher on the way
+open stopwatch
+wait 0.8
+button bottom double
+wait 0.1
+shot double-locks
+wait 0.5
+shot locked
+# a tap wakes it on the watch face; the tap is used up
+tap 233 233
+wait 0.5
+shot woke-on-face
+# locked inside an app (`console lock`), it wakes on the face too, with the face's wake motion
+open stopwatch
+wait 0.8
+console lock
+wait 0.5
+tap 233 233
+film woke-face-motion 8
+wait 0.5
+shot woke-from-app-on-face
+# one bottom press wakes it and does nothing else (no launcher switch, no lock)
+button bottom double
+wait 0.5
+button bottom press
+wait 0.5
+shot woke-bottom-press
+# so does the top button (its press does nothing else)
+button bottom double
+wait 0.5
+button top press
+wait 0.5
+shot woke-top-press
+swipe back
+wait 0.8
+open stopwatch
+wait 0.8
+drag 150 300 430 300 0.25
+wait 0.8
+shot swipe-back-from-middle
+button bottom down
+wait 0.6
+button bottom up
+wait 0.6
+shot power-menu
+tap 233 420
+wait 0.8
+shot power-cancelled
+# top on the face: the launcher; top on the launcher: the face
+button top press
+wait 0.8
+shot top-face-launcher
+button top press
+wait 0.8
+shot top-launcher-face
+# top over quick settings (over an app): they go, the app is as it was, the press goes no further
+open stopwatch
+wait 0.8
+drag 233 20 233 380 0.3
+wait 0.8
+button top press
+wait 0.8
+shot qs-top-dismissed
+# the boundaries: a hold of 450 ms (under the bottom's 500) is a press (the launcher); 550 ms is the power menu, with
+# no launcher after it
+button bottom down
+wait 0.45
+button bottom up
+wait 0.5
+shot bottom-450ms-launcher
+swipe back
+wait 0.8
+open stopwatch
+wait 0.8
+button bottom down
+wait 0.55
+button bottom up
+wait 0.5
+shot bottom-550ms-power
+tap 233 420
+wait 0.8
+# two presses 200 ms apart (the second inside the 250 ms window): locked; 300 ms apart: the launcher, still on
+button bottom down
+wait 0.05
+button bottom up
+wait 0.2
+button bottom down
+wait 0.05
+button bottom up
+wait 0.8
+shot bottom-presses-200ms-locked
+tap 233 233
+wait 0.5
+swipe back
+wait 0.8
+open stopwatch
+wait 0.8
+button bottom down
+wait 0.05
+button bottom up
+wait 0.3
+button bottom down
+wait 0.05
+button bottom up
+wait 0.8
+shot bottom-presses-300ms-launcher
