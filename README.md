@@ -1,54 +1,139 @@
-# figOS
+<h1 align="center">figOS</h1>
 
-figOS is a small-screen operating system for round ESP32-S3 boards. It has a watch face, an app launcher, quick
-settings, Settings, notifications, dialogs and a toolkit of Wear OS-style components, with spring-based motion and the
-Wear type scale.
+<p align="center">
+An open-source operating system for ESP32-S3 devices with a round touchscreen.<br>
+It runs on two boards, and the whole OS also runs in a simulator on your computer.
+</p>
 
-Apps come two ways:
+<p align="center">
+<a href="docs/getting-started.md"><b>Get started</b></a> ·
+<a href="docs/tutorial.md"><b>Tutorial</b></a> ·
+<a href="docs/apps.md"><b>Write an app</b></a> ·
+<a href="docs/components.md"><b>Components</b></a> ·
+<a href="AGENTS.md"><b>AGENTS.md</b></a>
+</p>
 
-- **C apps**, compiled into the firmware, written against one header, `components/figos/include/figos.h`.
-- **WebAssembly apps**, installed from a computer over USB without reflashing. Each one runs in a sandbox: a fault
-  in the app (a write outside its memory, a bad pointer, a loop that never returns) closes that app with a
-  notification, and the device keeps running.
+<p align="center">
+<img src="docs/images/readme/hero.webp" width="900" alt="The figOS launcher, app list and Notes playing on a round device, with the launcher, notifications, quick settings, dropdowns, tiles and the Clock app around it">
+</p>
 
-A simulator runs the whole OS on macOS or Windows (on Linux it builds, but is mostly untested), in a window or headless, and writes PNGs,
-films and GIFs of every screen, with a cost model that estimates each frame's time on the board.
+<br>
 
-![A photo of a round device held in two hands, with figOS's 2048 app added to its screen in an image edit](docs/images/figos-hand.webp)
+figOS gives a round screen a clock face, an app launcher, notifications, quick settings, tiles and Settings. Its
+controls, type scale and spring motion follow Wear OS and Material 3. Apps are written in C against one header,
+`figos.h`, or installed over USB as WebAssembly without reflashing.
 
-**Status: v0.1, a developer preview.** The firmware runs on the two boards below. Installable WebAssembly apps are
-built into both firmwares and have been installed and run on the Waveshare board. Not in v0.1: updates over the air (updates go over the USB cable), Bluetooth, and notifications from a
-phone. The C API is experimental and can change in any 0.x release. See [docs/known-issues.md](docs/known-issues.md).
+**figOS 0.1 is a developer preview.** It has no updates over the air, no Bluetooth and no notifications from a
+phone yet, and the C API can change in any 0.x release. [docs/known-issues.md](docs/known-issues.md) lists the
+rest.
 
-## Supported boards
+## Four swipes from the clock face
 
-| Board | Screen | Input | Also on the board |
-| --- | --- | --- | --- |
-| [Waveshare ESP32-S3-Touch-AMOLED-1.75C](https://www.waveshare.com/esp32-s3-touch-amoled-1.75c.htm), the 32 MB flash variant | 1.75" round AMOLED, 466 × 466, touch | touch, two buttons | motion sensor (QMI8658), speaker, two microphones, battery gauge (AXP2101) |
-| [Elecrow CrowPanel 1.28" HMI ESP32 Rotary Display](https://www.elecrow.com/crowpanel-1-28inch-hmi-esp32-rotary-display-240-240-ips-round-touch-knob-screen.html) | 1.28" round IPS, 240 × 240, touch | touch, a rotary knob that is also its button | five LEDs round the edge |
+<img src="docs/images/readme/swipes.webp" width="240" align="right" alt="The launcher, notifications, tiles and quick settings, one after the other">
 
-Both use an ESP32-S3 with 8 MB of PSRAM. Neither has a real-time clock or a vibration motor. The facts for each board
-are in `tools/figos/profiles/`.
+Swipe up from the clock face for your apps, right for notifications, left for tiles and down for quick settings.
+The top button goes back to the face from anywhere, and the bottom button opens the launcher.
 
-## Quick start
+Swipe right from the left edge to go back. Inside an app, a swipe down from the top opens
+that app's menu, which comes down from its top bar.
 
-Run the simulator first. It needs no board and no ESP-IDF.
+<br clear="right">
+
+## Components made for a round display
+
+<img src="docs/images/readme/components.webp" width="240" align="right" alt="The carousel, twin wheels, thermostat, completing ring, slice chart, mode dial, dot dial and two sliders, one after the other">
+
+figOS has eight controls built for the circle: the carousel, twin wheels, a thermostat, a completing ring, a slice
+chart, a mode dial, a dot dial and a pair of sliders. A toolkit of lists, buttons, dialogs, sheets and the
+EdgeButton sits under them, and every app shares it.
+
+All of them run on the device in the Sample UI app. [docs/components.md](docs/components.md) says what each one is
+for.
+
+<br clear="right">
+
+## Eleven apps to start from
+
+Each reference app is a small, working example of one part of the system. Copy the one closest to your idea, or
+start from the template with `bin/figos new app NAME`. [AGENTS.md](AGENTS.md#what-an-app-is) has a table of what
+each app shows a developer how to do.
+
+<p align="center">
+<img src="docs/images/readme/icons/timer.png" width="52" alt="Timer">
+<img src="docs/images/readme/icons/pomodoro.png" width="52" alt="Pomodoro">
+<img src="docs/images/readme/icons/tiles.png" width="52" alt="2048">
+<img src="docs/images/readme/icons/level.png" width="52" alt="Level">
+<img src="docs/images/readme/icons/tiltmaze.png" width="52" alt="Tilt Maze">
+<img src="docs/images/readme/icons/weather.png" width="52" alt="Weather">
+<img src="docs/images/readme/icons/controller.png" width="52" alt="Controller">
+<img src="docs/images/readme/icons/notes.png" width="52" alt="Notes">
+<img src="docs/images/readme/icons/playground.png" width="52" alt="Sample UI">
+<img src="docs/images/readme/icons/orbit.png" width="52" alt="Orbit">
+<img src="docs/images/readme/icons/lamp.png" width="52" alt="Lamp">
+<br>
+<sub>Timer · Pomodoro · 2048 · Level · Tilt Maze · Weather · Controller · Notes · Sample UI · Orbit · Lamp</sub>
+</p>
+
+## Run the whole OS on your computer before you have a board
+
+The simulator is the firmware compiled for macOS or Windows. It runs in a window, where the mouse is your finger, or
+headless from a script. A scripted run saves every screen as PNGs, a contact sheet, a film and a GIF, and estimates
+each frame's time on the board. [AGENTS.md](AGENTS.md) walks Claude Code and Codex through the same loop.
+
+<p align="center">
+<img src="docs/images/readme/contact.webp" width="900" alt="A contact sheet of ten shots from 2048's scripted tour: the board, a new-game dialog, game over and the clock face">
+</p>
 
 ```bash
 git clone https://github.com/lcoutodemos/figOS figos && cd figos
 bin/figos doctor              # checks the tools and prints the command for anything missing
 bin/figos sim                 # the whole firmware in a window: the mouse is the finger, Up/Down the buttons
-bin/figos sim timer tour      # or a scripted run, headless: shots, a contact sheet, a GIF, the frame budgets
+bin/figos sim tiles tour      # or a scripted run, headless: shots, a contact sheet, a GIF, the frame budgets
 ```
 
-Then a board (ESP-IDF 5.5.2, which `bin/figos doctor --board` checks):
+Add `--profile crowpanel-1.28` to run it at the CrowPanel's 240 × 240. On Windows, run the same commands as
+`bin\figos …`. Linux builds, but it is mostly untested.
+
+## Connect device apps to your computer over Wi-Fi
+
+figOS Link lets an app on the device talk to a small host program on your computer, such as the Controller's host.
+You open Pair in Settings and choose the device on your computer. Both screens show the same six digits. Then you
+switch on, app by app, what that computer may reach. From then on they talk directly over your network, with no cloud
+service, no account and no phone app.
+
+<p align="center">
+<img src="docs/images/readme/link.webp" width="760" alt="Pairing in four screens: the device waiting, the code 123 456, a switch for Timer, and Connected">
+</p>
+
+The protocol is in [link/SPEC.md](link/SPEC.md), with host libraries for Node and Python in [link/](link/).
+
+## Two boards
+
+<table>
+<tr>
+<td align="center" width="50%"><img src="docs/images/readme/real-maze.webp" height="320" alt="Video of the Waveshare board held in two hands, tilted to roll the ball through Tilt Maze"></td>
+<td align="center" width="50%"><img src="docs/images/readme/real-knob.webp" height="320" alt="Video of the CrowPanel on a desk: a finger turns its knob and the LEDs round its edge light"></td>
+</tr>
+<tr>
+<td valign="top"><b><a href="https://www.waveshare.com/esp32-s3-touch-amoled-1.75c.htm">Waveshare ESP32-S3-Touch-AMOLED-1.75C</a></b>, the 32 MB flash variant<br>
+<sub>1.75-inch round AMOLED, 466 × 466, touch. Two buttons, a motion sensor (QMI8658), a speaker, two microphones and a battery gauge (AXP2101).</sub></td>
+<td valign="top"><b><a href="https://www.elecrow.com/crowpanel-1-28inch-hmi-esp32-rotary-display-240-240-ips-round-touch-knob-screen.html">Elecrow CrowPanel 1.28" Rotary Display</a></b><br>
+<sub>1.28-inch round IPS, 240 × 240, touch. A knob that turns round the screen and presses, and five RGB LEDs round the edge.</sub></td>
+</tr>
+</table>
+
+Both boards use an ESP32-S3 with 8 MB of PSRAM. Neither has a real-time clock or a vibration motor. The facts for each
+board are in `tools/figos/profiles/`. To install figOS on one, with ESP-IDF 5.5.2:
 
 ```bash
+bin/figos doctor --board      # checks ESP-IDF
 bin/figos-board flash         # builds for the board on USB (told apart by its flash size) and flashes it
 bin/figos-board wifi          # joins a Wi-Fi network over the same cable
 ```
 
-On Windows, run the same commands as `bin\figos …` and `bin\figos-board …`.
+<sub>The two videos above are footage of the boards running figOS. The device at the top is generated from a
+product photo, with real figOS recordings from the simulator on its screen. The other screens on this page are
+recordings from the simulator.</sub>
 
 ## Documentation
 
