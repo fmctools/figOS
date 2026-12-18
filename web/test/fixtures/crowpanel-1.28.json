@@ -1,0 +1,153 @@
+{
+ "schema": 1,
+ "product": "figOS",
+ "version": "0.1.0",
+ "commit": "fixture",
+ "idf": "fixture",
+ "board": {
+  "id": "crowpanel-1.28",
+  "name": "Elecrow CrowPanel 1.28\" HMI ESP32 Rotary Display",
+  "chip": "ESP32-S3",
+  "flash_mb": 16
+ },
+ "improv": true,
+ "flash": {
+  "flash_mode": "dio",
+  "flash_size": "16MB",
+  "flash_freq": "80m"
+ },
+ "images": [
+  {
+   "name": "bootloader",
+   "path": "bootloader.bin",
+   "offset": 0,
+   "size": 22976,
+   "sha256": "732919400d7697ef06089d0afe239654620b043a133b7b873244c2e151be03d0",
+   "md5": "ff4d525e16ffe61afa85508ca70e4bf8",
+   "padded_size": 22976
+  },
+  {
+   "name": "partition-table",
+   "path": "partition-table.bin",
+   "offset": 32768,
+   "size": 3072,
+   "sha256": "990ce0eae772c7c3a570e952ae9fe7040a8268242c13b644ff3d2128c1b50cd4",
+   "md5": "850afec444dcdcb4c996466fd5fd5811",
+   "padded_size": 3072
+  },
+  {
+   "name": "otadata",
+   "path": "ota_data_initial.bin",
+   "offset": 61440,
+   "size": 8192,
+   "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f",
+   "md5": "84d04c9d6cc8ef35bf825d51a5277699",
+   "padded_size": 8192
+  },
+  {
+   "name": "firmware",
+   "path": "figos.bin",
+   "offset": 131072,
+   "size": 3901584,
+   "sha256": "1e17d4a7df41761a01e217fb21104b2a78c8da548b4c62a529809274e9047b54",
+   "md5": "dee408518048ca7e29854c5967a5b084",
+   "padded_size": 3901584
+  }
+ ],
+ "merged": {
+  "path": "figos-0.1.0-crowpanel-1.28-merged.bin",
+  "offset": 0,
+  "size": 100,
+  "sha256": "cd00e292c5970d3c5e2f0ffa5171e555bc46bfc4faddfb4a418b6840b86e79a3"
+ },
+ "partitions": [
+  {
+   "label": "nvs",
+   "type": "data",
+   "subtype": 2,
+   "offset": 36864,
+   "size": 24576
+  },
+  {
+   "label": "otadata",
+   "type": "data",
+   "subtype": 0,
+   "offset": 61440,
+   "size": 8192
+  },
+  {
+   "label": "phy_init",
+   "type": "data",
+   "subtype": 1,
+   "offset": 69632,
+   "size": 4096
+  },
+  {
+   "label": "nvs_keys",
+   "type": "data",
+   "subtype": 4,
+   "offset": 73728,
+   "size": 4096
+  },
+  {
+   "label": "sysrec",
+   "type": "data",
+   "subtype": 65,
+   "offset": 77824,
+   "size": 8192
+  },
+  {
+   "label": "updmeta",
+   "type": "data",
+   "subtype": 66,
+   "offset": 86016,
+   "size": 8192
+  },
+  {
+   "label": "ota_0",
+   "type": "app",
+   "subtype": 16,
+   "offset": 131072,
+   "size": 5767168
+  },
+  {
+   "label": "ota_1",
+   "type": "app",
+   "subtype": 17,
+   "offset": 5898240,
+   "size": 5767168
+  },
+  {
+   "label": "coredump",
+   "type": "data",
+   "subtype": 3,
+   "offset": 11665408,
+   "size": 262144
+  },
+  {
+   "label": "storage",
+   "type": "data",
+   "subtype": 68,
+   "offset": 11927552,
+   "size": 3801088
+  },
+  {
+   "label": "figstore",
+   "type": "data",
+   "subtype": 64,
+   "offset": 15728640,
+   "size": 1048576
+  }
+ ],
+ "kept_on_update": [
+  "nvs",
+  "phy_init",
+  "nvs_keys",
+  "sysrec",
+  "updmeta",
+  "coredump",
+  "storage",
+  "figstore"
+ ],
+ "notices": "NOTICES.txt"
+}

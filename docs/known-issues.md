@@ -41,7 +41,7 @@ From the board profiles (`tools/figos/profiles/`):
 
 Tools and setup:
 
-- **The web flasher** (`web/`) has not been tested against a board.
+- **The web flasher** (`web/`) has not been tested against a board. It checks a release against its own manifest (SHA-256, layout, partition table), not who published it: open only releases you built or downloaded from figOS. It reads a release file whole before checking its size, and it follows redirects on the site it was opened from.
 - **Wi-Fi from a phone** (the hotspot) takes two QR codes: one joins the hotspot, the other opens the setup page. A
   phone opens its sign-in page on its own only sometimes (iOS: after 10 to 80 s, or not at all), and the device can't
   make it. Tried with an iPhone (iOS 18), not yet with an Android phone.

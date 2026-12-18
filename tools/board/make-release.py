@@ -85,6 +85,8 @@ def make(build, out, merged, tag=None, board=BOARD):
     for off, f in sorted(fa['flash_files'].items(), key=lambda kv: int(kv[0], 16)):
         data = open(os.path.join(build, f), 'rb').read()
         base = os.path.basename(f)
+        # every image is a file of its own in the folder: two build files with one name would leave one of them
+        if any(i['path'] == base for i in images): sys.exit(f'two images are named {base}')
         name = {'app': 'firmware', 'otadata': 'otadata', 'partition-table': 'partition-table', 'bootloader': 'bootloader'}.get(names.get(f, ''), os.path.splitext(base)[0])
         shutil.copyfile(os.path.join(build, f), os.path.join(dest, base))
         images.append(image(name, base, data, int(off, 16)))

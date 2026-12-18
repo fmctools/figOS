@@ -1,6 +1,6 @@
 // The page: a release, a board, one of three installs. The decisions are in plan.js, Improv in improv.js.
 import { ESPLoader, Transport } from "./vendor/esptool-js-0.7.0.js";
-import { manifestProblems, parseTable, assess, planFor } from "./plan.js";
+import { manifestProblems, releaseProblems, parseTable, assess, planFor } from "./plan.js";
 import { serialDevice, getState, getInfo, scan, provision, STATE } from "./improv.js";
 
 const $ = (id) => document.getElementById(id);
@@ -8,6 +8,7 @@ const ESPRESSIF = 0x303a, BAUD = 921600, TABLE = [0x8000, 0xc00];
 const glass = document.querySelector(".glass");
 let release = null;            // { manifest, files: Map(path → bytes) }
 let board = null;              // { loader, transport, report }
+let busy = false;              // an install is running: it keeps the release and the board it started with
 
 function face(big, small = "", progress = null, tone = "") {
   $("face-big").textContent = big;
@@ -47,6 +48,9 @@ async function open(manifest, read) {
     if (bytes.length !== im.size || hex(await crypto.subtle.digest("SHA-256", bytes)) !== im.sha256) throw new Error(`${im.path} doesn't match its SHA-256 in the manifest`);
     files.set(im.path, bytes);
   }
+  const wrong = releaseProblems(manifest, files);
+  if (wrong.length) throw new Error(wrong.join("; "));
+  if (busy) throw new Error("An install is running. Open the release again when it has finished.");
   release = { manifest, files };
   $("r-version").textContent = manifest.version;
   $("r-commit").textContent = manifest.commit;
@@ -58,6 +62,12 @@ async function open(manifest, read) {
   face("figOS", `${manifest.version}, ready to install`);
   on("s-board", true);
   $("connect").disabled = !navigator.serial;
+  // a board connected for the last release is judged again for this one
+  if (board) {
+    board.report = assess(manifest, board);
+    showBoard(board, board.report);
+    if (board.report.refuse) await letGo();
+  }
 }
 
 async function loadFromSite() {
@@ -84,6 +94,15 @@ $("pick").addEventListener("change", async (ev) => {
 });
 
 // ----- the board -----
+
+/** Lets go of the board at once: nothing can use it from here, though its port closes a moment later. */
+function letGo() {
+  const b = board;
+  board = null;
+  for (const el of document.querySelectorAll(".mode button")) el.disabled = true;
+  $("connect").disabled = !navigator.serial || !release;
+  return b ? b.transport.disconnect().catch(() => {}) : Promise.resolve();
+}
 
 const STATES = {
   other: "No figOS", figos: "figOS, this layout", "figos-old-layout": "figOS, an older layout",
@@ -134,7 +153,7 @@ $("connect").addEventListener("click", async () => {
     const report = assess(release.manifest, b);
     board = { ...b, report };
     showBoard(b, report);
-    if (report.refuse) { await b.transport.disconnect().catch(() => {}); board = null; $("connect").disabled = false; }
+    if (report.refuse) await letGo();
   } catch (e) {
     $("connect").disabled = false;
     if (e?.name === "NotFoundError") { face("figOS", "No board chosen"); return; }
@@ -144,15 +163,16 @@ $("connect").addEventListener("click", async () => {
 });
 
 $("confirm").addEventListener("input", (ev) => {
-  const open = board?.report?.factory?.open && ev.target.value.trim() === "erase";
+  const open = !busy && board?.report?.factory?.open && ev.target.value.trim() === "erase";
   document.querySelector('.mode[data-mode="factory"] button').disabled = !open;
 });
 
 // ----- installing -----
 
 async function install(mode) {
+  busy = true;
   const { loader, transport } = board, m = release.manifest, plan = planFor(mode, m);
-  for (const b of document.querySelectorAll(".mode button, #connect")) b.disabled = true;
+  for (const b of document.querySelectorAll(".mode button, #connect, #wifi-connect")) b.disabled = true;
   note($("install-note"), "");
   try {
     if (plan.eraseAll) {
@@ -181,6 +201,8 @@ async function install(mode) {
     note($("install-note"), mode === "update" ? "Updated. Your settings and data are on the board." : "Installed. The board shows a tour on its first start.", "good");
     on("s-wifi", true);
     $("connect").disabled = false;
+    busy = false;
+    $("wifi-connect").disabled = false;
     if (m.improv) wifiAfterInstall(transport.device);
   } catch (e) {
     face("Stopped", e.message, null, "bad");
@@ -188,6 +210,8 @@ async function install(mode) {
     await transport.disconnect().catch(() => {});
     board = null;
     $("connect").disabled = false;
+    busy = false;
+    $("wifi-connect").disabled = false;
   }
 }
 
@@ -246,7 +270,7 @@ $("wifi-connect").addEventListener("click", async () => {
   let port;
   try { port = await navigator.serial.requestPort({ filters: [{ usbVendorId: ESPRESSIF }] }); }
   catch { return; }                                           // (no board chosen)
-  if (board) { await board.transport.disconnect().catch(() => {}); board = null; $("connect").disabled = false; }
+  if (board) await letGo();
   note($("wifi-result"), "Connecting…");
   const st = await wifiOpen(port, 8);
   if (st === null) { note($("wifi-result"), "The board didn't answer Improv: it may run an older figOS. Update it first, or use bin/figos-board wifi.", "warn"); return; }

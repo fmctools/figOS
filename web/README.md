@@ -40,6 +40,6 @@ computer, the board's Settings › Wi-Fi › Set up from a phone starts a hotspo
 
 ## Tests
 
-`node --test 'web/test/*.test.mjs'`: the plan (manifest checks, what each mode may do and write) and the Improv packets. No workflows run in this repository: run them on your computer.
+`node --test 'web/test/*.test.mjs'`: the plan (manifest checks, what each mode may do and write) and the Improv packets. `node web/test/flasher.browser.mjs` (Playwright, with Chromium or Chrome): the page with a fake board, an install kept to its release while the page is used, and a release whose partition table isn't its manifest's. No workflows run in this repository: run them on your computer.
 
 Third-party: esptool-js 0.7.0 (Apache-2.0, `vendor/`), which bundles pako 2.1.0 (MIT, with zlib's notice; `vendor/pako-LICENSE`), Mona Sans and Monaspace Neon (OFL, `fonts/`).
