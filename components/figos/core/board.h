@@ -48,6 +48,9 @@ esp_lcd_panel_handle_t board_lcd(void);
 uint16_t *board_lcd_row(int x0, int x1, int y);
 /// true when board_lcd_row can answer: the conversion tables are then built unswapped.
 bool board_lcd_direct(void);
+/// The panel stays lit while the screen is off (an always-on display the board's system keeps): the OS locks while it
+/// holds, draws the ambient face there once a minute, and wakes when it ends. Default (weak in os.c): never.
+bool board_ambient(void);
 esp_lcd_panel_io_handle_t board_lcd_io(void);
 void board_brightness(int pct);
 /// The panel asleep (dark, touch still answering) or awake.

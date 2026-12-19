@@ -637,9 +637,16 @@ static bool background_due(int i, double fn)
 
 
 
+__attribute__((weak)) bool board_ambient(void) { return false; }
+
 static void frame(float dt, double tn)
 {
     { extern void fig__nav_deferred(void); fig__nav_deferred(); }   // screen changes other tasks asked for (nav.c: logged)
+    {   // the board's always-on display (board_ambient): locked while it holds, awake when it ends
+        static bool amb;
+        bool a = board_ambient();
+        if (a != amb) { amb = a; if (a) lock(tn); else wake(tn); }
+    }
     int tpx = 0, tpy = 0;
     bool on = board_touch(&tpx, &tpy);  // (locked: each time the loop runs, which is only when something woke it)
 #if GFX_SCALED
@@ -712,6 +719,17 @@ static void frame(float dt, double tn)
     if (wokeAt >= 0 && tn - wokeAt > 0.15) { gfx_invalidate(); wokeAt = -1; }
     skippedLast = false;
     { extern void fig__leds_step(float dt); fig__leds_step(locked && dt > 0.1f ? 0.1f : dt); }   // the lights (leds.c)
+    // an always-on display: the ambient face (the time and date, dim) once a minute
+    static long ambientMin = -1;
+    if (locked && board_ambient()) {
+        long m = (long)(time(NULL) / 60);
+        if (m != ambientMin) {
+            ambientMin = m;
+            extern void fig__face_ambient_draw(void);
+            gfx_begin(); fig__face_ambient_draw(); gfx_end();
+            return;
+        }
+    } else ambientMin = -1;
     if (locked) { gfx_skip(); skippedLast = true; return; }   // nothing drawn or sent while the screen is off
     // unchanged frames: when the last frame drawn was the one before it again, draw this one as a probe first (only the
     // hash of what it would draw); the same as the panel shows: nothing is drawn or sent (gfx.h)
@@ -882,6 +900,7 @@ static double next_due(double fn)
     double log = pm_log_due() / 1e6 - t0;                      // the power log's minute (µs since boot → fig_now)
     if (log < due) due = log;
     if (fig_tour_on()) due = fmin(due, fn + 0.05);
+    if (locked && board_ambient()) due = fmin(due, fn + 60 - (double)(time(NULL) % 60) + 0.05);   // the ambient minute
     { extern bool fig__leds_busy(void); if (fig__leds_busy()) due = fmin(due, fn + 0.05); }   // the lights breathing or ringing              // the tour's lock step counts the time it's been off
     return due;
 }

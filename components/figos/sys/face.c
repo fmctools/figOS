@@ -904,6 +904,8 @@ static void draw_ongoing(int fi, const fig_xf_t *f, float a, bool live)
 
 /// One face through f at a. live: the face that shows (its motion: roll, wake, pops, the chip's scale); editing: the
 /// editor's slot outlines.
+static bool ambient;                  // fig__face_ambient_draw: the time and date only
+
 static void draw_face(int fi, const fig_xf_t *f, float a, bool live, float outlineA)
 {
     colours();
@@ -948,6 +950,7 @@ static void draw_face(int fi, const fig_xf_t *f, float a, bool live, float outli
         break;
     }
     }
+    if (ambient) return;
     // the slots
     for (int si = 0; si < F->n; si++) {
         const slot_t *s = &F->s[si];
@@ -1012,6 +1015,17 @@ static void draw_face(int fi, const fig_xf_t *f, float a, bool live, float outli
         }
         if (F->hero) dashed_rrect(f, a * outlineA * 0.8f, HERO_X - 3, HERO_Y - 3, HERO_W + 6, HERO_H + 36 + 6, 28, TER);
     }
+}
+
+/// The ambient face (board_ambient: the panel lit while the screen is off): the face's time and date at 60 %, no
+/// slots, no motion, black around (an AMOLED spends on lit pixels). An app made the face: the built-in first face's.
+void fig__face_ambient_draw(void)
+{
+    init();
+    if (!SC) return;
+    ambient = true;
+    draw_face(curFace < NFACES ? curFace : 0, &(fig_xf_t){ 1, 0, 0 }, 0.6f, false, 0);
+    ambient = false;
 }
 
 // ===== the screen's part (home.c calls these for the face page) =====
