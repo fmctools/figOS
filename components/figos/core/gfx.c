@@ -141,6 +141,7 @@ static void tables_init(void)
         int v = i - 4;
         int r = v < 0 ? 0 : v > 255 ? 255 : v;
         uint16_t pr = (r >> 3) << 11, pg = (r >> 2) << 5, pb = r >> 3;
+        if (board_lcd_direct()) { TR[i] = pr; TG[i] = pg; TB[i] = pb; continue; }   // a panel in memory: native order
         TR[i] = (pr >> 8) | (pr << 8); TG[i] = (pg >> 8) | (pg << 8); TB[i] = (pb >> 8) | (pb << 8);
     }
 }
@@ -193,6 +194,9 @@ void gfx__conv_row(const uint8_t *src, uint16_t *out, int w, int x, int y)
     else conv_row_bytes(src, out, w, x, y);
 }
 
+__attribute__((weak)) uint16_t *board_lcd_row(int x0, int x1, int y) { (void)x0; (void)x1; (void)y; return NULL; }
+__attribute__((weak)) bool board_lcd_direct(void) { return false; }
+
 static void send_frame(uint8_t *f, rect_t r)
 {
     int x0 = r.x0 & ~1, y0 = r.y0 & ~1, x1 = (r.x1 + 1) & ~1, y1 = (r.y1 + 1) & ~1;   // the CO5300: even windows
@@ -220,9 +224,13 @@ static void send_frame(uint8_t *f, rect_t r)
         int w = x1 - x0;
         int64_t tb0 = esp_timer_get_time();
         uint16_t *out = band[k];
+        bool direct = false;
         for (int j = 0; j < h; j++) {
-            gfx__conv_row(f + ((y + j) * FIG_W + x0) * 3, out, w, x0, y + j);
-            if (shadow) memcpy(shadow + (y + j) * FIG_W + x0, out, w * 2);   // (`panel on`: what the wire carries)
+            // a panel in memory takes the row where it's shown: no band, no copy
+            uint16_t *to = board_lcd_row(x0, x1, y + j);
+            if (to) direct = true; else to = out;
+            gfx__conv_row(f + ((y + j) * FIG_W + x0) * 3, to, w, x0, y + j);
+            if (shadow) memcpy(shadow + (y + j) * FIG_W + x0, to, w * 2);   // (`panel on`: what the wire carries)
             out += w;
             int64_t tc = esp_timer_get_time();
             // sent: this row of the frame goes back to black now, while it's in the cache (no separate clear pass)
@@ -232,7 +240,7 @@ static void send_frame(uint8_t *f, rect_t r)
         }
         int64_t tb1 = esp_timer_get_time();
         st.conv += tb1 - tb0;
-        esp_err_t e = esp_lcd_panel_draw_bitmap(board_lcd(), x0, y, x1, y + h, band[k]);
+        esp_err_t e = direct ? ESP_OK : esp_lcd_panel_draw_bitmap(board_lcd(), x0, y, x1, y + h, band[k]);
         if (e != ESP_OK) ESP_LOGE("gfx", "draw_bitmap %d,%d %d,%d: %s", x0, y, x1, y + h, esp_err_to_name(e));
         int64_t tb2 = esp_timer_get_time();
         st.draw += tb2 - tb1; st.bands++; st.wire_px += w * h;

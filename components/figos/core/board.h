@@ -42,6 +42,12 @@ void board_lcd_sync(void);
 extern int board_pclk_mhz;
 
 esp_lcd_panel_handle_t board_lcd(void);
+/// A panel in memory (a frame buffer the board shows, not a QSPI wire): where row y's pixels x0..x1 go, as native
+/// (not byte-swapped) RGB565, or NULL for "send it as bands" (the default, weak in gfx.c). Rows are asked top to bottom
+/// within a send; board_lcd_sync ends it.
+uint16_t *board_lcd_row(int x0, int x1, int y);
+/// true when board_lcd_row can answer: the conversion tables are then built unswapped.
+bool board_lcd_direct(void);
 esp_lcd_panel_io_handle_t board_lcd_io(void);
 void board_brightness(int pct);
 /// The panel asleep (dark, touch still answering) or awake.
