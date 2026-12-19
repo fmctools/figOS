@@ -48,6 +48,9 @@ esp_lcd_panel_handle_t board_lcd(void);
 uint16_t *board_lcd_row(int x0, int x1, int y);
 /// true when board_lcd_row can answer: the conversion tables are then built unswapped.
 bool board_lcd_direct(void);
+/// A board that shows the RGB888 frame itself: rectangle [x0, x1) × [y0, y1) of frame f (FIG_W wide), returning
+/// once f may be written again. false: it doesn't (rows go through board_lcd_row or draw_bitmap). Weak default false.
+bool board_lcd_frame(const uint8_t *f, int x0, int y0, int x1, int y1);
 /// The panel stays lit while the screen is off (an always-on display the board's system keeps): the OS locks while it
 /// holds, draws the ambient face there once a minute, and wakes when it ends. Default (weak in os.c): never.
 bool board_ambient(void);

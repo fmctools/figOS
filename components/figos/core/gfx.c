@@ -31,6 +31,7 @@
 typedef struct { int x0, y0, x1, y1; } rect_t;
 static uint8_t *fbs[2], *fb;
 static int cur;                          // the frame being drawn
+static bool board_frames;               // the board shows whole frames itself (board_lcd_frame): it may post them whole
 static rect_t drawn[2];                  // what each frame has drawn on it (cleared before it's drawn again)
 static rect_t now;
 #define RAW_N 8
@@ -196,6 +197,7 @@ void gfx__conv_row(const uint8_t *src, uint16_t *out, int w, int x, int y)
 
 __attribute__((weak)) uint16_t *board_lcd_row(int x0, int x1, int y) { (void)x0; (void)x1; (void)y; return NULL; }
 __attribute__((weak)) bool board_lcd_direct(void) { return false; }
+__attribute__((weak)) bool board_lcd_frame(const uint8_t *f, int x0, int y0, int x1, int y1) { (void)f; (void)x0; (void)y0; (void)x1; (void)y1; return false; }
 
 static void send_frame(uint8_t *f, rect_t r)
 {
@@ -203,6 +205,15 @@ static void send_frame(uint8_t *f, rect_t r)
     if (x1 > FIG_W) x1 = FIG_W & ~1;
     if (y1 > FIG_H) y1 = FIG_H & ~1;
     if (x0 >= x1 || y0 >= y1) return;
+    int64_t tf = esp_timer_get_time();
+    if (board_lcd_frame(f, x0, y0, x1, y1)) {            // the board shows the frame as it is: only the clear is ours
+        board_frames = true;
+        int64_t tc = esp_timer_get_time();
+        for (int y = y0; y < y1; y++) memset(f + (y * FIG_W + x0) * 3, 0, (x1 - x0) * 3);
+        int64_t td = esp_timer_get_time();
+        st.draw += tc - tf; st.clear += td - tc; st.bands++; st.wire_px += (x1 - x0) * (y1 - y0);
+        return;
+    }
     int k = 0;
     const int rx0 = x0, rx1 = x1;
     for (int y = y0; y < y1;) {
@@ -503,7 +514,7 @@ void gfx_hash_bytes(const void *p, size_t n)
 void gfx_hash_dirty(void) { if (!hz_hold) hz_dirty = true; }
 bool gfx_probing(void) { return probing; }
 bool gfx_probe_worth(void) { return !gfx_skip_off && last_stable && panel_valid && !all && !gfx_want_snap; }
-bool gfx_retain_ok(void) { return !gfx_skip_off && panel_valid && !all && !gfx_want_snap; }
+bool gfx_retain_ok(void) { return !gfx_skip_off && panel_valid && !all && !gfx_want_snap && !board_frames; }
 uint32_t gfx_probe_hash(bool *dirty)
 {
     probing = false;
