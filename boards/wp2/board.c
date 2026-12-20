@@ -205,7 +205,18 @@ void board_init(void) { boost(true); }
 int board_led_count(void) { return 0; }
 void board_leds(const uint8_t *rgb, int n) { (void)rgb; (void)n; }
 void *board_i2c(void) { return NULL; }
-void board_brightness(int pct) { (void)pct; }
+// The stock's brightness: its five levels 0…4 (setting 0x1A; bit 0x100 is auto) through ux2sys_set_brightness
+// (0x100E0C24: the level's panel value to the display driver, 0x101017D4). With save (0x101B9A84, the setting's
+// handler, as the stock's brightness screen sets it) the level is the stock's setting too (its power-on level, the
+// AOD's). figOS's own level (1…8) is saved; its dim before the screen goes off (40 % of it) only shown.
+void board_brightness(int pct)
+{
+    extern int fig_brightness(void);
+    int level = ((pct * 8 + 50) / 100 - 1) * 4 / 7;    // figOS 1…8 → 0 0 1 1 2 2 3 4 (rounded down: 8 alone is the brightest)
+    uint32_t v = (uint32_t)(level < 0 ? 0 : level > 4 ? 4 : level);
+    bool save = pct == fig_brightness() * 100 / 8;
+    ((int (*)(uint32_t *))(save ? 0x101B9A85 : 0x101B9A8B))(&v);
+}
 void board_screen(bool on) { wp2_keep_screen_on(on); }
 uint32_t board_te_count(int64_t *t_rise) { if (t_rise) *t_rise = 0; return 0; }
 bool board_te_wait(int waiter, uint32_t n, int timeout_ms) { (void)waiter; (void)n; (void)timeout_ms; return false; }
