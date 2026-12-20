@@ -1,4 +1,4 @@
-// newlib's system calls: the C heap grows inside the loader's arena (wp2_arena); there are no files, no console and
+// newlib's system calls: the C heap grows inside the bridge's arena (wp2_arena); there are no files, no console and
 // no processes.
 #include <errno.h>
 #include <stdint.h>

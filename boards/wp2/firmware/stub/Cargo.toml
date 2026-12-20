@@ -1,0 +1,28 @@
+# The figOS stub for the Watch Pro 2 (NOR, inside the stock app.bin): view 16, the face, loads and runs the figOS
+# image S.pkg (../shell) itself; no App Loader. Its own workspace; the shared stub hooks and the stock layout come
+# from cmf-watch-sdk (the pinned submodule).
+[package]
+name = "figos-wp2-stub"
+edition = "2024"
+license = "MIT"
+version = "0.2.0"
+
+[dependencies]
+wp2-core = { path = "../cmf-watch-sdk/fw/wp2-core" }
+wp2-stub = { path = "../cmf-watch-sdk/fw/wp2-stub" }
+
+[[bin]]
+name = "figos-wp2-stub"
+test = false
+bench = false
+
+[workspace]
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true
+codegen-units = 1

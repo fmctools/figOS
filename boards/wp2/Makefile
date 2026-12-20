@@ -1,9 +1,8 @@
-# libfigos.a: figOS built for the CMF Watch Pro 2 with this folder's board layer. The firmware around it (the stock
-# core, its loader and the Rust entry that calls the loader's services, wp2.h) is github.com/fmctools/cmf-watch-sdk,
-# firmwares/figos, which has this fork as third_party/figOS.
+# libfigos.a: figOS built for the CMF Watch Pro 2 with this folder's board layer. The firmware around it (the stub in
+# the stock app.bin, and the Rust image entry with the stock bridge, wp2.h) is firmware/ here (firmware/README.md).
 # figOS is compiled as its host simulator compiles it (HOST=1: no ESP-IDF; tools/host/Makefile is the reference for
 # the source list and flags); the platform layer plays what the simulator's tools/host/src plays, on the watch.
-#   make -C boards/wp2 OUT=<dir>     (cmf-watch-sdk firmwares/figos/shell/build.rs runs it)
+#   make -C boards/wp2 OUT=<dir>     (firmware/shell/build.rs runs it)
 FIGOS := $(abspath $(CURDIR)/../..)
 OS := $(FIGOS)/components/figos
 OUT ?= $(CURDIR)/build
@@ -18,7 +17,7 @@ CFLAGS = $(ARCH) -std=gnu11 -O2 -g -ffunction-sections -fdata-sections -fno-comm
          -I$(CURDIR) -I$(FIGOS)/tools/host/stubs -I$(FIGOS)/tools/host/third_party/cJSON \
          -I$(OS)/include -I$(OS)/core -I$(OS)/ui -I$(OS)/sys -I$(OS)/link -I$(OS) $(addprefix -I,$(APP_DIRS)) \
          -Wall -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-missing-braces
-# FIGOS_LOG=1 scripts/build-figos: figOS's info log too (boards/wp2/rtos.c host_log); ponytail: only rtos.c reads it, so
+# FIGOS_LOG=1 firmware/build: figOS's info log too (boards/wp2/rtos.c host_log); ponytail: only rtos.c reads it, so
 # touch rtos.c when switching. -O2, not -Os: frames ~10 % faster in the emulator for 80 KB more image
 CFLAGS += $(if $(FIGOS_LOG),-DWP2_LOG_INFO)
 
@@ -37,8 +36,8 @@ APPS = timer orbit pomodoro tiles level tiltmaze notes
 APP_DIRS = $(addprefix $(FIGOS)/apps/,$(APPS))
 APP_SRCS = $(foreach d,$(APP_DIRS),$(wildcard $(d)/*.c))
 PLATFORM_SRCS = $(wildcard $(CURDIR)/*.c)
-# The fonts are not in the image: shell/build.rs packs them into target/figos-fonts.bin, which the figOS firmware puts
-# on NOR after app.bin (firmware.toml blob, read in place), and links their symbols to those addresses. The tail of the
+# The fonts are not in the image: firmware/shell/build.rs packs them into target/figos-fonts.bin, which firmware/build puts
+# on NOR after app.bin (blob, read in place), and links their symbols to those addresses. The tail of the
 # NOR app partition holds 876 KiB, not every instance: one listed here is not packed; its role draws with the kept
 # instance named after the colon (nearest weight and width; sizes lose their optical size). MonaSans is in the table
 # but no role uses it.

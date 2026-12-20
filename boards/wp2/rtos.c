@@ -1,7 +1,7 @@
 #include <stdarg.h>
 #include <stdio.h>
-// The FreeRTOS calls figOS makes, on the one thread the loader gives an app: each task is a coroutine with its own
-// stack, and only one runs at a time (as in figOS's simulator, tools/host/src/rtos.c). A task gives the thread away only
+// The FreeRTOS calls figOS makes, on the one thread the stock bridge starts (firmware/shell): each task is a coroutine with its
+// own stack, and only one runs at a time (as in figOS's simulator, tools/host/src/rtos.c). A task gives the thread away only
 // when it blocks, delays, ends, or wakes a task of higher priority. When no task can run the scheduler waits for the
 // next input event or the earliest wake-up, whichever comes first.
 #include <stdlib.h>
@@ -339,7 +339,7 @@ void esp_restart(void)
     wp2_exit(0);
 }
 
-// ----- heap_caps: one heap (the C heap on the loader's arena, syscalls.c); PSRAM is the only memory an app gets -----
+// ----- heap_caps: one heap (the C heap on the bridge's arena, syscalls.c); PSRAM is the only memory an app gets -----
 void *heap_caps_malloc(size_t n, uint32_t caps) { (void)caps; return malloc(n); }
 void *heap_caps_calloc(size_t n, size_t size, uint32_t caps) { (void)caps; return calloc(n, size); }
 void heap_caps_free(void *p) { free(p); }

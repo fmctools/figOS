@@ -1,0 +1,83 @@
+# figOS firmware for the CMF Watch Pro 2
+
+One image, built from this fork: the stock JX402 1.0.0.73 core (Zephyr, BLE, drivers, OTA) with figOS as the whole UI.
+The stock firmware stays for its drivers, its OTA and as an API; nothing of the stock UI shows. There is no App Loader:
+the stub in app.bin loads figOS itself.
+
+```text
+stock app.bin (JX402 1.0.0.73)
+  └─ stub/            the figOS stub, on NOR inside app.bin (Rust; the shared hooks are cmf-watch-sdk's fw/wp2-stub)
+       │  view 16 (the face) → loads /NAND:/wp2apps/S.pkg into the RES heap, relocates it, calls it with the view's
+       │  messages; installs S.pkg from res_e after a flash; refuses the pull-downs and side cards; the AOD hook
+       └─ S.pkg       the figOS image (shell/): one relocatable package
+            ├─ shell/src      the stock bridge (Rust): view 16's surface and RGB888 posts, touch / crown / button,
+            │                 pause under stock popups and screen-off, the motor, the settings blob, time, battery,
+            │                 the memory arena, figOS's thread
+            └─ ../ (boards/wp2) and the rest of this repository: figOS (C), its board layer
+```
+
+## Build
+
+```bash
+boards/wp2/firmware/build          # target/app-wp2.bin and target/S.pkg
+boards/wp2/firmware/build --ota    # also target/fw-wp2.bin: the image the stock OTA (or FMC Companion) installs
+```
+
+Needs Rust with `thumbv7em-none-eabi`, uv, `arm-none-eabi-gcc` and `llvm-objcopy` (the script re-runs itself inside
+`nix-shell -p gcc-arm-embedded llvm` when they are missing) and a cmf-watch-utils checkout with the stock firmware
+image (`CMF_WATCH_UTILS`, default `../cmf-watch-utils` next to this repository). `FIGOS_LOG=1` adds figOS's info log
+to the UART.
+
+What it does: `stub/` → `target/wp2-stub.bin`; `shell/` (its build.rs runs `make -C boards/wp2` and packs the fonts
+into `target/figos-fonts.bin`) → `target/figos.bin`; `pack.py`, in cmf-watch-sdk's Python environment, packs
+`S.pkg` (`KIND_SHELL`, slot `0xFC`) and patches the stock app.bin: the stub, `quiet_hog` (no printk from PendSV for a
+thread busy over 10 ms), the fonts on NOR at `0x10270000` (read in place), res_e holding `S.pkg` with its own version
+(and app.bin's table expecting it), About showing `1.0.0.73-figos`.
+
+## cmf-watch-sdk
+
+`cmf-watch-sdk/` is github.com/fmctools/cmf-watch-sdk as a pinned git submodule (MIT): `wp2-core` (stock addresses,
+`StubRam`, the package loader, NAND files, PWM), `wp2-stub` (the shared stub: BLE install and INFO, the face guard,
+the AOD and view hooks) and `wp2apps` (the app.bin patcher and the OTA image builder) are used from there, not copied.
+Bump it with `git -C boards/wp2/firmware/cmf-watch-sdk checkout <rev>` and commit the submodule. Only that one
+submodule is needed (not its own `third_party/figOS`).
+
+The code in `stub/`, `shell/src/`, `build` and `pack.py` was moved here from cmf-watch-sdk (`firmwares/figos`, and the
+App Loader's `fw/wp2-loader` for the bridge) and stays under the MIT License (`LICENSE-MIT`); the rest of this
+repository is Apache-2.0 (NOTICE).
+
+## How it runs
+
+- **Loading.** At view 16's PRELOAD the stub copies `/NAND:E/S.pkg` over `/NAND:/wp2apps/S.pkg` when its header
+  differs (once after a flash), loads it with `wp2_core::load` (CRC, relocations, PSRAM sync) and calls its entry,
+  `figos_view`, with every message of the view. DELETE frees it. No S.pkg, a bad one or no memory: the view is refused
+  and the boot splash stays (a fallback to the stock clock's presenter is not tried yet).
+- **The image** checks the fonts on NOR (another firmware's NOR refuses the view), lays the view out at PRELOAD, and at
+  LAYOUT takes the view's surface (LVGL stops refreshing it), a sourceless full-screen `lv_img` for touch and crown (its
+  KNOB callback makes it the knob object), a 10 ms LVGL timer, the RES heap above the stock's floor as figOS's C heap
+  (2.5-3.5 MiB) and a thread at priority 14 that runs figOS's coroutine scheduler.
+- **Display.** figOS's RGB888 frame is posted to the surface as is; the LCDC converts it (cmf-watch-sdk docs/recon.md,
+  "figOS firmware, RGB888 frames"). figOS's thread queues the frame and posts the view a message; the UI thread posts
+  it and gives the buffers their stock fields back once the composer is done.
+- **Input.** Touch down and move with their points, the lift with the last down/move point (the stock's lift point is
+  off by up to 80 px); the stock back key (`0x71`, its right swipe) is swallowed, figOS reads its own swipes; the
+  crown and the button go to figOS. A key that woke the panel goes nowhere.
+- **Pause.** A stock popup over figOS (or another view focused) pauses it: the motor off, queued input dropped, PAUSE
+  then RESUME (figOS repaints everything). Screen-off pauses frames; with the AOD setting on the stub keeps SUSPEND
+  from the image and figOS draws its ambient face.
+- **Motor**: the stock PWM at ~31 Hz, capped at 2 s of continuous run. **Settings**: figOS's key/value blob in
+  `/NAND:/wp2apps/S.dat` (12-byte header with CRC, written to `S.new` and renamed), the file the App Loader kept for
+  the shell slot, so settings carry over. **Time** and **battery** from the stock; the screen wake lock while figOS asks
+  for it; the launcher's "return to watch face" off while figOS runs; DVFS level 60 only while drawing (boards/wp2
+  board.c).
+- **Companion.** The stub answers BLE INFO as every FMC stub does: `StubVersion` (19) on slot `0xFE`, so FMC Companion
+  reads a patched watch, not stock. The App Loader slot (`0xFF`) is empty.
+
+## Not yet
+
+- Phone notifications and the BLE link state in figOS (cmf-watch-sdk PR #81, figOS branch `wp2-bluetooth`): the seam
+  is the image's UI tick (`shell/src/main.rs` `tick`), which turns stock state into events for figOS, and `wp2.h`.
+- `.wasm` apps installed over BLE.
+- A hung figOS is not detected (the App Loader's escape after a missed BUTTON is gone with it); a fault reboots.
+- The stock's time zone is not handed to figOS: `wp2_unix_time` gives UTC, and figOS shows it in its own `tz` setting
+  (UTC until one is chosen), as it did under the App Loader.
