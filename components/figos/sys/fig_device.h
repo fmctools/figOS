@@ -13,6 +13,11 @@ void fig_mute_toggle(void);
 /// and timers still ring, as Wear's).
 bool fig_dnd(void);
 void fig_dnd_set(bool on);
+/// Vibration (Settings › Vibration, "vib"): 0 off, 1 weak, 2 standard (the default), 3 strong; fig__vib_buzz buzzes a
+/// notification at it (times: 2 for an alarm). A board's fig_sfx calls it.
+int fig__vib(void);
+void fig__vib_set(int v);
+void fig__vib_buzz(int times);
 int fig_brightness(void);
 void fig_brightness_set(int v);
 void fig_brightness_preview(int v);

@@ -855,11 +855,20 @@ static const struct { float f, d; } NOTES[FIG_SFX_COUNT][3] = {
     [FIG_SFX_ARMED] = { { 1800, 0.02f } }, [FIG_SFX_NOTIFY] = { { 880, 0.07f }, { 880, 0.07f } },
     [FIG_SFX_ALARM] = { { 1046, 0.08f }, { 1319, 0.08f }, { 1568, 0.16f } },
 };
+// The volume is figOS's own, in the samples: the stock's track volume (AUDIO_TRACK_SET_VOLUME) left the sound as loud
+// at every setting on the watch, so the track runs at full and each sample is scaled, on a square law (10 % ≈ -40 dB)
+static float outGain = 0.49f;                   // (70 %, the default)
+void audio_volume(int pct)
+{
+    pct = pct < 0 ? 0 : pct > 100 ? 100 : pct;
+    outGain = (pct / 100.0f) * (pct / 100.0f);
+    wp2_audio_volume(pct ? 100 : 0);
+}
 void wp2_sfx_sound(int kind, float gain)        // (stubs.c fig_sfx: the motor too)
 {
     if (recOn || speechOn || (unsigned)kind >= FIG_SFX_COUNT || !out_room(0)) return;
     outAt = outN = 0;                            // a new sound cuts what's left of the last
-    const float peak = 0.12f * 32767 * gain, k = logf(0.0001f / 0.12f);
+    const float peak = 0.12f * 32767 * gain * outGain, k = logf(0.0001f / 0.12f);
     for (int n = 0; n < 3 && NOTES[kind][n].f > 0; n++) {
         float f = NOTES[kind][n].f, d = NOTES[kind][n].d;
         int len = (int)(d * AUDIO_RATE), total = (int)((d + 0.03f) * AUDIO_RATE);
@@ -909,7 +918,6 @@ static void audio_pump(void)
 static bool audio_busy(void) { return outAt < outN || recOn || (trackOpen && wp2_audio_queued()); }
 
 void audio_init(void) {}
-void audio_volume(int pct) { wp2_audio_volume((uint8_t)(pct < 0 ? 0 : pct > 100 ? 100 : pct)); }
 void audio_rec_start(bool chime)
 {
     if (recOn) return;
@@ -947,8 +955,8 @@ void audio_play(const int16_t *s, size_t n)
     speechOn = true;
     if (!out_room(0)) return;
     if (n > OUT_MAX - outN) n = OUT_MAX - outN;  // ponytail: past 2 s waiting the rest is dropped; a stream that
-    memcpy(out + outN, s, n * sizeof *s);        // long would need audio_play to wait on audio_pump
-    outN += n;
+    for (size_t i = 0; i < n; i++) out[outN + i] = (int16_t)(s[i] * outGain);   // long would need audio_play to wait
+    outN += n;                                                                // on audio_pump
 }
 void audio_play_end(void) { speechOn = false; liveLevel = -1; }
 float audio_level(void) { return liveLevel; }
