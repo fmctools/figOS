@@ -449,7 +449,7 @@ static void buttons(double tn)
 // ----- the developer kit's board commands (the simulator's words): info, open APP, home -----
 // They run on the console's task; open and home are handed to the frame loop.
 
-static volatile int devReq;                      // 1 open (devApp), 2 home, 3 tour, 4 notify, 5 face, 6 lock
+static volatile int devReq;                      // 1 open (devApp), 2 home, 3 tour, 4 notify, 5 face, 6 lock, 7 wake
 static const fig_app_t *volatile devApp;
 
 static void cmd_info(const char *a, const char *b)
@@ -540,6 +540,9 @@ void fig__face_command(const char *s)
     else fig__face_set(w);
 }
 
+/// The screen on now, as a press turns it on (a board's notification from the phone: boards/wp2)
+void fig__wake_now(void) { devReq = 7; }
+
 static void dev_requests(double tn)
 {
     int r = devReq;
@@ -547,6 +550,7 @@ static void dev_requests(double tn)
     devReq = 0;
     if (r == 6) { lock(tn); return; }
     wake(tn);
+    if (r == 7) return;
     if (r == 5) { fig__face_command(devFace); return; }
     if (r == 4) {
         char *bar = strchr(devNote, '|');

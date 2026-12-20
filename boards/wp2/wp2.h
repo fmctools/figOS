@@ -32,3 +32,10 @@ bool wp2_ambient(void);
 // figOS's stored blob (/NAND:/wp2apps/S.dat): its length (0: none), < 0 an error; save replaces it
 int wp2_load(char *buf, int n);
 int wp2_save(const char *data, int n);
+// the phone connected over Bluetooth (the stock's link flag)
+bool wp2_phone_link(void);
+// the stock's newest notification (its message list entry, 252 B: +1 app type, +8 title, +0x44 text) when it arrived
+// since the last call; the first call only notes the newest
+bool wp2_note(uint8_t entry[252]);
+// the stock's message list entry of this recency (1 the newest … 10), false when none
+bool wp2_message(int rank, uint8_t entry[252]);
