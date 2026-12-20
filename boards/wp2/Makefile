@@ -22,8 +22,12 @@ CFLAGS = $(ARCH) -std=gnu11 -O2 -g -ffunction-sections -fdata-sections -fno-comm
 CFLAGS += $(if $(FIGOS_LOG),-DWP2_LOG_INFO)
 # the frame loop's rate (sys/os.c; without it 30 a second, the simulator's): the stock composer posts back-pressure it
 # (board.c board_lcd_frame waits for the last post), and a still screen still sleeps (host_pace).
-# ponytail: 60 is a guess at the panel's refresh; measure on the watch (FIGOS_LOG=1, the gfx frame log)
-FRAME_HZ ?= 60
+# 30, as before 2026-12-20. Tried on the watch that day: a bare 60 (a frame took longer than its period, figOS kept the
+# CPU while an app animated: apps lagged, resets more often) and 60 with 30 % of every pass left to the stock
+# (touch and the UI less smooth than at 30). The panel is the limit anyway: the stock composer takes ~33 ms to show a
+# frame of ~180k px (console fps, @SEND), so 30 is what it can show. Measure (console fps, FIGOS_LOG=1) before
+# changing it again
+FRAME_HZ ?= 30
 CFLAGS += -DFIG_FRAME_HZ=$(FRAME_HZ)
 
 # figOS: drawing, toolkit and system UI (tools/host/Makefile OS_SRCS) without Wi-Fi, figOS Link and QR, which

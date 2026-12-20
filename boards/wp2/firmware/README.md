@@ -35,7 +35,8 @@ What it does: `stub/` → `target/wp2-stub.bin`; `shell/` (its build.rs runs `ma
 into `target/figos-fonts.bin`) → `target/figos.bin`; `pack.py`, in cmf-watch-sdk's Python environment, packs
 `S.pkg` (`KIND_SHELL`, slot `0xFC`) and patches the stock app.bin: the stub, `quiet_hog` (no printk from PendSV for a
 thread busy over 10 ms), `no_message_popup` (the stock stores phone messages without its popup), the "Paired" popup's close left
-without its clock entry, the fonts on NOR at `0x10270000` (read in place), res_e holding `S.pkg` with its own version
+without its clock entry, no "goal reached" popup (msgbox 0x103: figOS shows it as a notification, board.c
+`goal_note`), the fonts on NOR at `0x10270000` (read in place), res_e holding `S.pkg` with its own version
 (and app.bin's table expecting it), About showing `1.0.0.73-figos`.
 
 ## cmf-watch-sdk

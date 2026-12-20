@@ -870,7 +870,7 @@ the weather set `SUNNY CLEAR_NIGHT PARTLY_CLOUDY_DAY PARTLY_CLOUDY_NIGHT CLOUD F
 THUNDERSTORM` and `GRID STRAIGHTEN TARGET TIMELAPSE COFFEE LOCATION REFRESH LOCK TROPHY CENTER_FOCUS`, and `SKIP_NEXT
 SKIP_PREVIOUS VOLUME_UP VOLUME_DOWN KEYBOARD TERMINAL DEVICES OPEN_IN_NEW MUSIC_NOTE SCREENSHOT_MONITOR`, and
 `LAPTOP_OFF`, and `CHEVRON_LEFT` and `UNDO BACKSPACE`, and
-`WATCH`, and `LIGHTBULB`.
+`WATCH`, and `LIGHTBULB`, and `BLUETOOTH DO_NOT_DISTURB`.
 New ones are generated from Material Symbols by the maintainers' icon generator (an OS change: ask in an issue first).
 
 A list item's draw callback gets its own coordinates `(0, 0)…(w, h)` through `f` (which carries the item's chord

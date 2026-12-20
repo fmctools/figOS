@@ -19,6 +19,7 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "logring.h"
 #include "mbedtls/base64.h"
 #include "wp2.h"
 #include "wp2_platform.h"
@@ -235,13 +236,13 @@ BaseType_t xQueuePeek(QueueHandle_t q, void *item, TickType_t wait) { return rec
 UBaseType_t uxQueueSpacesAvailable(QueueHandle_t q) { return (UBaseType_t)(q->cap - q->n); }
 UBaseType_t uxQueueMessagesWaiting(QueueHandle_t q) { return (UBaseType_t)q->n; }
 
-// figOS's share of the CPU, logged every 2 s with FIGOS_LOG=1: the time its thread was not waiting for an event
-// (board.c wp2_waited_us; preemption by the stock counts as busy), task switches, frames sent
+// figOS's share of the CPU, logged every 2 s while it sends frames (into the log ring: `logs`; to the UART with
+// FIGOS_LOG=1): the time its thread was not waiting for an event (board.c wp2_waited_us; preemption by the stock
+// counts as busy), task switches, frames sent
 uint32_t wp2_frames;
 int64_t wp2_waited_us;
 static void cpu_log(bool switched)
 {
-#ifdef WP2_LOG_INFO
     static int64_t since, waited;
     static uint32_t switches, frames;
     int64_t now = esp_timer_get_time(), span = now - since;
@@ -249,15 +250,12 @@ static void cpu_log(bool switched)
     if (!since) { since = now; waited = wp2_waited_us; frames = wp2_frames; return; }
     if (span < 2000000) return;
     int64_t busy = span - (wp2_waited_us - waited);
-    host_log('I', "cpu", "busy %d.%d%% switches %u frames %u in %d ms", (int)(busy * 100 / span),
+    if (wp2_frames != frames) host_log('I', "cpu", "busy %d.%d%% switches %u frames %u in %d ms", (int)(busy * 100 / span),
              (int)(busy * 1000 / span % 10), (unsigned)switches, (unsigned)(wp2_frames - frames), (int)(span / 1000));
     since = now;
     waited = wp2_waited_us;
     switches = 0;
     frames = wp2_frames;
-#else
-    (void)switched;
-#endif
 }
 
 // Runs the tasks until none is left. Called once, from the app's entry, after the first task was created.
@@ -304,19 +302,23 @@ esp_err_t esp_task_wdt_reset(void) { return ESP_OK; }
 esp_err_t esp_task_wdt_delete(TaskHandle_t t) { (void)t; return ESP_OK; }
 const char *esp_err_to_name(esp_err_t e) { return e == ESP_OK ? "ESP_OK" : "ESP_FAIL"; }
 
-// figOS's log to the stock printk (0x101BA194 in JX402 1.0.0.73, the call in the thread switch hook): warnings and
-// errors; its info lines (the frame log every 5 s: fps, where a frame's time goes) with FIGOS_LOG=1 at build time
+// figOS's log: info, warnings and errors into its log ring (PSRAM; the console's `logs N` reads it, over BLE too:
+// firmware/wasm.py console "logs 60"), and to the stock printk (0x101BA194 in JX402 1.0.0.73, the call in the thread
+// switch hook, the UART) warnings and errors, its info lines (the frame log every 5 s) too with FIGOS_LOG=1
 void host_log(char level, const char *tag, const char *fmt, ...)
 {
-#ifndef WP2_LOG_INFO
-    if (level != 'W' && level != 'E') return;
-#endif
     if (level == 'D' || level == 'V') return;
     char line[200];
     va_list ap;
     va_start(ap, fmt);
-    vsnprintf(line, sizeof line, fmt, ap);
+    int n = vsnprintf(line, sizeof line, fmt, ap);
     va_end(ap);
+    char ring_line[232];
+    int k = snprintf(ring_line, sizeof ring_line, "%u %c %s: %s", (unsigned)wp2_millis(), level, tag, line);
+    if (n > 0 && k > 0) logring_add(ring_line, k < (int)sizeof ring_line ? (size_t)k : sizeof ring_line - 1);
+#ifndef WP2_LOG_INFO
+    if (level != 'W' && level != 'E') return;
+#endif
     ((void (*)(const char *, ...))0x101BA195)("[figos %c %s] %s\n", level, tag, line);
 }
 

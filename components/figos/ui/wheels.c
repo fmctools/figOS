@@ -124,23 +124,26 @@ static void rrect_outline(const fig_xf_t *f, float x, float y, float W, float H,
 // A wheel as the glass shows it: its disc (r RHO + 44, centred off the glass) cut by the glass's own circle, so the
 // wheel ends where the page ends. Drawn as that lens, not as the whole disc: a page sliding in (the Clock's Alarm) moves as
 // one piece, its wheels never reaching over the page beside it.
+typedef struct { float gx, gy, gr, wx, wr; } lens_t;
+static bool lens_rows(void *ctx, float y, float *x0, float *x1)
+{
+    const lens_t *l = ctx;
+    float dy = y - l->gy, g2 = l->gr * l->gr - dy * dy, w2 = l->wr * l->wr - dy * dy;
+    if (g2 <= 0 || w2 <= 0) return false;
+    float g = sqrtf(g2), w = sqrtf(w2);
+    *x0 = fmaxf(l->gx - g, l->wx - w); *x1 = fminf(l->gx + g, l->wx + w);
+    return *x1 > *x0;
+}
+// Filled by rows (each the two circles' spans intersected: exact, and plain fills inside), not as a polygon: the polygon
+// fill cost 85 ms a frame for the two on the CMF Watch Pro 2 (2026-12-21)
 static void wheel_shape(const fig_xf_t *f, int side, fig_color_t c, float a)
 {
-    const float R = RHO + 44, G = CC - 1, sg = side ? 1.0f : -1.0f, wx = CC + sg * DX;
-    const float px = CC + sg * (G - (G + R - DX) / 2), py = CC;          // a point inside both: the lens's middle
-    enum { N = 96 };
-    float pts[2 * N];
-    for (int i = 0; i < N; i++) {
-        float t = i * 2 * PI_F / N, ux = cosf(t), uy = sinf(t), best = 1e9f;
-        const float cx[2] = { CC, wx }, rr[2] = { G, R };
-        for (int k = 0; k < 2; k++) {                                     // where the ray from the middle leaves each disc
-            float ox = px - cx[k], oy = py - CC, b = ox * ux + oy * uy, q = ox * ox + oy * oy - rr[k] * rr[k];
-            float d = -b + sqrtf(fmaxf(0, b * b - q));
-            if (d < best) best = d;
-        }
-        pts[2 * i] = FIG_X(f, px + ux * best); pts[2 * i + 1] = FIG_Y(f, py + uy * best);
-    }
-    fig_gfx_fill_poly(pts, N, c, a);
+    const float R = RHO + 44, G = CC - 1, sg = side ? 1.0f : -1.0f;
+    lens_t l = { FIG_X(f, CC), FIG_Y(f, CC), G * f->k, FIG_X(f, CC + sg * DX), R * f->k };
+    const float h[] = { l.gx, l.gy, l.gr, l.wx, l.wr, c.r, c.g, c.b, a };
+    gfx_hash_f(152, h, sizeof h / sizeof h[0]);
+    if (gfx_probing()) return;
+    shape_fill_rows(l.gy - l.gr - 1, l.gy + l.gr + 1, lens_rows, &l, c, a);
 }
 
 // pass: 0 inside the box, 1 above it, 2 below it (each clipped to its window: a row wholly in another is skipped)

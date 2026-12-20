@@ -11,6 +11,8 @@ enum { WP2_TOUCH_DOWN = 1, WP2_TOUCH_UP = 2, WP2_CROWN = 3, WP2_BUTTON = 4, WP2_
 struct wp2_event { uint8_t kind, pad; int16_t x, y, delta; };
 
 uint32_t wp2_millis(void);
+// figOS's thread asleep for ms, the stock's threads running (console output waiting for the BLE outbox)
+void wp2_sleep(uint32_t ms);
 // waits up to timeout_ms for the next input event; false on a timeout
 bool wp2_event(uint32_t timeout_ms, struct wp2_event *ev);
 // seconds since 1970 UTC, or -1 before the phone set the clock
@@ -42,6 +44,11 @@ int wp2_file_remove(const char *path);
 // too small), and one to it (1..128 bytes: 0 queued, < 0 no host listening or the outbox full)
 int wp2_link_recv(void *buf, uint32_t cap);
 int wp2_link_send(const void *data, uint32_t len);
+// the console's sramtest: the UI thread runs code(arg) twice where it is linked and twice from a copy of its first len
+// bytes on its own stack, timing the second of each (false: one under way, or len too long); the result is [PSRAM ms,
+// copy ms, the copy's address] once it ran
+bool wp2_bench_start(uint32_t code, uint32_t len, uint32_t arg);
+bool wp2_bench_result(uint32_t out[3]);
 // the phone connected over Bluetooth (the stock's link flag)
 bool wp2_phone_link(void);
 // the stock's newest notification (its message list entry, 252 B: +1 app type, +8 title, +0x44 text) when it arrived

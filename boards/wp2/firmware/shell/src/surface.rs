@@ -20,6 +20,16 @@ pub static REPAUSE: AtomicBool = AtomicBool::new(false);
 static RGB_PX: AtomicU32 = AtomicU32::new(0);
 static RGB_AREA: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
 static MESSAGE_PENDING: AtomicBool = AtomicBool::new(false);
+// timing of the send (console `fps`): frames, ms queued before the post, in sync_psram, in the rest of the post, and
+// from the post until the composer let go of the frame (as figOS's polling saw it)
+static ST: [AtomicU32; 5] = [const { AtomicU32::new(0) }; 5];
+static T_QUEUED: AtomicU32 = AtomicU32::new(0);
+static T_POSTED: AtomicU32 = AtomicU32::new(0);
+fn st_add(i: usize, v: u32) { ST[i].fetch_add(v, Ordering::Relaxed); }
+#[unsafe(no_mangle)]
+extern "C" fn wp2_surface_stats(out: *mut u32) {
+    for i in 0..5 { unsafe { out.add(i).write(ST[i].swap(0, Ordering::Relaxed)) } }
+}
 
 fn at<T: Copy>(off: u32) -> T {
     unsafe { ((SURFACE.load(Ordering::Relaxed) + off) as *const T).read_volatile() }
@@ -61,6 +71,7 @@ pub fn queue(px: u32, area: [i16; 4]) -> i32 {
     }
     RGB_AREA[0].store((x0 as u16 as u32) | (y0 as u16 as u32) << 16, Ordering::Relaxed);
     RGB_AREA[1].store((x1 as u16 as u32) | (y1 as u16 as u32) << 16, Ordering::Relaxed);
+    T_QUEUED.store(crate::millis(), Ordering::Relaxed);
     RGB_PX.store(px, Ordering::Release);
     // at most one wakeup queued; the UI timer posts the frame anyway if the message is lost. The stock send raises
     // the caller's priority for the whole post and takes a queue slot without waiting (cmf-watch-sdk display.rs).
@@ -75,7 +86,12 @@ pub fn queue(px: u32, area: [i16; 4]) -> i32 {
 
 /// App thread: the queued frame is not posted yet, or the composer still reads the last one.
 pub fn busy() -> bool {
-    RGB_PX.load(Ordering::Acquire) != 0 || posting()
+    let b = RGB_PX.load(Ordering::Acquire) != 0 || posting();
+    let t = T_POSTED.load(Ordering::Relaxed);
+    if !b && t != 0 && T_POSTED.swap(0, Ordering::Relaxed) == t {
+        st_add(4, crate::millis().wrapping_sub(t));
+    }
+    b
 }
 
 /// UI thread: the view's FRAME_READY message.
@@ -99,7 +115,13 @@ pub fn tick() {
         return;
     }
     let (a, b) = (RGB_AREA[0].load(Ordering::Relaxed), RGB_AREA[1].load(Ordering::Relaxed));
+    let t0 = crate::millis();
+    st_add(0, 1);
+    st_add(1, t0.wrapping_sub(T_QUEUED.load(Ordering::Relaxed)));
     post_rgb(px, [a as i16, (a >> 16) as i16, b as i16, (b >> 16) as i16]);
+    let t2 = crate::millis();
+    st_add(3, t2.wrapping_sub(t0));
+    T_POSTED.store(t2 | 1, Ordering::Relaxed);
     RGB_PX.store(0, Ordering::Release);
 }
 
@@ -169,7 +191,9 @@ fn restore() {
 fn post_rgb(px: u32, area: [i16; 4]) {
     let s = SURFACE.load(Ordering::Relaxed);
     let (y0, y1) = (area[1] as u32, area[3] as u32 + 1);
+    let t = crate::millis();
     sync_psram((px + y0 * 466 * 3) as *mut u8, (y1 - y0) * 466 * 3);
+    st_add(2, crate::millis().wrapping_sub(t));
     // the dirty box emptied: the stock copies nothing into the back buffer
     unsafe { ((s + 8) as *mut [i16; 4]).write_volatile([466, 466, 0, 0]) };
     if stock!(SURFACE_BEGIN_FRAME, fn(u32) -> i32)(s) != 0 {

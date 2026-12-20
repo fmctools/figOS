@@ -14,6 +14,7 @@ macro_rules! stock {
 }
 
 mod audio;
+mod bench;
 mod motor;
 mod surface;
 
@@ -364,6 +365,7 @@ extern "C" fn tick(_timer: *mut c_void) {
     pause_tick();
     hang_tick();
     surface::tick();
+    bench::tick();
     motor::watchdog();
     audio::tick(RUNNING.load(Ordering::Acquire) && !motor::PAUSED.load(Ordering::Relaxed));
     wake(KEEP_ON.load(Ordering::Relaxed) && RUNNING.load(Ordering::Acquire) && !motor::PAUSED.load(Ordering::Relaxed));
@@ -476,6 +478,12 @@ fn park() -> ! {
 #[unsafe(no_mangle)]
 extern "C" fn wp2_millis() -> u32 {
     millis()
+}
+
+// figOS's thread asleep for ms (the stock's threads run meanwhile); from any context of figOS's, its scheduler's too
+#[unsafe(no_mangle)]
+extern "C" fn wp2_sleep(ms: u32) {
+    sleep(ms)
 }
 
 #[unsafe(no_mangle)]

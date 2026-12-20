@@ -21,6 +21,9 @@ LABEL = "figos"
 # msgbox 267 ("Paired") closing (ev 26/27) enters the stock clock: over figOS's view 16 that rebuilds the view cache
 # and leaves no view at all; without the call the popup closes onto what was under it
 PAIRED_CLOSE_CLOCK, CLOCK_ENTER = 0x100680C4, 0x1005DAAC
+# a daily goal met (steps, calories, the third goal, stand hours): the goal check 0x100C9BD4 opens GOAL_COMPLETE
+# (msgbox 0x103) with `bl 0x101B9EEE` (msgbox_cache_popup); without the call figOS shows it (board.c goal_note)
+GOAL_POPUPS, MSGBOX_POPUP = (0x100C9C20, 0x100C9C4A, 0x100C9C78, 0x100C9CAA), 0x101B9EEE
 # the stub's version Companion reads (wp2-core layout.rs STUB_VERSION): the OTA's version code by default
 STUB_VERSION = int(re.search(r"pub const STUB_VERSION: u32 = (\d+);",
                              (HERE / "cmf-watch-sdk/fw/wp2-core/src/layout.rs").read_text())[1])
@@ -46,6 +49,8 @@ def main() -> None:
                          res_e_version=firmware.res_e_version(res_e))
     app = bytearray(app)
     firmware.put(app, PAIRED_CLOSE_CLOCK, firmware.thumb_bl(PAIRED_CLOSE_CLOCK, CLOCK_ENTER), firmware.NOP_W)
+    for at in GOAL_POPUPS:
+        firmware.put(app, at, firmware.thumb_bl(at, MSGBOX_POPUP), firmware.NOP_W)
     firmware.fix_acth(app)
     firmware.check_acth(app)
     (OUT / "app-wp2.bin").write_bytes(app)

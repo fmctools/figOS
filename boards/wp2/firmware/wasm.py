@@ -4,7 +4,7 @@ The lines are figOS's console's `app` command (components/figos/sys/wasm_apps.c)
 answers ("@OK", "@ERR", "@APP" lines) come back as EVENTs (boards/wp2 board.c link_poll, syscalls.c _write).
 
   uv run --project boards/wp2/firmware/cmf-watch-sdk python boards/wp2/firmware/wasm.py \\
-      [--address ADDR | --hci-port N] install APP.wasm | remove ID | list
+      [--address ADDR | --hci-port N] install APP.wasm | remove ID | list | console LINE
 """
 import argparse
 import asyncio
@@ -58,6 +58,24 @@ async def listing(s) -> str:
     return "\n".join(out[1:])                           # (the first is "@OK app list")
 
 
+async def console(s, line: str) -> str:
+    """Any line of figOS's console (sramtest, fps, …): its "@" answers until 5 s pass without one (40 s for the first)."""
+    await channel.send(s, line.encode())
+    out, wait = [], 40
+    while True:
+        try:
+            msg = await channel.recv(s, timeout=wait)
+        except TimeoutError:
+            break
+        text = (channel.text(msg.data) or "").strip()
+        if text:
+            out.append(text)
+            wait = 5
+    if not out:
+        raise RuntimeError("no answer")
+    return "\n".join(out)
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--address")
@@ -66,11 +84,12 @@ def main() -> int:
     sub.add_parser("install").add_argument("wasm", type=Path)
     sub.add_parser("remove").add_argument("id")
     sub.add_parser("list")
+    sub.add_parser("console").add_argument("line", help='a console line, e.g. "sramtest" or "fps"')
     a = p.parse_args()
     if (a.address is None) == (a.hci_port is None):
         p.error("give --address (a watch) or --hci-port (the emulator)")
     act = {"install": lambda s: install(s, a.wasm.read_bytes()), "remove": lambda s: remove(s, a.id),
-           "list": listing}[a.cmd]
+           "list": listing, "console": lambda s: console(s, a.line)}[a.cmd]
     try:
         print(asyncio.run(wp2.with_watch(a, act, resume=True)))
     except (RuntimeError, channel.NoApp, TimeoutError) as e:

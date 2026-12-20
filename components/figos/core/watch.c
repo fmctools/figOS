@@ -28,6 +28,7 @@ __attribute__((weak)) bool board_media(fig_media_t *out) { (void)out; return fal
 __attribute__((weak)) bool board_media_cmd(fig_media_cmd_t cmd) { (void)cmd; return false; }
 __attribute__((weak)) bool board_weather(fig_weather_t *out) { (void)out; return false; }
 __attribute__((weak)) void board_vibrate(float strength, int ms) { (void)strength; (void)ms; }
+__attribute__((weak)) int board_raise_wake(int set) { (void)set; return -1; }
 // (board_phone_link's weak default is sys/qs.c's)
 
 #define HOLDS 8                          // apps holding one sensor at once

@@ -130,3 +130,6 @@ bool board_media_cmd(fig_media_cmd_t cmd);
 bool board_weather(fig_weather_t *out);
 /// The motor at strength 0…1 for ms, then off by itself (the board turns it off, even with figOS paused).
 void board_vibrate(float strength, int ms);
+/// The system's raise to wake (a watch's own: the panel lights when the wrist turns up, and figOS wakes with it): set
+/// < 0 reads it, 0 or 1 sets it; −1 when the board has none. Weak default −1.
+int board_raise_wake(int set);

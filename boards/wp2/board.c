@@ -109,6 +109,34 @@ static void post(uint8_t *e, bool live)
     else fig_note_keep(t, text, (time_t)(e[4] | e[5] << 8 | e[6] << 16 | (uint32_t)e[7] << 24));   // (UTC seconds)
 }
 
+// A daily goal met: the stock's goal check (0x100C9BD4) opens no popup in this firmware (pack.py GOAL_POPUPS); it
+// still sets the goal's byte in 0x38048D0E ([0] steps, [2] calories, [3] the third goal, [4] stand hours: 1 once met
+// today) and fills 0x38019D54 (u8 kind, u32 goal at +4, u32 value at +8). A byte gone 0 → 1 becomes an entry for
+// notes_poll, as a phone message is; the first look only notes them.
+static bool goal_note(uint8_t *e)
+{
+    static const char *const WHAT[5] = { "%u steps", NULL, "%u kcal", "Activity goal: %u", "Stood %u hours" };
+    static uint8_t was[5];
+    static bool started;
+    const volatile uint8_t *f = (const volatile uint8_t *)0x38048D0E;
+    int hit = -1;
+    for (int i = 0; i < 5; i++) {
+        if (WHAT[i] && f[i] && !was[i] && started) hit = i;
+        was[i] = f[i];
+    }
+    started = true;
+    if (hit < 0) return false;
+    uint32_t goal;
+    memcpy(&goal, (const void *)(0x38019D54 + 4), 4);
+    memset(e, 0, 252);
+    e[1] = 0xFF;                                        // no app type of the stock's: the title alone
+    int64_t now = wp2_unix_time();
+    memcpy(e + 4, &now, 4);
+    snprintf((char *)e + 8, 0x3C, "Goal reached");
+    snprintf((char *)e + 0x44, 120, WHAT[hit], (unsigned)goal);
+    return true;
+}
+
 // true when it posted a card (the frame loop should draw it)
 static bool notes_poll(void)
 {
@@ -128,10 +156,11 @@ static bool notes_poll(void)
         started = true;
         for (int r = 10; r >= 1; r--) if (wp2_message(r, e) && e[1] != HEALTH) post(e, false);
     }
-    if (pending || !wp2_note(e) || e[1] == HEALTH) return false;
+    if (pending || !((wp2_note(e) && e[1] != HEALTH) || goal_note(e))) return false;
     uint32_t dnd = 0;
     ((int (*)(uint32_t *))0x100E16A1)(&dnd);            // ux2sys 9: do-not-disturb now (all day or its hours)
-    if (dnd) { post(e, false); return false; }
+    extern bool fig_dnd(void);                          // figOS's own, from quick settings
+    if (dnd || fig_dnd()) { post(e, false); return false; }
     // the panel on: a full wake lock under the message box's id 0x105 (0x101B59A8, as wp2_keep_screen_on;
     // its release 0x100C1858 restarts the auto-sleep time), the stock's late-resume then RESUMEs figOS
     ((void (*)(uint32_t))0x101B59A9)(0x105);
@@ -186,6 +215,67 @@ static bool link_poll(void)
 #define PKG_HEAD 64
 static bool pkg_due = true;
 static void pkg_cmd(const char *a, const char *rest) { (void)a; (void)rest; pkg_due = true; }
+
+// ----- the console's sramtest and fps (firmware/wasm.py console …): is figOS's drawing slowed by its code being in
+// PSRAM, fetched through the cache the frame also streams through? One blend loop, as a span fill does over a whole
+// frame, timed from the image and from a copy in the UI thread's stack (firmware/shell/src/bench.rs) -----
+struct bench { uint8_t *px; uint32_t n; uint32_t reps; };
+#define BENCH_COPY 512                     // bytes of bench_blend copied: its code and literal pool (arm-none-eabi-nm -S)
+// no calls out (it runs from a copy, where a bl would land elsewhere): no memset/memcpy made of its loops
+__attribute__((noinline, used, section(".text.wp2bench"), optimize("no-tree-loop-distribute-patterns")))
+static void bench_blend(const struct bench *b)
+{
+    for (uint32_t r = 0; r < b->reps; r++) {
+        uint8_t *p = b->px, *e = b->px + b->n;
+        uint32_t a = 96 + r, ia = 256 - a;
+        for (; p < e; p += 3) {
+            p[0] = (uint8_t)((p[0] * ia + 0xD9 * a) >> 8);
+            p[1] = (uint8_t)((p[1] * ia + 0x77 * a) >> 8);
+            p[2] = (uint8_t)((p[2] * ia + 0x57 * a) >> 8);
+        }
+    }
+}
+static void sramtest_cmd(const char *a, const char *rest)
+{
+    (void)rest;
+    static struct bench b;
+    b.reps = a && atoi(a) > 0 ? (uint32_t)atoi(a) : 4;
+    b.n = FIG_W * FIG_H * 3;                                       // a whole frame: more than any cache holds
+    b.px = heap_caps_malloc(b.n, MALLOC_CAP_SPIRAM);
+    if (!b.px) { printf("@ERR sramtest: no memory for a frame\n"); return; }
+    memset(b.px, 0x40, b.n);
+    boost(true);                                                   // the clock figOS draws at (given back 1 s after)
+    drew_at = wp2_millis() | 1;
+    uint32_t r[3];
+    if (!wp2_bench_start((uint32_t)(uintptr_t)bench_blend, BENCH_COPY, (uint32_t)(uintptr_t)&b)) {
+        printf("@ERR sramtest: busy\n");
+    } else {
+        // ponytail: figOS's frame loop waits here (a test command; the UI thread is blocked while it runs anyway)
+        uint32_t until = wp2_millis() + 30000;
+        while (!wp2_bench_result(r) && (int32_t)(until - wp2_millis()) > 0) vTaskDelay(10);
+        if ((int32_t)(until - wp2_millis()) <= 0) printf("@ERR sramtest: no answer from the UI thread\n");
+        else printf("@SRAM image %lu ms, copy %lu ms (copy at 0x%08lx; %lu passes over %lu KB)\n", (unsigned long)r[0],
+                    (unsigned long)r[1], (unsigned long)r[2], (unsigned long)b.reps, (unsigned long)(b.n / 1024));
+    }
+    heap_caps_free(b.px);
+}
+// `fps` twice: the frames figOS sent between the two (swipe, open the launcher meanwhile)
+static void fps_cmd(const char *a, const char *rest)
+{
+    (void)a; (void)rest;
+    extern uint32_t wp2_frames;
+    static uint32_t f0, t0;
+    uint32_t f = wp2_frames, t = wp2_millis();
+    if (t0 && t != t0) printf("@FPS %.1f (%lu frames in %.1f s)\n", (f - f0) * 1000.0 / (t - t0), (unsigned long)(f - f0), (t - t0) / 1000.0);
+    else printf("@FPS counting: send fps again\n");
+    extern void wp2_surface_stats(uint32_t out[5]);
+    uint32_t s[5];
+    wp2_surface_stats(s);
+    if (t0 && s[0]) printf("@SEND per frame ms: queued %.1f, cache sync %.1f, post %.1f, composer %.1f (%lu posts)\n",
+                           (double)s[1] / s[0], (double)s[2] / s[0], (double)(s[3] - s[2]) / s[0], (double)s[4] / s[0],
+                           (unsigned long)s[0]);
+    f0 = f; t0 = t;
+}
 static void pkg_poll(void)
 {
     if (!pkg_due) return;
@@ -304,7 +394,9 @@ void wp2_input_poll(uint32_t timeout_ms)
         case WP2_BUTTON: in.button_until = wp2_millis() + BUTTON_HOLD_MS; break;
         case WP2_PAUSE: in.paused = true; boost(false); break;
         // the stock drew over the panel meanwhile (or LVGL refreshed the view): every pixel again, nothing kept
-        case WP2_RESUME: in.paused = false; boost(true); gfx_invalidate(); break;
+        // the panel on again: a raise of the wrist (with the AOD on, figOS wakes as the AOD ends), a tap or the button
+        // the stock read, a popup gone; figOS's own lock ends with it, or the stock's lit panel shows its black
+        case WP2_RESUME: in.paused = false; boost(true); gfx_invalidate(); { extern void fig__wake_now(void); fig__wake_now(); } break;
         }
     }
 }
@@ -424,7 +516,14 @@ static void emoji_load(void)
     if (emoji_ix) text_emoji_source(&SRC);
 }
 
-void board_init(void) { boost(true); emoji_load(); fig_console_add("pkg", pkg_cmd); }
+void board_init(void)
+{
+    boost(true);
+    emoji_load();
+    fig_console_add("pkg", pkg_cmd);
+    fig_console_add("sramtest", sramtest_cmd);
+    fig_console_add("fps", fps_cmd);
+}
 int board_led_count(void) { return 0; }
 void board_leds(const uint8_t *rgb, int n) { (void)rgb; (void)n; }
 void *board_i2c(void) { return NULL; }
@@ -476,6 +575,13 @@ esp_codec_dev_handle_t board_mic(void) { return NULL; }
 #define UX2SYS_SET 0x100E07B9               // (prop, const u32 *in)
 #define UX2SYS_GET 0x100E082D               // (prop, out): by value, or a pointer as its first u32
 static void prop_set(uint32_t id, uint32_t v) { ((int (*)(uint32_t, const uint32_t *))UX2SYS_SET)(id, &v); }
+static uint32_t prop_u32(uint32_t id);
+// the stock's raise to wake: ux2sys 0x77 (setter 0x100E1838: user block +0x35, the "handup" algorithm on or off)
+int board_raise_wake(int set)
+{
+    if (set >= 0) prop_set(0x77, set ? 1 : 0);
+    return prop_u32(0x77) ? 1 : 0;
+}
 static void prop_get(uint32_t id, void *out) { ((uint32_t (*)(uint32_t, void *))UX2SYS_GET)(id, out); }
 static uint32_t prop_u32(uint32_t id) { uint32_t v[2] = { 0, 0 }; prop_get(id, v); return v[0]; }
 static uint8_t peek8(uint32_t a) { return *(volatile const uint8_t *)a; }
@@ -847,6 +953,8 @@ float audio_level(void) { return liveLevel; }
 bool audio_speaking(void) { return speechOn || outAt < outN; }
 void audio_tone(void)                            // the speaker check: 660 then 880 Hz, 250 ms each
 {
+    static bool booted;                          // not at start (os.c calls it once there): a watch chiming at every
+    if (!booted) { booted = true; return; }      // boot sounds like a notification; the console's `tone` still plays
     if (recOn || !out_room(0)) return;
     outAt = outN = 0;
     for (int k = 0; k < 2 && out_room(AUDIO_RATE / 4); k++)

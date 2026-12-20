@@ -158,7 +158,7 @@ bool recovery_policy_apps_healthy(fig_sysrec_t *r)
 // The keys Reset app data keeps: the device's own settings and Wi-Fi. Everything else in the settings' namespace is
 // an app's (nts.*, tmr.*, t48.*, …). A new system key belongs here, or that reset erases it. A product built with
 // figOS that keeps settings of its own there (a server's address, an account) keeps them with recovery_product_key.
-static const char *const SYSTEM_KEYS[] = { "ssid", "pass", "ssid.1", "pass.1", "ssid.2", "pass.2", "ssid.3", "pass.3", "name", "bright", "vol", "face",
+static const char *const SYSTEM_KEYS[] = { "ssid", "pass", "ssid.1", "pass.1", "ssid.2", "pass.2", "ssid.3", "pass.3", "name", "bright", "vol", "dnd", "face",
     "face.app", "fc.col", "launcher", "scr.off", "pm", "pm.ps", "pm.listen", "tz", "place.lat", "place.lon",
     "place.name", "imu.axes", "seed", "pclk", "pio", "te", "fps", "dbg.grid", "tour.done", NULL };
 // This weak definition keeps none; a product's own definition replaces it.

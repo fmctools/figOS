@@ -19,3 +19,24 @@ wait 0.8
 drag 233 18 233 260 0.3
 wait 0.8
 shot qs-over-opted-in-app
+# Do not disturb (the last tile): a notification goes into the list only, no card
+home
+wait 1.0
+drag 233 18 233 260 0.3
+wait 0.8
+tap 361 272
+wait 0.6
+expect setting dnd 1
+shot qs-dnd-on
+press top
+wait 0.8
+notify timer Quiet one|kept, not shown
+wait 0.5
+expect no-text Quiet one
+drag 233 18 233 260 0.3
+wait 0.8
+tap 361 272
+wait 0.6
+expect setting dnd 0
+press top
+wait 0.8

@@ -9,6 +9,10 @@ void fig_volume_set(int v);
 /// The same without storing it (a slider being dragged: it stores on release).
 void fig_volume_preview(int v);
 void fig_mute_toggle(void);
+/// Do not disturb ("dnd", quick settings): a notification goes into the list only, no card, sound or buzz (alarms
+/// and timers still ring, as Wear's).
+bool fig_dnd(void);
+void fig_dnd_set(bool on);
 int fig_brightness(void);
 void fig_brightness_set(int v);
 void fig_brightness_preview(int v);

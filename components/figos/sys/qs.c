@@ -22,7 +22,7 @@ static const tile_t TILES[] = {
     { FIG_ICON_LIGHT_MODE, FIG_ICON_LIGHT_MODE, "Brightness" },
     { FIG_ICON_VOLUME_OFF, FIG_ICON_VOLUME_OFF, "Mute" },
     { FIG_ICON_SETTINGS, FIG_ICON_SETTINGS, "Settings" },
-    { FIG_ICON_INFO, FIG_ICON_INFO, "About" },
+    { FIG_ICON_DO_NOT_DISTURB, FIG_ICON_DO_NOT_DISTURB, "Do not disturb" },   // (About: Settings › About)
 };
 #define NTILES (int)(sizeof TILES / sizeof TILES[0])
 static fig_spring_t tileR[NTILES];
@@ -46,6 +46,7 @@ static bool tile_on(int i)
     case 0: return board_phone_link();
     case 1: return false;                               // (Lights, as Volume: its level behind the icon)
     case 3: return !quiet() && fig_volume() == 0;
+    case 5: return fig_dnd();
     default: return false;
     }
 }
@@ -117,7 +118,7 @@ static void qs_press(float x, float y, bool down)
     batPressed = down && fig_has(FIG_HW_BATTERY) && x >= 163 && x < 303 && y >= 58 && y < 106;
 }
 
-extern const fig_screen_t FIG_SCREEN_BATTERY, FIG_SCREEN_VOLUME, FIG_SCREEN_BRIGHTNESS, FIG_SCREEN_ABOUT;
+extern const fig_screen_t FIG_SCREEN_BATTERY, FIG_SCREEN_VOLUME, FIG_SCREEN_BRIGHTNESS;
 
 static void qs_tap(float x, float y)
 {
@@ -138,7 +139,7 @@ static void qs_tap(float x, float y)
     }
     case 3: fig_mute_toggle(); if (fig_volume()) fig_sfx(FIG_SFX_CLICK); break;
     case 4: fig_nav_push(&FIG_SCREEN_SETTINGS, FIG_ENTER_PUSH); break;
-    case 5: fig_nav_push(&FIG_SCREEN_ABOUT, FIG_ENTER_PUSH); break;
+    case 5: fig_dnd_set(!fig_dnd()); break;
     }
 }
 

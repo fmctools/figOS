@@ -11,6 +11,7 @@
 #include "fig_clock.h"
 #include "esp_heap_caps.h"
 #include "fig_notify.h"
+#include "fig_device.h"
 #include "figos.h"
 #include "fig_list_detail.h"
 #include "widgets.h"
@@ -116,6 +117,7 @@ static struct {
 void fig_notify_with(const fig_app_t *app, const char *title, const char *text, void (*on_tap)(void *data), const void *data, int n)
 {
     keep(app, title, text, on_tap, NULL, data, n);
+    if (fig_dnd()) return;                // do not disturb: the list only
     N.app = app; N.id = nextId - 1;
     snprintf(N.title, sizeof N.title, "%s", title ? title : "");
     snprintf(N.text, sizeof N.text, "%s", text ? text : "");

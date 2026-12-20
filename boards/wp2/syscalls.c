@@ -34,8 +34,9 @@ int _lseek(int fd, int off, int how) { (void)fd; (void)off; (void)how; errno = E
 int _open(const char *path, int flags, int mode) { (void)path; (void)flags; (void)mode; errno = ENOENT; return -1; }
 int _read(int fd, char *buf, int n) { (void)fd; (void)buf; (void)n; return 0; }
 // stdout's "@…" lines (the console's answers: @OK, @ERR, @APP) go to the BLE host, one message a line, cut at 128
-// bytes; everything else goes nowhere. Dropped when no host listens or the outbox is full (4 messages), so not
-// "@OK app data": one a piece, they filled it and the next command's answers were lost (`app end` says if all came).
+// bytes; everything else goes nowhere. Not "@OK app data": one a piece, they filled the outbox (4 messages) and the
+// next command's answers were lost (`app end` says if all came). A full outbox is waited out (up to 2 s a line: `logs
+// 80` sent 3 of its lines before), a host that isn't listening drops the line.
 int _write(int fd, const char *buf, int n)
 {
     static char line[128];
@@ -44,7 +45,8 @@ int _write(int fd, const char *buf, int n)
     (void)fd;
     for (int i = 0; i < n; i++) {
         if (buf[i] == '\n') {
-            if (len && line[0] == '@' && !(len > 12 && !memcmp(line, "@OK app data", 12))) wp2_link_send(line, (uint32_t)len);
+            if (len && line[0] == '@' && !(len > 12 && !memcmp(line, "@OK app data", 12)))
+                for (int t = 0; wp2_link_send(line, (uint32_t)len) == -11 && t < 400; t++) wp2_sleep(5);   // -11: full
             len = 0;
             drop = false;
         } else if (len < (int)sizeof line && !drop) line[len++] = buf[i];
