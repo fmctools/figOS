@@ -41,3 +41,5 @@ bool wp2_phone_link(void);
 // the stock's newest notification (its message list entry, 252 B: +1 app type, +8 title, +0x44 text) when it arrived
 // since the last call; the first call only notes the newest
 bool wp2_note(uint8_t entry[252]);
+// the stock's message list entry of this recency (1 the newest … 10), false when none
+bool wp2_message(int rank, uint8_t entry[252]);

@@ -47,6 +47,12 @@ static void keep(const fig_app_t *app, const char *title, const char *text, void
     nrecs++; unread++; version++;
 }
 
+void fig_note_keep(const char *title, const char *text, time_t wall)
+{
+    keep(NULL, title, text, NULL, NULL, NULL, 0);
+    if (recs && nrecs && wall) recs[0].n.wall = wall;
+}
+
 int fig_notes_count(void) { return nrecs; }
 const fig_note_t *fig_note_at(int i) { return i >= 0 && i < nrecs ? &recs[i].n : NULL; }
 int fig_note_find(uint32_t id) { for (int i = 0; i < nrecs; i++) if (recs[i].n.id == id) return i; return -1; }
