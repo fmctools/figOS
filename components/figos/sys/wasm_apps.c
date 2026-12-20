@@ -16,6 +16,7 @@
 // An app is listed only through its manifest, so a cut before it leaves chunks no manifest names: swept at the next
 // boot, never listed or run. A reinstall writes a new GEN and switches the manifest in one record; the old chunks go
 // after (or at the next boot's sweep). Loading checks the size and the CRC: a damaged module is never run.
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -61,8 +62,11 @@ typedef struct {
     uint8_t bg;                            // it exports frame() or start(): loaded at boot, not only when opened
     char id[FIG_WASM_ID_MAX + 1];
     char name[24];
-} manifest_t;
+    uint32_t version;                      // the store's build number (a WP2A header's u32 at 0x20); 0: none given
+} manifest_t;                              // (appended: a record written before it is shorter, and reads as version 0)
 #define MAGIC 0x31415746u
+#define MANIFEST_V0 offsetof(manifest_t, version)   // the record's size before the version
+_Static_assert(MANIFEST_V0 == 64, "the manifest's fields before the version keep their places");
 
 typedef struct {
     bool used;
@@ -663,6 +667,15 @@ static void ckey(char k[FSTORE_KEY], const char *id, uint32_t gen, int n)   // "
     snprintf(k, FSTORE_KEY, "c.%.15s.%08lx.%03u", id, (unsigned long)gen, (unsigned)n % 1000u);
 }
 static int nchunks(uint32_t size) { return (int)((size + CHUNK - 1) / CHUNK); }
+/// A manifest from flash: today's record, or one written before the version (version 0). false: none, or not one.
+static bool manifest_get(const char *key, manifest_t *m)
+{
+    memset(m, 0, sizeof *m);
+    int n = fstore_get(store(), OWNER, key, m, sizeof *m);
+    if ((n != (int)sizeof *m && n != (int)MANIFEST_V0) || m->magic != MAGIC) return false;
+    if (n == (int)MANIFEST_V0) m->version = 0;
+    return true;
+}
 
 /// The module's bytes, read and checked (size and CRC against the manifest). NULL: missing or damaged.
 static uint8_t *module_read(const manifest_t *m)
@@ -818,7 +831,7 @@ static void sweep(void)
             char mk[FSTORE_KEY];
             manifest_t m;
             mkey(mk, id);
-            if (fstore_get(store(), OWNER, mk, &m, sizeof m) == (int)sizeof m && m.magic == MAGIC && m.gen == gen
+            if (manifest_get(mk, &m) && m.gen == gen
                 && atoi(strrchr(L.keys[i], '.') + 1) < nchunks(m.size)) keep = true;
         }
         if (!keep) memcpy(L.keys[stale++], L.keys[i], FSTORE_KEY);
@@ -852,7 +865,7 @@ void fig__wasm_boot(void)
     int n = keys_of("a.", &L);
     for (int i = 0; i < n; i++) {
         manifest_t m;
-        if (fstore_get(store(), OWNER, L.keys[i], &m, sizeof m) != (int)sizeof m || m.magic != MAGIC) continue;
+        if (!manifest_get(L.keys[i], &m)) continue;
         m.id[FIG_WASM_ID_MAX] = 0; m.name[sizeof m.name - 1] = 0;
         if (!id_ok(m.id) || strcmp(L.keys[i] + 2, m.id) || slot_find(m.id) || native_id(m.id)) continue;
         // a quarantined app isn't loaded, so one that faults at boot can't start a restart loop (recovery.h)
@@ -886,7 +899,7 @@ extern bool fig__wasm_cut(int step);
 #else
 #define CUT(step) false
 #endif
-const char *fig__wasm_install(const uint8_t *bytes, uint32_t size, char *id_out, int id_cap)
+const char *fig__wasm_install(const uint8_t *bytes, uint32_t size, uint32_t version, char *id_out, int id_cap)
 {
     if (!S) S = heap_caps_calloc(FIG_WASM_MAX, sizeof *S, MALLOC_CAP_SPIRAM);
     fstore_t *st = store();
@@ -917,6 +930,7 @@ const char *fig__wasm_install(const uint8_t *bytes, uint32_t size, char *id_out,
     }
     // the chunks under a new generation, then the manifest: one record, the moment it's installed
     m.magic = MAGIC;
+    m.version = version;
     m.size = size;
     m.crc = esp_rom_crc32_le(0, bytes, size);
     m.gen = (old ? old->m.gen + 1 : 1) ^ (m.crc & 0xffff0000u);
@@ -959,7 +973,7 @@ const char *fig__wasm_install(const uint8_t *bytes, uint32_t size, char *id_out,
         old->m = m;
         old->damaged = false;
         old->app.name = old->m.name; old->app.icon = old->m.icon; old->app.seed = old->m.seed;
-        ESP_LOGI(TAG, "%s: updated (%lu bytes)", m.id, (unsigned long)size);
+        ESP_LOGI(TAG, "%s: updated (%lu bytes, v%lu)", m.id, (unsigned long)size, (unsigned long)version);
         if (m.bg) { if (fig_nav_on_stack(&old->scr)) old->loadReq = true; else load(old); }
         return NULL;
     }
@@ -968,7 +982,7 @@ const char *fig__wasm_install(const uint8_t *bytes, uint32_t size, char *id_out,
     s->used = true; s->m = m;
     slot_fill(s);
     if (fig_app_register(&s->app) != FIG_OK) { s->used = false; return "the device holds no more apps"; }
-    ESP_LOGI(TAG, "%s: installed (%lu bytes)", m.id, (unsigned long)size);
+    ESP_LOGI(TAG, "%s: installed (%lu bytes, v%lu)", m.id, (unsigned long)size, (unsigned long)version);
     if (m.bg) load(s);
     return NULL;
 }
@@ -1009,21 +1023,21 @@ int fig__wasm_count(void) { int k = 0; for (int i = 0; S && i < FIG_WASM_MAX; i+
 bool fig__wasm_is(const fig_app_t *a) { return S && a && (const void *)a >= (const void *)S && (const void *)a < (const void *)(S + FIG_WASM_MAX); }
 
 // ----- the console: `app list`, `app remove ID`, and an install in pieces from the computer
-// (`app begin SIZE CRC`, `app data OFFSET BASE64`…, `app end`); the simulator also reads a file: `app file PATH`.
+// (`app begin SIZE CRC [VERSION]`, `app data OFFSET BASE64`…, `app end`); the simulator also reads a file: `app file PATH`.
 // The console's task only gathers; the frame loop installs (flash writes) and says the outcome. -----
 static uint8_t *rx;                       // the module being received (PSRAM)
-static uint32_t rxSize, rxCrc, rxGot;
+static uint32_t rxSize, rxCrc, rxGot, rxVersion;
 static int req;                            // 1 install rx, 2 remove reqId, 3 list: written with release, read with acquire
 #define REQ_SET(v) __atomic_store_n(&req, (v), __ATOMIC_RELEASE)   // (the console's task and the frame loop: two cores)
 #define REQ_GET() __atomic_load_n(&req, __ATOMIC_ACQUIRE)
 static char reqId[FIG_WASM_ID_MAX + 2];
 static int b64v(int c) { return c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26 : c >= '0' && c <= '9' ? c - '0' + 52 : c == '+' ? 62 : c == '/' ? 63 : -1; }
-static void rx_drop(void) { heap_caps_free(rx); rx = NULL; rxSize = rxGot = 0; }
-bool fig__wasm_take(uint8_t *bytes, uint32_t size)
+static void rx_drop(void) { heap_caps_free(rx); rx = NULL; rxSize = rxGot = rxVersion = 0; }
+bool fig__wasm_take(uint8_t *bytes, uint32_t size, uint32_t version)
 {
     if (REQ_GET()) return false;
     rx_drop();
-    rx = bytes; rxSize = rxGot = size;
+    rx = bytes; rxSize = rxGot = size; rxVersion = version;
     REQ_SET(1);
     return true;
 }
@@ -1032,8 +1046,8 @@ void fig__wasm_console(const char *a, const char *rest)
     // (the board passes the first word and the rest; the simulator the whole line in a)
     char line[600];
     snprintf(line, sizeof line, "%s%s%s", a ? a : "", rest ? " " : "", rest ? rest : "");
-    char *w = strtok(line, " "), *x = strtok(NULL, " "), *y = strtok(NULL, " ");
-    if (!w) { printf("@ERR app list|stats ID|remove ID|begin SIZE CRC|data OFFSET BASE64|end\n"); return; }
+    char *w = strtok(line, " "), *x = strtok(NULL, " "), *y = strtok(NULL, " "), *z = strtok(NULL, " ");
+    if (!w) { printf("@ERR app list|stats ID|remove ID|begin SIZE CRC [VERSION]|data OFFSET BASE64|end\n"); return; }
     if (REQ_GET()) { printf("@ERR app busy\n"); return; }
     if (!strcmp(w, "list")) { REQ_SET(3); printf("@OK app list\n"); return; }
     if (!strcmp(w, "stats") && x) {                  // each callback's calls and time since the last `app stats`
@@ -1056,6 +1070,7 @@ void fig__wasm_console(const char *a, const char *rest)
     if (!strcmp(w, "begin") && x && y) {
         rx_drop();
         rxSize = (uint32_t)strtoul(x, NULL, 10); rxCrc = (uint32_t)strtoul(y, NULL, 16);
+        rxVersion = z ? (uint32_t)strtoul(z, NULL, 10) : 0;          // the store's build number (decimal); none: 0
         if (!rxSize || rxSize > FIG_WASM_SIZE_MAX) { printf("@ERR app begin: it's bigger than an app may be (256 KB)\n"); rxSize = 0; return; }
         rx = heap_caps_malloc(rxSize, MALLOC_CAP_SPIRAM);
         if (!rx) { printf("@ERR app begin: no memory\n"); rxSize = 0; return; }
@@ -1102,7 +1117,7 @@ void fig__wasm_console(const char *a, const char *rest)
         return;
     }
 #endif
-    printf("@ERR app list|stats ID|remove ID|begin SIZE CRC|data OFFSET BASE64|end\n");
+    printf("@ERR app list|stats ID|remove ID|begin SIZE CRC [VERSION]|data OFFSET BASE64|end\n");
 }
 
 /// The console's requests, on the frame loop (os.c calls it each frame).
@@ -1112,7 +1127,7 @@ void fig__wasm_frame(void)
     if (!r) return;
     if (r == 1) {
         char id[FIG_WASM_ID_MAX + 2] = "";
-        const char *why = fig__wasm_install(rx, rxSize, id, sizeof id);
+        const char *why = fig__wasm_install(rx, rxSize, rxVersion, id, sizeof id);
         if (why) { printf("@APP not installed: %s\n", why); ESP_LOGW(TAG, "not installed: %s", why); }
         else printf("@APP installed %s\n", id);
         rx_drop();
@@ -1123,7 +1138,8 @@ void fig__wasm_frame(void)
     } else if (r == 3) {
         int k = 0;
         for (int i = 0; S && i < FIG_WASM_MAX; i++) if (S[i].used) {
-            printf("@APP %s \"%s\" %lu bytes%s%s\n", S[i].m.id, S[i].m.name, (unsigned long)S[i].m.size, S[i].inst ? ", running" : "", S[i].damaged ? ", damaged" : "");
+            printf("@APP %s \"%s\" %lu bytes v%lu%s%s\n", S[i].m.id, S[i].m.name, (unsigned long)S[i].m.size,
+                   (unsigned long)S[i].m.version, S[i].inst ? ", running" : "", S[i].damaged ? ", damaged" : "");
             k++;
         }
         printf("@APP %d installed\n", k);
@@ -1154,6 +1170,17 @@ int fig__wasm_test_call(const char *id, const char *fn)
 }
 bool fig__wasm_test_damaged(const char *id) { slot_t *s = slot_find(id); return s && s->damaged; }
 uint32_t fig__wasm_test_gen(const char *id) { slot_t *s = slot_find(id); return s ? s->m.gen : 0; }
+uint32_t fig__wasm_test_version(const char *id) { slot_t *s = slot_find(id); return s ? s->m.version : 0; }
+/// Writes its manifest back as figOS before the version did (the record without it): an old record.
+void fig__wasm_test_old_manifest(const char *id)
+{
+    slot_t *s = slot_find(id);
+    if (!s) return;
+    char mk[FSTORE_KEY];
+    mkey(mk, id);
+    fstore_op_t op = { FSTORE_PUT, mk, &s->m, (uint32_t)MANIFEST_V0 };
+    fstore_commit(store(), OWNER, OWNER_QUOTA, &op, 1);
+}
 int fig__wasm_test_keys(const char *prefix)
 {
     keylist_t L = { heap_caps_calloc(FSTORE_MAX_KEYS, FSTORE_KEY, MALLOC_CAP_SPIRAM), 0, FSTORE_MAX_KEYS };

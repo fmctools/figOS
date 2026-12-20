@@ -171,7 +171,7 @@ static bool notes_poll(void)
 bool board_phone_link(void) { return wp2_phone_link(); }
 
 // ----- the console over BLE: each host message (MSG) is one line of figOS's console (fig_console_add's commands:
-// `app begin SIZE CRC`, `app data OFFSET BASE64`, `app end`, `app remove ID`, `app list`), run on figOS's thread; the
+// `app begin SIZE CRC [VERSION]`, `app data OFFSET BASE64`, `app end`, `app remove ID`, `app list`), run on figOS's thread; the
 // answers are the console's "@…" lines, sent back as EVENTs (syscalls.c _write). ponytail: a line is one message
 // (128 bytes), no continuation -----
 #define CMD_MAX 48                  // figOS and the watch's apps register ~35
@@ -283,11 +283,13 @@ static void pkg_poll(void)
     uint32_t size = 0;
     if (wp2_file_io(PKG_PATH, 0, h, sizeof h, false) != (int)sizeof h) { pkg_due = false; return; }
     memcpy(&size, h + 0x24, 4);
+    uint32_t version;                                                         // the store's build number
+    memcpy(&version, h + 0x20, 4);
     if (!memcmp(h, "WP2A", 4) && h[6] == 3 && size && size <= 0x20000) {      // (the stub checked its CRCs)
         uint8_t *m = heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
         if (!m) return;                                                       // no memory now: next time
         if (wp2_file_io(PKG_PATH, PKG_HEAD, m, size, false) != (int)size) { heap_caps_free(m); return; }
-        if (!fig__wasm_take(m, size)) { heap_caps_free(m); return; }          // a console request under way: next time
+        if (!fig__wasm_take(m, size, version)) { heap_caps_free(m); return; }          // a console request under way: next time
     } else {
         ESP_LOGW("apps", "W.pkg isn't a figOS app's package");
     }
