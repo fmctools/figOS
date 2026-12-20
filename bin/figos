@@ -45,8 +45,6 @@ project's apps/ and figOS's apps/.
   figos golden APP SCENARIO    accept the last run's shots as the app's goldens (then sim and check diff against them)
   figos lint [APP...]          the forbidden patterns only
   figos profiles               the device profiles (tools/figos/profiles), which are supported and which sketches
-  figos web [--release DIR] [--port 8823]
-        the web flasher (web/) on this computer only, with a release folder (tools/board/make-release.py) as its latest
   figos doctor [--board] [--port P] [--probe] [--json]
         checks the simulator's tools (Python, clang, zlib, SDL2 …), the board's (ESP-IDF, pinned to 5.5.2, esptool, the
         port) and Node.js, with the exact command for each thing that's wrong. Exits 1 when the simulator isn't ready
@@ -221,6 +219,7 @@ def new_app(args):
 
 def register_app(name, sym):
     mc = os.path.join(FW, 'main', 'main.c')
+    if not os.path.exists(mc): return  # ponytail: no ESP-IDF main/ here; wp2 lists its apps in boards/wp2/Makefile (APPS)
     cm = os.path.join(FW, 'main', 'CMakeLists.txt')
     s = open(mc).read()
     if f'&{sym}' not in s:
@@ -1194,19 +1193,6 @@ def mcp(args):
             send({'jsonrpc': '2.0', 'id': mid, 'error': {'code': -32601, 'message': f'no method {method}'}})
 
 
-def web(args):
-    release, port = arg(args, '--release'), arg(args, '--port', '8823')
-    root = os.path.join(FIGOS, 'web')
-    if release:
-        if not os.path.exists(os.path.join(release, 'manifest.json')): die(f'no manifest.json in {release}')
-        dest = os.path.join(root, 'releases', 'latest')
-        shutil.rmtree(dest, ignore_errors=True)
-        shutil.copytree(release, dest, ignore=shutil.ignore_patterns('*.elf', '*.map'))
-    print(f'the web flasher: http://localhost:{port} (this computer only; Ctrl-C stops it)')
-    sys.stdout.flush()
-    os.execv(sys.executable, [sys.executable, '-m', 'http.server', port, '--bind', '127.0.0.1', '--directory', root])
-
-
 def link(args):
     """figos link test …: a fake device from the firmware's own Link code (tools/link/figlink.c)."""
     if not args or args[0] != 'test':
@@ -1231,7 +1217,6 @@ def main():
         print(f'{e} errors, {w} warnings')
         sys.exit(1 if e else 0)
     elif c == 'profiles': profiles(rest)
-    elif c == 'web': web(rest)
     elif c == 'doctor': exec_program(sys.executable, [sys.executable, '-I', os.path.join(FIGOS, 'tools', 'board', 'doctor.py'), *rest])
     elif c == 'golden': golden(rest)
     elif c == 'install': install(rest)

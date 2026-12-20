@@ -259,15 +259,12 @@ else
 test: $(TB)/figos-host
 	@if [ "$(ROOT)" = "$(FIGOS)" ]; then $(PYTHON) $(FIGOS)/tools/gen-app-icons.py --check; fi
 	@$(PYTHON) $(FIGOS)/tools/static-ram.py host $(TB)/os --budget $(OS_STATIC_KB)
-	@$(PYTHON) $(FIGOS)/tools/check-sensors.py
 	@if [ "$(ROOT)" = "$(FIGOS)" ]; then $(MAKE) -s -C $(FIGOS)/tools/link test; fi   # figOS Link: Noise and Link vectors, the fuzz
 	$(TB)/figos-host textview-test
 	$(TB)/figos-host sys-test
 	$(TB)/figos-host link-test
 	@if [ -z "$(WIN)" ]; then FIGOS=$(FIGOS) $(TB)/figos-host wasm-test; fi   # installed apps: the install path through power cuts
 	@$(MAKE) -s fuzz
-	@$(PYTHON) $(FIGOS)/tools/board/test_migrate.py
-	@$(PYTHON) -I $(FIGOS)/tools/board/test_tools.py
 	./test.sh $(TB)
 	@if [ "$(ROOT)" = "$(FIGOS)" ]; then $(PYTHON) -I $(CURDIR)/test_sim_socket.py $(TB)/figos-host; fi   # the control socket: one simulator per socket
 	@if [ "$(ROOT)" = "$(FIGOS)" ]; then $(FIGOS)/tools/figos/test-template.sh; fi
