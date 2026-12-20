@@ -83,12 +83,21 @@ repository is Apache-2.0 (NOTICE).
   up to 1 s for input (`host_pace` in boards/wp2 board.c), so a still screen leaves the CPU to the stock (BLE, flash).
   Something that changes with time alone shows up to 1 s late. `FIGOS_LOG=1` builds log the thread's busy share every
   2 s (`cpu busy N% … frames N`).
+- **Hang.** figOS's thread shows it lives at every `wp2_event` and file call; the UI thread's tick restarts the watch
+  when it has been silent for 20 s while the UI ran (a gap in the UI's own ticks counts from then), never during a stock
+  OTA. A hung figOS can't be stopped safely mid-call, and a frozen face stayed till the battery ran out. Emulator:
+  the console's `crash irq` (a spin on figOS's thread) → `[figos] hung: no sign of life for 20018 ms`, and figOS back.
+- **Time zone.** The phone's offset (its time sync sets the stock's `gSysTimeZone`) goes to figOS as a computer's on USB
+  does, the console's `clock EPOCH STD-3 UTC+3` (Settings shows "UTC+3"), when it changed since last seen (setting
+  `wp2.zone`) and figOS's zone reads otherwise: a zone the user chose that agrees stays, with its summer-time rule.
 - **Stop.** DELETE asks figOS's thread to stop at its next `wp2_event` (500 ms at most) before it aborts it, so it never
   dies inside a stock call. figOS exiting reboots the watch (no dark view 16 without figOS); no memory for the arena
   refuses PRELOAD, so the stock face shows (Fallback).
 - **Motor**: the stock PWM at ~31 Hz, capped at 2 s of continuous run. **Settings**: figOS's key/value blob in
   `/NAND:/wp2apps/S.dat` (12-byte header with CRC, written to `S.new` and renamed), the file the App Loader kept for
-  the shell slot, so settings carry over. **Time** and **battery** from the stock; the screen wake lock while figOS asks
+  the shell slot, so settings carry over. **The store** (apps' data, later installed apps) and the recovery record:
+  figOS's partitions as files, `/NAND:/wp2apps/FSTORE.bin` (2 MB) and `FREC.bin` (8 KB), made all 0xFF at the first
+  boot and written in place (boards/wp2 part_wp2.c, `wp2_file_io`). **Time** and **battery** from the stock; the screen wake lock while figOS asks
   for it; the launcher's "return to watch face" off while figOS runs; DVFS level 60 only while drawing (boards/wp2
   board.c).
 - **The phone.** The stock's link flag (quick settings, Settings) and its message list (ANCS and the phone app) are read
@@ -98,10 +107,26 @@ repository is Apache-2.0 (NOTICE).
 - **Companion.** The stub answers BLE INFO as every FMC stub does: `StubVersion` (19) on slot `0xFE`, so FMC Companion
   reads a patched watch, not stock. The App Loader slot (`0xFF`) is empty.
 
+## Installed apps over BLE
+
+figOS's installed apps (WebAssembly in WAMR's sandbox: design/os/installable-apps.md) run on the watch too: WAMR 2.4.5,
+fast interpreter, Thumb with the soft-float calling convention, on a one-thread platform (boards/wp2/wamr/). They are
+installed over the stub's host channel: each MSG (0x90A5) to the running slot is one line of figOS's console, run on
+figOS's thread (board.c `link_poll`, at most 250 ms after it came); the console's "@" answers come back as EVENTs
+(syscalls.c `_write`; "@OK app data" stays on the watch). The lines are the console's `app` command, so the same as over
+a cable to the other boards:
+
+```bash
+uv run --project boards/wp2/firmware/cmf-watch-sdk python boards/wp2/firmware/wasm.py --address ADDR install APP.wasm
+… wasm.py --address ADDR list
+… wasm.py --address ADDR remove ID           # (--hci-port N: the emulator)
+```
+
+The module goes into the store (FSTORE.bin), so it stays through a restart. Tested in the emulator: Tally installed,
+listed after a machine reset and running, Crash installed, Tally removed.
+
 ## Not yet
 
-- Notifications from a real phone (the emulator has none: its test writes an entry into the stock's list).
-- `.wasm` apps installed over BLE.
-- A hung figOS is not detected (the App Loader's escape after a missed BUTTON is gone with it); a fault reboots.
-- The stock's time zone is not handed to figOS: `wp2_unix_time` gives UTC, and figOS shows it in its own `tz` setting
-  (UTC until one is chosen), as it did under the App Loader.
+- Notifications from a real phone (the emulator has none: its test writes an entry into the stock's list, Cyrillic
+  cut mid-letter included: the board trims a broken last character, which figOS would show as U+FFFD).
+- The phone's zone is a fixed offset: a summer-time change shows once the phone syncs the time again.

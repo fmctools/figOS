@@ -22,7 +22,8 @@ use core::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use wp2_core::chan::{parse_store, store_header, STORE_HEADER, STORE_MAX};
 use wp2_core::events::{map_key, popup_covers, Event, Queue, CROWN, PAUSE, RESUME, TOUCH_DOWN, TOUCH_MOVE, TOUCH_UP};
 use wp2_core::fs;
-use wp2_core::layout::{data_path, stub_ram, E_IO, SHELL_SLOT};
+use wp2_core::chan::{listening, MSG_MAX};
+use wp2_core::layout::{data_path, stub_ram, APP_V11, E_IO, KICK_MAGIC, SHELL_SLOT};
 use wp2_core::memory::{ALIGN, SERVICE_HEADROOM};
 use wp2_core::model::WP2;
 use wp2_core::pkg::crc32;
@@ -56,6 +57,10 @@ const OTA_STARTED: usize = 0x3804_84E1;
 const SYS_REBOOT: usize = 0x100E_EFF5;
 // how long DELETE waits for figOS's thread to stop where it holds no stock lock (wp2_event)
 const STOP_MS: u32 = 500;
+// figOS's thread silent this long (not in wp2_event, no file call): hung, the watch restarts (a dark or frozen face
+// otherwise stays till the battery runs out). Boot, a frame, an installed app's callback (250 ms) and a NAND write are
+// all far under it
+const HANG_MS: u32 = 20_000;
 
 // LVGL
 const FLAG_CLICKABLE: u32 = 2;
@@ -93,6 +98,9 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 // DELETE asks figOS's thread to stop; it says it has, in wp2_event
 static STOP: AtomicBool = AtomicBool::new(false);
 static STOPPED: AtomicBool = AtomicBool::new(false);
+// millis() of figOS's thread's last sign of life (wp2_event, wp2_file_io); the UI thread's last tick
+static BEAT: AtomicU32 = AtomicU32::new(0);
+static TICK_AT: AtomicU32 = AtomicU32::new(0);
 static ARENA: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
 // UI thread only
 static mut HIT: Obj = null_mut();
@@ -236,9 +244,13 @@ fn start() {
     log(c"[figos] started, arena %u bytes\n", n);
     STOP.store(false, Ordering::Relaxed);
     STOPPED.store(false, Ordering::Relaxed);
+    BEAT.store(millis(), Ordering::Relaxed);
     RUNNING.store(true, Ordering::Release);
-    // the BLE installer refuses to replace S.pkg while it runs
-    stub_ram().running_slot = SHELL_SLOT;
+    // the BLE installer refuses to replace S.pkg while it runs; the host channel's MSG reaches figOS (wp2_link_recv)
+    let ram = stub_ram();
+    ram.inbox.clear();
+    ram.app_flags = APP_V11;
+    ram.running_slot = SHELL_SLOT;
     hold_face(true);
 }
 
@@ -253,7 +265,10 @@ fn delete() {
             sleep(2);
         }
         stock!(K_THREAD_ABORT, fn(*mut u8))(addr_of_mut!(THREAD) as *mut u8);
-        stub_ram().running_slot = NONE;
+        let ram = stub_ram();
+        ram.running_slot = NONE;
+        ram.app_flags = 0;
+        ram.inbox.clear();
     }
     motor::off();
     wake(false);
@@ -345,6 +360,7 @@ extern "C" fn input(e: *mut c_void) {
 extern "C" fn tick(_timer: *mut c_void) {
     start();
     pause_tick();
+    hang_tick();
     surface::tick();
     motor::watchdog();
     wake(KEEP_ON.load(Ordering::Relaxed) && RUNNING.load(Ordering::Acquire) && !motor::PAUSED.load(Ordering::Relaxed));
@@ -372,6 +388,22 @@ fn pause_tick() {
         QUEUE.clear();
         QUEUE.push(Event { kind: RESUME, ..Event::default() });
     }
+}
+
+// A hung figOS (a loop that never yields, a deadlock among its tasks) can't be stopped safely mid-call: the watch
+// restarts. Not while a stock OTA runs (figOS is paused, and the OTA reboots anyway). A gap in the UI thread's own ticks
+// (the system asleep, the UI busy) counts from now: only figOS silent while the UI ran is a hang.
+fn hang_tick() {
+    let now = millis();
+    if now.wrapping_sub(TICK_AT.swap(now, Ordering::Relaxed)) > 1000 {
+        BEAT.store(now, Ordering::Relaxed);
+    }
+    let ota = unsafe { (OTA_STARTED as *const u8).read_volatile() } != 0;
+    if !RUNNING.load(Ordering::Acquire) || ota || now.wrapping_sub(BEAT.load(Ordering::Relaxed)) < HANG_MS {
+        return;
+    }
+    log(c"[figos] hung: no sign of life for %u ms, restarting\n", now.wrapping_sub(BEAT.load(Ordering::Relaxed)));
+    stock!(SYS_REBOOT, fn(u32))(0);
 }
 
 fn wake(on: bool) {
@@ -447,6 +479,7 @@ extern "C" fn wp2_millis() -> u32 {
 extern "C" fn wp2_event(timeout_ms: u32, out: &mut Event) -> bool {
     let start = millis();
     loop {
+        BEAT.store(millis(), Ordering::Relaxed);
         // the one place figOS's thread holds no stock lock: it stops here for DELETE
         if STOP.load(Ordering::Acquire) {
             STOPPED.store(true, Ordering::Release);
@@ -490,6 +523,17 @@ extern "C" fn wp2_unix_time() -> i64 {
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let days = era * 146097 + doe - 719468;
     days * 86400 + hour * 3600 + minute * 60 + second - zone
+}
+
+// the phone's offset from UTC in seconds (its time sync sets it), i32::MIN before one
+#[unsafe(no_mangle)]
+extern "C" fn wp2_zone() -> i32 {
+    const RTC_APP: u32 = 0x2FFB_449C;
+    if unsafe { ((RTC_APP + 4) as *const u32).read_volatile() } == 0 {
+        return i32::MIN;
+    }
+    let zone = stock!(TIME_ZONE, fn() -> i32)();
+    if zone.abs() <= 14 * 3600 { zone } else { i32::MIN }
 }
 
 #[unsafe(no_mangle)]
@@ -651,6 +695,83 @@ extern "C" fn wp2_load(buf: *mut u8, cap: i32) -> i32 {
         }
     }
     if bad { E_IO } else { 0 }
+}
+
+// ----- the host channel (cmf-watch-sdk docs/abi-1.1.md): the stub's MSG (0x90A5) to the running slot lands in its
+// inbox, and what figOS queues in the outbox goes to the host as EVENT (0xB0A6); figOS's thread is the inbox's
+// consumer and the outbox's producer, as the App Loader's app thread was (fw/wp2-loader svc.rs) -----
+
+// the oldest host message into buf: its length, 0 none, < 0 buf too small
+#[unsafe(no_mangle)]
+extern "C" fn wp2_link_recv(buf: *mut u8, cap: u32) -> i32 {
+    let inbox = &stub_ram().inbox;
+    let Some(m) = inbox.peek(0) else { return 0 };
+    let n = usize::from(m.len);
+    if buf.is_null() || (cap as usize) < n {
+        return -1;
+    }
+    unsafe { core::ptr::copy_nonoverlapping(m.data.as_ptr(), buf, n) };
+    inbox.pop();
+    n as i32
+}
+
+// a message to the host (1..=MSG_MAX bytes): 0 queued, -107 no host listening, -11 the outbox full
+#[unsafe(no_mangle)]
+extern "C" fn wp2_link_send(data: *const u8, len: u32) -> i32 {
+    let len = len as usize;
+    if data.is_null() || !(1..=MSG_MAX).contains(&len) {
+        return -1;
+    }
+    let ram = stub_ram();
+    if !listening(ram.host_key) {
+        return -107;
+    }
+    if !ram.outbox.push(SHELL_SLOT, unsafe { core::slice::from_raw_parts(data, len) }) {
+        return -11;
+    }
+    // the stub sends it to a K host now instead of on the host's next frame
+    if ram.kick_magic == KICK_MAGIC && ram.kick != 0 {
+        let kick: extern "C" fn() = unsafe { core::mem::transmute(ram.kick as usize) };
+        kick();
+    }
+    0
+}
+
+// ----- figOS's flash partitions as files (boards/wp2/part.c): n bytes at off of the file at path, read into buf or
+// written from it, in place; bytes done or < 0. Opened and closed per call, so FAT's sector cache is on the NAND when
+// it returns (a power cut keeps what was answered). A write never seeks past the end: part.c sizes the file first,
+// since FAT's grown area isn't 0xFF -----
+
+#[unsafe(no_mangle)]
+extern "C" fn wp2_file_io(path: *const core::ffi::c_char, off: u32, buf: *mut u8, n: u32, write: bool) -> i32 {
+    if path.is_null() || (buf.is_null() && n > 0) {
+        return -1;
+    }
+    BEAT.store(millis(), Ordering::Relaxed); // (making the 2 MB store at the first boot is a long run of these)
+    let path = unsafe { core::ffi::CStr::from_ptr(path) }.to_bytes_with_nul();
+    let mut file: fs::File = [0; 0x2C];
+    if fs::open(&mut file, path, if write { fs::WRITE | fs::CREATE } else { fs::READ }) < 0 {
+        return E_IO;
+    }
+    let mut done = 0usize;
+    let n = n as usize;
+    if fs::seek(&mut file, off) >= 0 {
+        while done < n {
+            let r = if write {
+                fs::write(&mut file, unsafe { core::slice::from_raw_parts(buf.add(done), n - done) })
+            } else {
+                fs::read(&mut file, unsafe { core::slice::from_raw_parts_mut(buf.add(done), n - done) })
+            };
+            if r <= 0 {
+                break;
+            }
+            done += r as usize;
+        }
+    }
+    if fs::close(&mut file) < 0 && write {
+        return E_IO;
+    }
+    done as i32
 }
 
 #[panic_handler]

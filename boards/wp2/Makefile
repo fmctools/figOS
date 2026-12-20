@@ -21,7 +21,7 @@ CFLAGS = $(ARCH) -std=gnu11 -O2 -g -ffunction-sections -fdata-sections -fno-comm
 # touch rtos.c when switching. -O2, not -Os: frames ~10 % faster in the emulator for 80 KB more image
 CFLAGS += $(if $(FIGOS_LOG),-DWP2_LOG_INFO)
 
-# figOS: drawing, toolkit and system UI (tools/host/Makefile OS_SRCS) without Wi-Fi, figOS Link, QR and WASM, which
+# figOS: drawing, toolkit and system UI (tools/host/Makefile OS_SRCS) without Wi-Fi, figOS Link and QR, which
 # the watch does not have (docs/specs/2026-12-19-figos-firmware-design.md, "Non-goals")
 OS_SRCS = core/gfx.c core/imu.c core/place.c core/shapes.c core/shapes_ref.c core/text.c core/text_fonts.c core/theme.c \
           ui/spring.c ui/curved_text.c ui/scaling_list.c ui/icons.c ui/list.c ui/widgets.c ui/pill.c ui/circ.c ui/carousel.c \
@@ -29,8 +29,8 @@ OS_SRCS = core/gfx.c core/imu.c core/place.c core/shapes.c core/shapes_ref.c cor
           ui/text_edit.c ui/textview.c ui/link_status.c ui/loading.c ui/menu.c ui/top_bar.c ui/app_icon.c \
           sys/nav.c sys/rotary.c sys/leds.c sys/os.c sys/home.c sys/qs.c sys/settings_app.c sys/clock.c sys/datetime_ui.c \
           sys/notify.c sys/power.c sys/launcher.c sys/tour.c sys/face.c sys/settings_icon.c sys/perm.c sys/recovery.c \
-          sys/recovery_ui.c sys/store_api.c sys/fig_err.c sys/wasm_none.c \
-          core/part.c core/recstore.c core/store.c core/logring.c core/hwinfo.c core/cdinfo.c
+          sys/recovery_ui.c sys/store_api.c sys/fig_err.c sys/wasm_apps.c \
+          core/recstore.c core/store.c core/logring.c core/hwinfo.c core/cdinfo.c
 # the apps that need nothing the watch lacks (Weather and Controller need the network, Lamp the LEDs)
 APPS = timer orbit pomodoro tiles level tiltmaze notes
 APP_DIRS = $(addprefix $(FIGOS)/apps/,$(APPS))
@@ -56,7 +56,22 @@ FONT_ALIASES = \
 FONTS = $(addprefix $(OS)/,$(shell sed -n 's/^ *"\(assets\/[^"]*\)".*/\1/p' $(OS)/assets/fonts/fonts.cmake))
 OBJS = $(addprefix $(OUT)/os/,$(notdir $(OS_SRCS:.c=.o))) \
        $(foreach a,$(APPS),$(patsubst $(FIGOS)/apps/$(a)/%.c,$(OUT)/apps/$(a)/%.o,$(wildcard $(FIGOS)/apps/$(a)/*.c))) \
-       $(patsubst $(CURDIR)/%.c,$(OUT)/platform/%.o,$(PLATFORM_SRCS)) $(OUT)/cJSON.o
+       $(patsubst $(CURDIR)/%.c,$(OUT)/platform/%.o,$(PLATFORM_SRCS)) $(OUT)/cJSON.o \
+       $(patsubst $(WAMR_DIR)/%,$(OUT)/wamr/%.o,$(WAMR_SRCS) $(WAMR_INVOKE)) $(OUT)/wamr/wamr_wp2.o
+
+# Installed apps (sys/wasm_apps.c, design/os/installable-apps.md): WAMR with the options every board uses (wamr.mk),
+# for Thumb with the soft-float calling convention, on this folder's platform (wamr/: one thread, no files)
+WAMR_DIR := $(FIGOS)/components/wamr
+include $(WAMR_DIR)/wamr.mk
+WAMR_PLAT_DEF = BH_PLATFORM_WP2
+WAMR_TARGET = THUMB
+WAMR_SRCS = $(addprefix $(WAMR_DIR)/,$(shell cat $(WAMR_DIR)/srcs.txt)) $(WAMR_CORE)/iwasm/interpreter/wasm_interp_fast.c \
+            $(WAMR_CORE)/shared/platform/common/memory/mremap.c
+WAMR_INVOKE = $(WAMR_CORE)/iwasm/common/arch/invokeNative_thumb.s
+WAMR_INC = -I$(CURDIR)/wamr -I$(WAMR_CORE) -I$(WAMR_CORE)/iwasm/include -I$(WAMR_CORE)/iwasm/common \
+           -I$(WAMR_CORE)/iwasm/interpreter -I$(WAMR_CORE)/shared/utils -I$(WAMR_CORE)/shared/mem-alloc \
+           -I$(WAMR_CORE)/shared/platform/include
+CFLAGS += -I$(WAMR_CORE)/iwasm/include
 
 all: $(OUT)/libfigos.a $(OUT)/fonts.txt
 
@@ -82,6 +97,15 @@ $(OUT)/platform/%.o: $(CURDIR)/%.c $(wildcard $(CURDIR)/*.h) Makefile
 $(OUT)/cJSON.o: $(FIGOS)/tools/host/third_party/cJSON/cJSON.c Makefile
 	@mkdir -p $(@D)
 	$(CC) $(ARCH) -std=gnu11 -Os -ffunction-sections -fdata-sections -DCJSON_NESTING_LIMIT=32 -c $< -o $@
+$(OUT)/wamr/%.c.o: $(WAMR_DIR)/%.c Makefile
+	@mkdir -p $(@D)
+	$(CC) $(ARCH) $(WAMR_CFLAGS) -I$(FIGOS)/tools/host/stubs -c $< -o $@
+$(OUT)/wamr/%.s.o: $(WAMR_DIR)/%.s Makefile
+	@mkdir -p $(@D)
+	$(CC) $(ARCH) -x assembler-with-cpp -c $< -o $@
+$(OUT)/wamr/wamr_wp2.o: $(CURDIR)/wamr/wamr_wp2.c $(CURDIR)/wamr/platform_internal.h Makefile
+	@mkdir -p $(@D)
+	$(CC) $(ARCH) $(WAMR_CFLAGS) -I$(FIGOS)/tools/host/stubs -c $< -o $@
 clean:
 	rm -rf $(OUT)
 .PHONY: all clean

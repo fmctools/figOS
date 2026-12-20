@@ -1,5 +1,5 @@
 // What figOS has and the watch does not: Wi-Fi, the HTTPS client, figOS Link (its phone and computer link over Wi-Fi),
-// installed WASM apps, sounds, and the simulator's own hooks. Each answers "not here" (docs/specs/
+// sounds, and the simulator's own hooks. Each answers "not here" (docs/specs/
 // 2026-12-19-figos-firmware-design.md: the phone bridge for Link and weather is a later stage).
 #include <stdint.h>
 
@@ -92,3 +92,4 @@ int host_frame_ms;
 bool host_on_driver(void) { return false; }
 void host_wdt_where(const char *(*where)(void)) { (void)where; }
 void (host_sem_time)(bool in) { (void)in; }                         // (text.c declares it itself, past sem.h)
+bool fig__wasm_cut(int step) { (void)step; return false; }         // (wasm_apps.c: the power-cut test's hook)
