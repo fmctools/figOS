@@ -12,7 +12,6 @@
 
 #include "esp_heap_caps.h"
 #include "fig_list.h"
-#include "net.h"
 #include "fig_device.h"
 #include "fig_home.h"
 #include "figos.h"
@@ -84,7 +83,7 @@ static void pill_row_at(const fig_xf_t *f, float a)
     Pl->rowA = a; Pl->rowShown = true;
 }
 
-// ----- a list of buttons (Settings, Wi-Fi) -----
+// ----- a list of buttons (Settings) -----
 
 #define MAXROWS 34                       // (Settings › Apps: its header and every app, 32 built-in and installed)
 typedef struct { fig_list_t L; fig_button_t b[MAXROWS]; char sub[MAXROWS][48]; const char *head; int kind[MAXROWS]; } rows_t;
@@ -118,10 +117,10 @@ static void rows_layout(rows_t *R, int n)
 
 static rows_t *Sp;                        // PSRAM
 #define S (*Sp)
-extern const fig_screen_t FIG_SCREEN_WIFI, FIG_SCREEN_VOLUME, FIG_SCREEN_BRIGHTNESS, FIG_SCREEN_BATTERY, FIG_SCREEN_ABOUT, FIG_SCREEN_APPS,
+extern const fig_screen_t FIG_SCREEN_VOLUME, FIG_SCREEN_BRIGHTNESS, FIG_SCREEN_BATTERY, FIG_SCREEN_ABOUT, FIG_SCREEN_APPS,
                           FIG_SCREEN_LINK, FIG_SCREEN_DISPLAY;
 static void off_after_name(char *out, size_t n, int sec) { if (sec >= 60) snprintf(out, n, "%d min", (sec / 60) % 100); else snprintf(out, n, "%d s", sec % 100); }
-extern int link_host_count(void);
+extern bool board_phone_link(void);                     // (qs.c)
 
 // The rows this board shows (fig_hw.h): Volume is Lights on a board with LEDs and no speaker; Battery only with one.
 // sRow[k] is the row shown k-th (1…), sN how many with the header.
@@ -131,6 +130,7 @@ static void settings_rows(void)
 {
     sN = 1;
     for (int i = 1; i < 11; i++) {
+        if (i == 2) continue;                            // Connected devices: figOS Link, over Wi-Fi, which the watch lacks
         if (i == 3 && !fig_has(FIG_HW_SPEAKER) && !fig_has(FIG_HW_LEDS)) continue;
         if (i == 5 && !fig_has(FIG_HW_BATTERY)) continue;
         sRow[sN++] = i;
@@ -143,22 +143,17 @@ extern void fig__leds_strength_set(int s);
 
 static void settings_fill(void)
 {
-    char ssid[40] = "";
-    settings_get("ssid", ssid, sizeof ssid);
     int bat = board_battery(NULL, NULL);
     memset(S.kind, 0, sizeof S.kind);
     S.head = "Settings";
-    snprintf(S.sub[1], sizeof S.sub[1], "%s", net_up() ? (ssid[0] ? ssid : "Connected") : "Not connected");
-    int nh = link_host_count();
-    if (nh) snprintf(S.sub[2], sizeof S.sub[2], nh == 1 ? "1 app on a computer" : "%d apps on computers", nh);
-    else snprintf(S.sub[2], sizeof S.sub[2], "None paired");
+    snprintf(S.sub[1], sizeof S.sub[1], "%s", board_phone_link() ? "Phone connected" : "Not connected");
     snprintf(S.sub[3], sizeof S.sub[3], volume ? "%d of 10" : "Muted", volume);
     char off[12];
     off_after_name(off, sizeof off, fig_screen_off_after());
     if (fig_screen_off_after() > 0) snprintf(S.sub[4], sizeof S.sub[4], "%d of 8 · off after %s", brightness, off);
     else snprintf(S.sub[4], sizeof S.sub[4], "%d of 8", brightness);
     snprintf(S.sub[5], sizeof S.sub[5], "%d%%", bat < 0 ? 0 : bat);
-    const struct { int icon; const char *label; } rows[] = { { 0 }, { FIG_ICON_WIFI, "Wi-Fi" }, { FIG_ICON_DEVICES, "Connected devices" },
+    const struct { int icon; const char *label; } rows[] = { { 0 }, { FIG_ICON_BLUETOOTH, "Bluetooth" }, { FIG_ICON_DEVICES, "Connected devices" },
         { FIG_ICON_VOLUME, "Volume" }, { FIG_ICON_LIGHT_MODE, "Display" }, { FIG_ICON_BATTERY, "Battery" }, { FIG_ICON_PLAY, "Gestures" },
         { FIG_ICON_INFO, "About" }, { FIG_ICON_WATCH, "Face" }, { FIG_ICON_APPS, "Apps" }, { FIG_ICON_SETTINGS, "System" },
         { FIG_ICON_SCHEDULE, "Date & time" } };
@@ -191,10 +186,11 @@ static void settings_tap(float x, float y)
     extern const fig_screen_t FIG_SCREEN_SYSTEM;
     extern const fig_screen_t FIG_SCREEN_LIGHTS;
     extern const fig_screen_t FIG_SCREEN_DATETIME;
-    static const fig_screen_t *to[] = { NULL, &FIG_SCREEN_WIFI, &FIG_SCREEN_LINK, &FIG_SCREEN_VOLUME, &FIG_SCREEN_DISPLAY, &FIG_SCREEN_BATTERY, NULL, &FIG_SCREEN_ABOUT, NULL, &FIG_SCREEN_APPS, &FIG_SCREEN_SYSTEM, &FIG_SCREEN_DATETIME };
+    static const fig_screen_t *to[] = { NULL, NULL, &FIG_SCREEN_LINK, &FIG_SCREEN_VOLUME, &FIG_SCREEN_DISPLAY, &FIG_SCREEN_BATTERY, NULL, &FIG_SCREEN_ABOUT, NULL, &FIG_SCREEN_APPS, &FIG_SCREEN_SYSTEM, &FIG_SCREEN_DATETIME };
     int k = fig_list_hit(&S.L, x, y);
     if (k < 1 || k >= sN) return;
     int i = sRow[k];
+    if (i == 1) return;                                  // Bluetooth: its line is all there is (the phone pairs it)
     if (i == 3 && lightsRow()) { fig_sfx(FIG_SFX_CLICK); fig_nav_push(&FIG_SCREEN_LIGHTS, FIG_ENTER_PUSH); return; }
     fig_sfx(FIG_SFX_CLICK);
     if (i == 6) { fig_tour_start(); return; }            // Gestures: the tour, from the face
@@ -204,8 +200,6 @@ static void settings_tap(float x, float y)
 static bool settings_drag(int p, int axis, float dx, float dy, float v) { return fig_list_drag(&S.L, p, axis, dy); }
 const fig_screen_t FIG_SCREEN_SETTINGS = { .name = "settings", .time = true, .enter = settings_enter, .step = settings_step,
                                          .draw = settings_draw, .press = settings_press, .tap = settings_tap, .drag = settings_drag };
-
-// ----- Wi-Fi: sys/wifi_ui.c -----
 
 // ----- Display: Brightness (the M pill as a row: it drags in place) and Screen off after (radio rows) -----
 

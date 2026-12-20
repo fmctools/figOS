@@ -36,3 +36,8 @@ bool wp2_ambient(void);
 // the app's stored blob (Api::load/save): its length (0: none), < 0 an error; save replaces it
 int wp2_load(char *buf, int n);
 int wp2_save(const char *data, int n);
+// the phone connected over Bluetooth (the stock's link flag)
+bool wp2_phone_link(void);
+// the stock's newest notification (its message list entry, 252 B: +1 app type, +8 title, +0x44 text) when it arrived
+// since the last call; the first call only notes the newest
+bool wp2_note(uint8_t entry[252]);

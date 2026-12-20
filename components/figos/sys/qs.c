@@ -1,6 +1,6 @@
 // Quick settings (the prototype's SCREENS.qs, sheet 24): a sheet pulled down from the face (or from the top edge of any
 // screen), its own TimeText, the battery, tiles (toggles fill in primary and round to CornerMedium; pressed, CornerSmall),
-// the network under them. Pull it up (or the bottom button) to put it away.
+// the phone's Bluetooth link under them. Pull it up (or the bottom button) to put it away.
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -9,7 +9,6 @@
 #include "fig_os.h"
 #include "fig_hw.h"
 #include "curved_text.h"
-#include "net.h"
 #include "figos.h"
 #include "fig_device.h"
 #include "widgets.h"
@@ -18,7 +17,7 @@
 
 typedef struct { int icon, iconOff; const char *name; } tile_t;
 static const tile_t TILES[] = {
-    { FIG_ICON_WIFI, FIG_ICON_WIFI_OFF, "Wi-Fi" },
+    { FIG_ICON_BLUETOOTH, FIG_ICON_BLUETOOTH, "Bluetooth" },
     { FIG_ICON_VOLUME, FIG_ICON_VOLUME, "Volume" },
     { FIG_ICON_LIGHT_MODE, FIG_ICON_LIGHT_MODE, "Brightness" },
     { FIG_ICON_VOLUME_OFF, FIG_ICON_VOLUME_OFF, "Mute" },
@@ -38,11 +37,13 @@ static bool quiet(void) { return !fig_has(FIG_HW_SPEAKER); }
 extern int fig__leds_strength(void);
 extern void fig__leds_strength_set(int s);
 extern void fig__lock_now(void);
+// the phone connected over Bluetooth (the Watch Pro 2's boards/wp2 board.c); a board without one has no phone
+__attribute__((weak)) bool board_phone_link(void) { return false; }
 
 static bool tile_on(int i)
 {
     switch (i) {
-    case 0: return net_up();
+    case 0: return board_phone_link();
     case 1: return false;                               // (Lights, as Volume: its level behind the icon)
     case 3: return !quiet() && fig_volume() == 0;
     default: return false;
@@ -94,10 +95,7 @@ static void qs_draw(const fig_xf_t *f, float a)
         if (quiet() && i == 3) ic = FIG_ICON_LOCK;
         fig_icon(f, ic, x + 58, y + 44, 44, on ? th->onPrimary : th->onSurface, a);
     }
-    char ssid[40] = "", line[80];
-    settings_get("ssid", ssid, sizeof ssid);
-    if (!net_up()) snprintf(line, sizeof line, "Wi-Fi not connected");
-    else snprintf(line, sizeof line, "%s · connected", ssid[0] ? ssid : "Wi-Fi");
+    const char *line = board_phone_link() ? "Phone connected" : "Phone not connected";
     fig_layer(fig_text_layer(&FIG_TYPE_BODY_SMALL, line, 300, 2, FIG_TEXT_CENTER), f, 83, 338, th->onSurfaceVariant, a);
     // the grabber
     fig_rrect(f, 213, 438, 40, 6, 3, th->outlineVariant, a);
@@ -119,7 +117,7 @@ static void qs_press(float x, float y, bool down)
     batPressed = down && fig_has(FIG_HW_BATTERY) && x >= 163 && x < 303 && y >= 58 && y < 106;
 }
 
-extern const fig_screen_t FIG_SCREEN_BATTERY, FIG_SCREEN_VOLUME, FIG_SCREEN_BRIGHTNESS, FIG_SCREEN_ABOUT, FIG_SCREEN_WIFI;
+extern const fig_screen_t FIG_SCREEN_BATTERY, FIG_SCREEN_VOLUME, FIG_SCREEN_BRIGHTNESS, FIG_SCREEN_ABOUT;
 
 static void qs_tap(float x, float y)
 {
@@ -128,9 +126,9 @@ static void qs_tap(float x, float y)
     if (i < 0) return;
     if (quiet() && i == 1) { fig__leds_strength_set((fig__leds_strength() + 1) % 4); fig_leds_flash(NULL, 0); return; }
     if (quiet() && i == 3) { fig__lock_now(); return; }
+    if (i == 0) return;                                  // ponytail: Bluetooth only shows the link; the phone pairs it
     if (i != 3) fig_sfx(FIG_SFX_CLICK);
     switch (i) {
-    case 0: fig_nav_push(&FIG_SCREEN_WIFI, FIG_ENTER_PUSH); break;
     case 1: case 2: {                                    // the page grows out of its tile and folds back into it
         float tx, ty;
         tile_box(i, &tx, &ty);

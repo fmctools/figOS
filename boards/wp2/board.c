@@ -1,6 +1,6 @@
 // figOS's board on the Watch Pro 2: the panel is the loader's direct display, touch, crown and the button come as
 // loader events, time and battery from the stock. What the watch lacks (LEDs, speaker, mics, a second button) reads
-// as absent.
+// as absent. The phone's Bluetooth link and its notifications come from the stock as well.
 #include <stdio.h>
 #include <stdlib.h>
 #include "esp_log.h"
@@ -15,6 +15,7 @@
 #include "esp_timer.h"
 #include "fig_console.h"
 #include "fig_gfx.h"
+#include "figos.h"
 #include "freertos/task.h"
 #include "gfx.h"
 #include "pm.h"
@@ -61,6 +62,31 @@ static void touch_at(int x, int y)
     in.y = in.drag ? y : in.y0;
 }
 
+// ----- the phone: its notifications as figOS's own, from the stock's message list (ANCS or the phone app fill it).
+// ponytail: polled once a second; the stock's own popup still shows first (figOS paused under it), figOS's card after.
+// Never logged: notification contents are personal data -----
+static void notes_poll(void)
+{
+    static uint32_t at;
+    static uint8_t e[252];
+    if (wp2_millis() - at < 1000) return;
+    at = wp2_millis();
+    if (!wp2_note(e)) return;
+    // the stock's app types (docs/recon-cinder-stage3.md "App types"); ponytail: the common ones, the rest unnamed
+    static const struct { uint8_t type; const char *name; } APPS[] = {
+        { 0, "Messages" }, { 8, "WhatsApp" }, { 0x0C, "Telegram" }, { 0x0D, "Messenger" }, { 0x11, "Facebook" },
+        { 0x12, "Instagram" }, { 0x15, "Discord" }, { 0x1B, "Gmail" }, { 0x1D, "Outlook" }, { 0xFD, "Phone" } };
+    const char *app = NULL;
+    for (size_t i = 0; i < sizeof APPS / sizeof APPS[0]; i++) if (APPS[i].type == e[1]) app = APPS[i].name;
+    e[0x43] = e[251] = 0;
+    const char *title = (const char *)e + 8, *text = (const char *)e + 0x44 + (e[1] == 0x29 ? 4 : 0);   // (Health: 4 B first)
+    char t[64];
+    if (app) snprintf(t, sizeof t, title[0] ? "%s \xC2\xB7 %s" : "%s", app, title);
+    else snprintf(t, sizeof t, "%s", title[0] ? title : "Notification");
+    fig_notify(NULL, t, text, NULL, NULL);
+}
+bool board_phone_link(void) { return wp2_phone_link(); }
+
 void wp2_input_poll(uint32_t timeout_ms)
 {
     struct wp2_event ev;
@@ -69,6 +95,7 @@ void wp2_input_poll(uint32_t timeout_ms)
     // ponytail: a second without a frame gives the clock back to the stock's DVFS (the face at rest, a still screen);
     // held all the time it is the one thing that differed from the AOD, where an OTA went through
     if (drew_at && wp2_millis() - drew_at > 1000) { drew_at = 0; boost(false); }
+    notes_poll();
     // ponytail: paused (a stock popup on top, the screen off) every figOS task waits here till RESUME; a figOS
     // timer due meanwhile runs late. Drawing on into a dropped frame took the CPU from the stock popup.
     for (;;) {
