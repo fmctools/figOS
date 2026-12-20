@@ -12,8 +12,10 @@
 #include "console.h"
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
+#include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "fig_console.h"
+#include "fig_wasm.h"
 #include "fig_gfx.h"
 #include "fig_notify.h"
 #include "figos.h"
@@ -170,6 +172,33 @@ static bool link_poll(void)
     return any;
 }
 
+// ----- a figOS app from the phone's store: the stub keeps its package (KIND_WASM: a WP2A header, then the module;
+// cmf-watch-sdk docs/figos-apps.md) in W.pkg and says `pkg` on the console; the module is installed as the console's
+// `app end` does (its @APP line goes to the host) and the file deleted. Looked for at the start too: one that came
+// while figOS didn't run -----
+#define PKG_PATH "/NAND:/wp2apps/W.pkg"
+#define PKG_HEAD 64
+static bool pkg_due = true;
+static void pkg_cmd(const char *a, const char *rest) { (void)a; (void)rest; pkg_due = true; }
+static void pkg_poll(void)
+{
+    if (!pkg_due) return;
+    uint8_t h[PKG_HEAD];
+    uint32_t size = 0;
+    if (wp2_file_io(PKG_PATH, 0, h, sizeof h, false) != (int)sizeof h) { pkg_due = false; return; }
+    memcpy(&size, h + 0x24, 4);
+    if (!memcmp(h, "WP2A", 4) && h[6] == 3 && size && size <= 0x20000) {      // (the stub checked its CRCs)
+        uint8_t *m = heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
+        if (!m) return;                                                       // no memory now: next time
+        if (wp2_file_io(PKG_PATH, PKG_HEAD, m, size, false) != (int)size) { heap_caps_free(m); return; }
+        if (!fig__wasm_take(m, size)) { heap_caps_free(m); return; }          // a console request under way: next time
+    } else {
+        ESP_LOGW("apps", "W.pkg isn't a figOS app's package");
+    }
+    wp2_file_remove(PKG_PATH);
+    pkg_due = false;
+}
+
 // ----- the time zone: the phone's (its time sync sets the stock's offset), handed to figOS as a computer on USB hands
 // its own (the console's `clock EPOCH POSIX NAME`: kept as tz and tz.id, so Settings shows "UTC+3"). Only when the
 // phone's offset changed since it was last seen (setting wp2.zone), and only when figOS's zone reads otherwise now: a
@@ -230,6 +259,7 @@ void wp2_input_poll(uint32_t timeout_ms)
     for (;;) {
         if (vib_until && (int32_t)(wp2_millis() - vib_until) >= 0) { vib_until = 0; wp2_vibrate(0); }
         zone_poll();
+        pkg_poll();
         if (notes_poll() | link_poll()) break;
         int32_t left = (int32_t)(until - wp2_millis());
         extern int64_t wp2_waited_us;
@@ -306,7 +336,7 @@ int board_pclk_mhz = 40;
 int64_t qspi_us_issue, qspi_us_wait;                                 // (gfx.c's frame log reads them)
 uint32_t board_caps(void) { return BOARD_CAP_TOUCH | BOARD_CAP_KNOB | BOARD_CAP_TOP | BOARD_CAP_BATTERY | BOARD_CAP_EMISSIVE; }
 const char *board_name(void) { return "CMF Watch Pro 2"; }
-void board_init(void) { boost(true); }
+void board_init(void) { boost(true); fig_console_add("pkg", pkg_cmd); }
 int board_led_count(void) { return 0; }
 void board_leds(const uint8_t *rgb, int n) { (void)rgb; (void)n; }
 void *board_i2c(void) { return NULL; }

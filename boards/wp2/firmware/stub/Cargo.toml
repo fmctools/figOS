@@ -9,7 +9,8 @@ version = "0.2.0"
 
 [dependencies]
 wp2-core = { path = "../cmf-watch-sdk/fw/wp2-core" }
-wp2-stub = { path = "../cmf-watch-sdk/fw/wp2-stub" }
+# figos: W.pkg takes figOS apps (KIND_WASM), the app slots and the loader's nothing (wp2-core pkg.rs check_slot)
+wp2-stub = { path = "../cmf-watch-sdk/fw/wp2-stub", features = ["figos"] }
 
 [[bin]]
 name = "figos-wp2-stub"

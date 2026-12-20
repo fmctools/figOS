@@ -37,6 +37,7 @@ int wp2_save(const char *data, int n);
 // n bytes at off of the file at path (NUL-terminated), read into buf or written from it in place: bytes done, < 0 an
 // error (no such file); the file is closed again before it returns (boards/wp2/part_wp2.c)
 int wp2_file_io(const char *path, uint32_t off, void *buf, uint32_t n, bool write);
+int wp2_file_remove(const char *path);
 // the host channel (the stub's MSG and EVENT over BLE): the oldest message from the host (its length, 0 none, < 0 buf
 // too small), and one to it (1..128 bytes: 0 queued, < 0 no host listening or the outbox full)
 int wp2_link_recv(void *buf, uint32_t cap);
