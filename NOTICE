@@ -38,6 +38,11 @@ This product includes third-party work, each under its own licence:
   with LLVM Exceptions (components/wamr/wamr/; LICENSE and ATTRIBUTIONS.md there; components/wamr/port/ changes two
   of its files).
 
+- The CMF Watch Pro 2 firmware's stub and stock bridge (boards/wp2/firmware/: stub/, shell/src/, build, pack.py),
+  moved here from github.com/fmctools/cmf-watch-sdk, Copyright the cmf-watch-sdk authors, under the MIT License
+  (boards/wp2/firmware/LICENSE-MIT). cmf-watch-sdk itself is a git submodule there (boards/wp2/firmware/cmf-watch-sdk,
+  MIT); a Watch Pro 2 firmware built with it is the stock JX402 firmware patched, not redistributable from here.
+
 A firmware binary built from this repository also contains ESP-IDF (Espressif Systems, Apache License 2.0, with the
 components listed in its COPYRIGHT.rst) and the ESP-IDF components in dependencies.lock, each under the licence in its
 folder in managed_components/.

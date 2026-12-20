@@ -1,0 +1,624 @@
+// SPDX-License-Identifier: MIT (the stock bridge ported from cmf-watch-sdk fw/wp2-loader and firmwares/figos/shell;
+// see ../../README.md)
+//! The figOS image (S.pkg). The figOS stub (../stub) loads it and calls `figos_view` with view 16's messages on the
+//! stock UI thread; at LAYOUT it takes the view's surface, an LVGL object for touch and crown, a timer, a memory arena,
+//! and starts figOS (../.., C) on a thread of its own. The `wp2_*` functions are what boards/wp2/wp2.h declares; they
+//! run on figOS's thread and talk to the UI thread through atomics and the event queue.
+#![no_std]
+#![no_main]
+
+macro_rules! stock {
+    ($addr:expr, fn($($t:ty),*) $(-> $r:ty)?) => {
+        unsafe { core::mem::transmute::<usize, extern "C" fn($($t),*) $(-> $r)?>($addr as usize) }
+    };
+}
+
+mod motor;
+mod surface;
+
+use core::ffi::c_void;
+use core::ptr::{addr_of_mut, null_mut};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use wp2_core::chan::{parse_store, store_header, STORE_HEADER, STORE_MAX};
+use wp2_core::events::{map_key, popup_covers, Event, Queue, CROWN, PAUSE, RESUME, TOUCH_DOWN, TOUCH_MOVE, TOUCH_UP};
+use wp2_core::fs;
+use wp2_core::layout::{data_path, stub_ram, E_IO, SHELL_SLOT};
+use wp2_core::memory::{ALIGN, SERVICE_HEADROOM};
+use wp2_core::model::WP2;
+use wp2_core::pkg::crc32;
+use wp2_core::port;
+use wp2_core::stock::*;
+
+const PRELOAD: u32 = 2;
+const LAYOUT: u32 = 3;
+const DELETE: u32 = 4;
+const FOCUS: u32 = 7;
+const DEFOCUS: u32 = 8;
+const KEY: u32 = 0xD;
+const SUSPEND: u32 = 0x82;
+const WAKE: u32 = 0x83;
+const REFUSE: i32 = -2;
+// a key this soon after WAKE is the one that woke the panel
+const WAKE_KEY_MS: u32 = 1500;
+// lowest preemptible priority (idle is 15): every stock thread but standby, actlog and shell_uart runs first, so figOS
+// cannot stall BLE, sensors or the UI (cmf-watch-sdk docs/recon.md)
+const PRIO: i32 = 14;
+// the C heap: as much of the RES heap as keeps the stock's floor, at least MIN (two RGB888 frames, the text cache, a
+// transition snapshot; cmf-watch-sdk docs/specs/2026-12-19-figos-firmware-design.md, "Measured")
+const ARENA_MIN: u32 = 2560 * 1024;
+const ARENA_MAX: u32 = 3584 * 1024;
+const TASK_STACK: u32 = 16 * 1024;
+const NONE: u8 = 0xFF;
+
+// LVGL
+const FLAG_CLICKABLE: u32 = 2;
+const PRESSED: u32 = 1;
+const PRESSING: u32 = 2;
+const RELEASED: u32 = 8;
+const KNOB: u32 = 0x2D; // vendor event: param points to the i32 crown step
+
+type Obj = *mut c_void;
+type Cb = extern "C" fn(*mut c_void);
+
+unsafe extern "C" {
+    fn wp2_figos_main(arg: *mut c_void);
+    fn wp2_rtos_run();
+    fn xTaskCreate(f: unsafe extern "C" fn(*mut c_void), name: *const u8, stack: u32, arg: *mut c_void, prio: u32,
+                   out: *mut c_void) -> i32;
+}
+
+// ----- state shared by the UI thread (figos_view, its timer and input callback) and figOS's thread -----
+static QUEUE: Queue = Queue::new();
+static DEFOCUSED: AtomicBool = AtomicBool::new(false);
+static SUSPENDED: AtomicBool = AtomicBool::new(false);
+static EVENT_PAUSED: AtomicBool = AtomicBool::new(false);
+// millis() | 1 of the last WAKE; the panel was asleep (the next key only wakes it)
+static WOKE_AT: AtomicU32 = AtomicU32::new(0);
+static ASLEEP: AtomicBool = AtomicBool::new(false);
+// the finger's last down or move point (x << 16 | y as u16): the lift's point is off by up to 80 px on the watch
+static LAST_AT: AtomicU32 = AtomicU32::new(0);
+static MOVE_QUEUED: AtomicBool = AtomicBool::new(false);
+static KEEP_ON: AtomicBool = AtomicBool::new(false);
+static WAKE_HELD: AtomicBool = AtomicBool::new(false);
+// UI thread: figOS was started (or failed to: once)
+static STARTED: AtomicBool = AtomicBool::new(false);
+static RUNNING: AtomicBool = AtomicBool::new(false);
+static ARENA: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
+// UI thread only
+static mut HIT: Obj = null_mut();
+static mut TIMER: *mut c_void = null_mut();
+
+#[repr(C, align(8))]
+struct ThreadBuf([u8; 0x118 + 0x2000]);
+// k_thread (0x118) + the scheduler's stack (figOS's tasks have their own, from the arena); inside the image block
+static mut THREAD: ThreadBuf = ThreadBuf([0; 0x118 + 0x2000]);
+
+pub fn millis() -> u32 {
+    stock!(SYS_CLOCK_TICK_GET, fn() -> u64)() as u32
+}
+
+// the stock printk (JX402 1.0.0.73, boards/wp2/rtos.c host_log): what went wrong at LAYOUT, on the UART
+fn log(fmt: &core::ffi::CStr, a: u32) {
+    stock!(0x101B_A195, fn(*const u8, u32))(fmt.as_ptr().cast(), a);
+}
+
+fn sleep(ms: u32) {
+    stock!(OS_SLEEP, fn(u32))(ms)
+}
+
+pub fn event_paused() -> bool {
+    EVENT_PAUSED.load(Ordering::Acquire)
+}
+
+// the fonts this image was linked against, on NOR from the figOS firmware (build.rs fonts)
+fn fonts_match() -> bool {
+    let at = const_u32(env!("FIGOS_FONTS_AT")) as *const u32;
+    let head = unsafe { [at.read_volatile(), at.add(1).read_volatile(), at.add(3).read_volatile()] };
+    head == [u32::from_le_bytes(*b"figO"), u32::from_le_bytes(*b"Sfnt"), const_u32(env!("FIGOS_FONTS_HASH"))]
+}
+
+const fn const_u32(s: &str) -> u32 {
+    let (b, mut i, mut n) = (s.as_bytes(), 0, 0u32);
+    while i < b.len() {
+        n = n * 10 + (b[i] - b'0') as u32;
+        i += 1;
+    }
+    n
+}
+
+// ----- view 16 -----
+
+#[unsafe(no_mangle)]
+#[unsafe(link_section = ".entry")]
+pub extern "C" fn figos_view(view_id: u32, msg: u32, data: *mut c_void) -> i32 {
+    match msg {
+        PRELOAD => {
+            if !fonts_match() {
+                return REFUSE; // another firmware's NOR: figOS would draw text from whatever lies there
+            }
+            stock!(VIEW_LAYOUT, fn(u32) -> i32)(view_id)
+        }
+        LAYOUT => {
+            layout(view_id, data);
+            0
+        }
+        FOCUS | DEFOCUS => {
+            // a DEFOCUS while asleep is the AOD overlay, not a view over figOS
+            DEFOCUSED.store(msg == DEFOCUS && !ASLEEP.load(Ordering::Relaxed), Ordering::Release);
+            if msg == FOCUS {
+                // the stock resumes LVGL's drawing on focus; the panel is on
+                surface::REPAUSE.store(true, Ordering::Relaxed);
+                SUSPENDED.store(false, Ordering::Release);
+            }
+            pause_tick();
+            0
+        }
+        SUSPEND | WAKE => {
+            ASLEEP.store(msg == SUSPEND, Ordering::Relaxed);
+            SUSPENDED.store(msg == SUSPEND, Ordering::Release);
+            WOKE_AT.store(if msg == WAKE { millis() | 1 } else { 0 }, Ordering::Relaxed);
+            pause_tick();
+            0
+        }
+        KEY => {
+            key(data);
+            0
+        }
+        surface::FRAME_READY_MSG => {
+            pause_tick();
+            surface::on_message();
+            0
+        }
+        DELETE => {
+            delete();
+            0
+        }
+        _ => 0,
+    }
+}
+
+fn layout(view_id: u32, data: *mut c_void) {
+    let disp = unsafe { *(data as *const Obj) };
+    let scr = stock!(LV_DISP_GET_SCR_ACT, fn(Obj) -> Obj)(disp);
+    surface::VIEW_ID.store(view_id, Ordering::Relaxed);
+    surface::SURFACE.store(unsafe { *(data as *const u32).add(1) }, Ordering::Relaxed);
+    surface::VIEW_CTX.store(data as u32 - 0x1C, Ordering::Relaxed);
+    // a full-size image without a source draws nothing and takes touch and crown (a KNOB callback makes it the
+    // display's knob object)
+    let hit = stock!(LV_IMG_CREATE, fn(Obj) -> Obj)(scr);
+    stock!(LV_OBJ_SET_SIZE, fn(Obj, i32, i32))(hit, 466, 466);
+    stock!(LV_OBJ_ADD_FLAG, fn(Obj, u32))(hit, FLAG_CLICKABLE);
+    for filter in [PRESSED, PRESSING, RELEASED, KNOB] {
+        stock!(LV_OBJ_ADD_EVENT_CB, fn(Obj, Cb, u32, *mut c_void) -> *mut c_void)(hit, input, filter, null_mut());
+    }
+    stock!(LV_DISP_ADD_KNOB_OBJ, fn(Obj))(hit);
+    let timer = stock!(LV_TIMER_CREATE, fn(Cb, u32, *mut c_void) -> *mut c_void)(tick, 10, null_mut());
+    unsafe { (HIT, TIMER) = (hit, timer) };
+}
+
+// UI tick: figOS starts once the view's surface has its two buffers, which it gets with the focus, after LAYOUT
+fn start() {
+    if STARTED.load(Ordering::Relaxed) || !surface::usable() {
+        return;
+    }
+    STARTED.store(true, Ordering::Relaxed);
+    surface::lvgl(false);
+    let Some((p, n)) = take_arena() else {
+        return log(c"[figos] no memory for the arena (%u bytes at most)\n", heap_offer()); // a black face
+    };
+    ARENA[0].store(p as usize, Ordering::Relaxed);
+    ARENA[1].store(n as usize, Ordering::Relaxed);
+    QUEUE.clear();
+    let buf = unsafe { &mut *addr_of_mut!(THREAD) };
+    // os_thread_create(buf, size, entry, p1, p2, p3, prio, options, delay_ms); figOS (prio 14) does not run before
+    // this UI-thread pass ends
+    let tid = stock!(OS_THREAD_CREATE, fn(*mut u8, u32, extern "C" fn(u32, u32, u32), u32, u32, u32, i32, u32, i32) -> u32)(
+        buf.0.as_mut_ptr(), buf.0.len() as u32, thread, 0, 0, 0, PRIO, 0, 0,
+    );
+    if tid == 0 {
+        free_arena();
+        return log(c"[figos] no thread (%d)\n", 0);
+    }
+    log(c"[figos] started, arena %u bytes\n", n);
+    RUNNING.store(true, Ordering::Release);
+    // the BLE installer refuses to replace S.pkg while it runs
+    stub_ram().running_slot = SHELL_SLOT;
+    hold_face(true);
+}
+
+// The image block is freed right after this returns: no thread, timer or LVGL object may point into it.
+fn delete() {
+    if RUNNING.swap(false, Ordering::AcqRel) {
+        stock!(K_THREAD_ABORT, fn(*mut u8))(addr_of_mut!(THREAD) as *mut u8);
+        stub_ram().running_slot = NONE;
+    }
+    motor::off();
+    wake(false);
+    hold_face(false);
+    surface::stop();
+    let (hit, timer) = unsafe { (HIT, TIMER) };
+    if !timer.is_null() {
+        stock!(LV_TIMER_DEL, fn(*mut c_void))(timer);
+    }
+    if !hit.is_null() {
+        stock!(LV_OBJ_DEL, fn(Obj))(hit);
+    }
+    unsafe { (HIT, TIMER) = (null_mut(), null_mut()) };
+    free_arena();
+    STARTED.store(false, Ordering::Relaxed);
+}
+
+// data: u32 key code, byte +4 = handled. The stock's back key (its right swipe) is swallowed: figOS reads its own
+// swipes. The button and the crown go to figOS; nothing reaches the stock's handlers (app list, face).
+fn key(data: *mut c_void) {
+    let code = unsafe { *(data as *const u32) };
+    let handled = || unsafe { *(data as *mut u8).add(4) = 1 };
+    if code & 0xFFFF == KEY_BACK {
+        return handled();
+    }
+    let Some(e) = map_key(code) else { return };
+    handled();
+    let woke = WOKE_AT.load(Ordering::Relaxed);
+    if ASLEEP.swap(false, Ordering::Relaxed) || (woke != 0 && millis().wrapping_sub(woke) < WAKE_KEY_MS) {
+        WOKE_AT.store(0, Ordering::Relaxed); // one key at most: the one that woke the panel
+        return;
+    }
+    to_figos(e);
+}
+
+fn to_figos(e: Event) -> bool {
+    RUNNING.load(Ordering::Acquire) && !event_paused() && QUEUE.push(e)
+}
+
+extern "C" fn input(e: *mut c_void) {
+    let code = stock!(LV_EVENT_GET_CODE, fn(*mut c_void) -> u32)(e);
+    let param = stock!(LV_EVENT_GET_PARAM, fn(*mut c_void) -> *mut c_void)(e);
+    if code == KNOB {
+        let step = if param.is_null() { 0 } else { unsafe { *(param as *const i32) } };
+        if step != 0 {
+            to_figos(Event { kind: CROWN, delta: step.signum() as i16, ..Event::default() });
+        }
+        return;
+    }
+    if code != PRESSED && code != PRESSING && code != RELEASED {
+        return;
+    }
+    let (x, y) = if code == RELEASED {
+        let at = LAST_AT.load(Ordering::Relaxed);
+        ((at >> 16) as i16, at as i16)
+    } else {
+        // the event's parameter is the active indev
+        let mut p = [-1i32; 2];
+        stock!(LV_INDEV_GET_POINT, fn(*mut c_void, *mut i32))(param, p.as_mut_ptr());
+        let c = |v: i32| v.clamp(i16::MIN.into(), i16::MAX.into()) as i16;
+        (c(p[0]), c(p[1]))
+    };
+    let at = (x as u16 as u32) << 16 | y as u16 as u32;
+    match code {
+        PRESSED => {
+            LAST_AT.store(at, Ordering::Relaxed);
+            to_figos(Event { kind: TOUCH_DOWN, x, y, ..Event::default() });
+        }
+        PRESSING => {
+            // one move queued at most, its point read when figOS takes it (wp2_event): a slow frame gets where the
+            // finger is now, and the queue keeps room for the lift
+            if LAST_AT.swap(at, Ordering::Relaxed) != at && !MOVE_QUEUED.swap(true, Ordering::AcqRel)
+                && !to_figos(Event { kind: TOUCH_MOVE, ..Event::default() })
+            {
+                MOVE_QUEUED.store(false, Ordering::Release);
+            }
+        }
+        _ => {
+            to_figos(Event { kind: TOUCH_UP, x, y, ..Event::default() });
+        }
+    }
+}
+
+extern "C" fn tick(_timer: *mut c_void) {
+    start();
+    pause_tick();
+    surface::tick();
+    motor::watchdog();
+    wake(KEEP_ON.load(Ordering::Relaxed) && RUNNING.load(Ordering::Acquire) && !motor::PAUSED.load(Ordering::Relaxed));
+}
+
+// A stock popup over figOS (or another view focused) pauses it: the motor off, no events, no frames. The screen asleep
+// pauses its frames only (with the AOD on the stub keeps SUSPEND from us: figOS draws its ambient face).
+fn pause_tick() {
+    let (flags, ids) = unsafe {
+        let p = POPUP_FLAGS as *const u8;
+        (p.read_volatile(), [(p.add(2) as *const u16).read_volatile(), (p.add(4) as *const u16).read_volatile()])
+    };
+    let covered = DEFOCUSED.load(Ordering::Acquire) || popup_covers(flags, ids);
+    motor::PAUSED.store(covered, Ordering::Release);
+    let paused = covered || SUSPENDED.load(Ordering::Acquire);
+    if paused == EVENT_PAUSED.swap(paused, Ordering::AcqRel) || !RUNNING.load(Ordering::Acquire) {
+        return;
+    }
+    MOVE_QUEUED.store(false, Ordering::Release); // a move the clear below drops
+    if paused {
+        QUEUE.clear();
+        QUEUE.push(Event { kind: PAUSE, ..Event::default() });
+    } else if !QUEUE.push(Event { kind: RESUME, ..Event::default() }) {
+        QUEUE.clear();
+        QUEUE.push(Event { kind: RESUME, ..Event::default() });
+    }
+}
+
+fn wake(on: bool) {
+    if WAKE_HELD.swap(on, Ordering::AcqRel) == on {
+        return;
+    }
+    // the wake lock's owner id: the face's view
+    if on { stock!(WAKE_LOCK, fn(u32))(16) } else { stock!(WAKE_UNLOCK, fn(u32))(16) }
+}
+
+// The launcher's "return to watch face" would jump to view 16 again: off while figOS runs (cmf-watch-sdk docs/recon.md,
+// "Return to watch face")
+fn hold_face(on: bool) {
+    unsafe { (RETURN_CB as *mut u32).write_volatile(if on { 0 } else { RETURN_CLOCK }) };
+}
+
+// The RES heap's free space above the stock's floor (the reserve its own views need), as the loader's memory service
+// granted it (cmf-watch-sdk fw/wp2-loader/src/memory.rs).
+fn take_arena() -> Option<(*mut u8, u32)> {
+    let (p, n) = port::with_heap_lock(|| {
+        let heap = unsafe { port::heap_snapshot(&WP2) }.ok()?;
+        let n = heap.grantable(ARENA_MAX, ALIGN, SERVICE_HEADROOM);
+        if n < ARENA_MIN {
+            return None;
+        }
+        let p = unsafe { port::alloc_unchecked(&WP2, wp2_core::heap::RES, n, ALIGN) };
+        if p.is_null() {
+            return None;
+        }
+        if !unsafe { port::heap_snapshot(&WP2) }.is_ok_and(|h| h.keeps_stock_reserve()) {
+            unsafe { port::free(&WP2, wp2_core::heap::RES, p) };
+            return None;
+        }
+        Some((p, n))
+    })?;
+    unsafe { p.write_bytes(0, n as usize) };
+    Some((p, n))
+}
+
+fn heap_offer() -> u32 {
+    port::with_heap_lock(|| unsafe { port::heap_snapshot(&WP2) }.map_or(0, |h| h.grantable(u32::MAX, ALIGN, SERVICE_HEADROOM)))
+}
+
+fn free_arena() {
+    let p = ARENA[0].swap(0, Ordering::Relaxed) as *mut u8;
+    ARENA[1].store(0, Ordering::Relaxed);
+    port::with_heap_lock(|| unsafe { port::free(&WP2, wp2_core::heap::RES, p) });
+}
+
+// ----- figOS's thread -----
+
+extern "C" fn thread(_: u32, _: u32, _: u32) {
+    unsafe {
+        if xTaskCreate(wp2_figos_main, c"main".as_ptr().cast(), TASK_STACK, null_mut(), 1, null_mut()) == 1 {
+            wp2_rtos_run();
+        }
+    }
+    park()
+}
+
+fn park() -> ! {
+    loop {
+        sleep(1000);
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn wp2_millis() -> u32 {
+    millis()
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn wp2_event(timeout_ms: u32, out: &mut Event) -> bool {
+    let start = millis();
+    loop {
+        if let Some(mut e) = QUEUE.pop() {
+            if e.kind == TOUCH_MOVE {
+                MOVE_QUEUED.store(false, Ordering::Release);
+                let at = LAST_AT.load(Ordering::Relaxed);
+                (e.x, e.y) = ((at >> 16) as i16, at as i16);
+            }
+            *out = e;
+            return true;
+        }
+        if millis().wrapping_sub(start) >= timeout_ms {
+            return false;
+        }
+        sleep(5);
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn wp2_unix_time() -> i64 {
+    // rtc_app: the RTC device at +4, 0 until the phone set the clock (0x100C14B4, 0x100C1458)
+    const RTC_APP: u32 = 0x2FFB_449C;
+    const ZONE_MAX: i32 = 14 * 3600;
+    if unsafe { ((RTC_APP + 4) as *const u32).read_volatile() } == 0 {
+        return -1;
+    }
+    let mut raw = [0u8; 16];
+    stock!(RTC_GET_TIME, fn(*mut u8))(raw.as_mut_ptr());
+    let zone = stock!(TIME_ZONE, fn() -> i32)();
+    let zone = if zone.abs() <= ZONE_MAX { zone as i64 } else { 0 }; // never synced: not a real offset
+    let (second, minute, hour, day, month) = (raw[0] as i64, raw[1] as i64, raw[2] as i64, raw[3] as i64, raw[4] as i64);
+    let year = u16::from_le_bytes([raw[6], raw[7]]) as i64;
+    // days from civil (Howard Hinnant's algorithm), the stock clock's local time back to UTC
+    let (y, m) = if month <= 2 { (year - 1, month + 9) } else { (year, month - 3) };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * m + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146097 + doe - 719468;
+    days * 86400 + hour * 3600 + minute * 60 + second - zone
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn wp2_battery(charger: &mut bool, charging: &mut bool) -> i32 {
+    let capacity = stock!(POWER_CAPACITY, fn() -> i32)();
+    if capacity < 0 {
+        return -1;
+    }
+    let status = stock!(POWER_STATUS, fn() -> i32)();
+    *charging = status == 3;
+    *charger = stock!(POWER_DC5V, fn() -> i32)() > 0;
+    capacity.clamp(0, 100)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn wp2_vibrate(duty_permille: u16) {
+    // the stock PWM's ~31 Hz (cmf-watch-sdk docs/recon.md "Stock PWM frequency"); 0 Hz never ran the motor
+    motor::motor(duty_permille, 31);
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn wp2_keep_screen_on(on: bool) {
+    KEEP_ON.store(on, Ordering::Relaxed);
+}
+
+// the screen sleeps into figOS's always-on display (StubRam aod: the figOS stub's AOD hook, cleared at late-resume)
+#[unsafe(no_mangle)]
+extern "C" fn wp2_ambient() -> bool {
+    unsafe { core::ptr::read_volatile(&stub_ram().aod) != 0 }
+}
+
+// The phone, read from the stock's RAM (JX402 1.0.0.73; cmf-watch-sdk docs/recon.md "figOS firmware, phone link and
+// messages"). linkFlag: SetLinkFlg 0x100D0990 sets it once the phone app synced the time, ClearLinkFlg 0x100D0948 clears it
+const LINK_FLAG: usize = 0x3804_AE43;
+// the message list FUN_100C45A4 fills (ANCS and the phone app): 10 entries, +0 recency (1 newest, 0 empty), +4 time
+const MESSAGES: usize = 0x3800_BFD4;
+const MESSAGE_LEN: usize = 0xFC;
+// figOS thread only: the newest entry's (slot, time) last posted (None before the first call), and the newest entry
+// at the last call
+static mut NOTE_SEEN: Option<Option<(usize, u32)>> = None;
+static mut NOTE_LAST: [u8; MESSAGE_LEN] = [0; MESSAGE_LEN];
+
+fn message_byte(slot: usize, k: usize) -> u8 {
+    unsafe { ((MESSAGES + slot * MESSAGE_LEN + k) as *const u8).read_volatile() }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn wp2_phone_link() -> bool {
+    unsafe { (LINK_FLAG as *const u8).read_volatile() != 0 }
+}
+
+// a new entry is posted once it read the same at two calls: the stock writes it in place, so this one call later
+#[unsafe(no_mangle)]
+extern "C" fn wp2_note(out: &mut [u8; MESSAGE_LEN]) -> bool {
+    let newest = (0..10).find(|&slot| message_byte(slot, 0) == 1);
+    let e: [u8; MESSAGE_LEN] = core::array::from_fn(|k| newest.map_or(0, |slot| message_byte(slot, k)));
+    let key = newest.map(|slot| (slot, u32::from_le_bytes([e[4], e[5], e[6], e[7]])));
+    let (seen, last) = unsafe { (&mut *addr_of_mut!(NOTE_SEEN), &mut *addr_of_mut!(NOTE_LAST)) };
+    let stable = e == *last;
+    *last = e;
+    if seen.is_none() {
+        *seen = Some(key);
+    }
+    if !stable || *seen == Some(key) {
+        return false;
+    }
+    *seen = Some(key);
+    *out = e;
+    key.is_some()
+}
+
+// the entry of this recency (1 newest … 10), read the same twice
+#[unsafe(no_mangle)]
+extern "C" fn wp2_message(rank: i32, out: &mut [u8; MESSAGE_LEN]) -> bool {
+    let Some(slot) = (0..10).find(|&slot| i32::from(message_byte(slot, 0)) == rank) else { return false };
+    let read = || core::array::from_fn::<u8, MESSAGE_LEN, _>(|k| message_byte(slot, k));
+    let e = read();
+    if e != read() || i32::from(e[0]) != rank {
+        return false;
+    }
+    *out = e;
+    true
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn wp2_present_rgb(px: *const u8, x0: i32, y0: i32, x1: i32, y1: i32) -> i32 {
+    surface::queue(px as u32, [x0 as i16, y0 as i16, x1 as i16, y1 as i16])
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn wp2_rgb_busy() -> bool {
+    surface::busy()
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn wp2_arena(bytes: &mut usize) -> *mut u8 {
+    *bytes = ARENA[1].load(Ordering::Relaxed);
+    ARENA[0].load(Ordering::Relaxed) as *mut u8
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn wp2_exit(_code: i32) -> ! {
+    park()
+}
+
+// ----- figOS's settings blob: /NAND:/wp2apps/S.dat (the file the App Loader kept for the shell slot, so settings
+// carry over), a 12-byte header with its CRC, written to S.new and renamed over -----
+
+#[unsafe(no_mangle)]
+extern "C" fn wp2_save(data: *const u8, len: i32) -> i32 {
+    let len = len as usize;
+    if len > STORE_MAX || (data.is_null() && len > 0) {
+        return -1;
+    }
+    let (dat, new) = (data_path(SHELL_SLOT, false), data_path(SHELL_SLOT, true));
+    fs::unlink(&new);
+    if len == 0 {
+        fs::unlink(&dat);
+        return 0;
+    }
+    let bytes = unsafe { core::slice::from_raw_parts(data, len) };
+    let mut file: fs::File = [0; 0x2C];
+    if fs::open(&mut file, &new, fs::WRITE | fs::CREATE) < 0 {
+        return E_IO;
+    }
+    let ok = fs::write(&mut file, &store_header(bytes)) == STORE_HEADER as i32 && fs::write(&mut file, bytes) == len as i32;
+    if fs::close(&mut file) < 0 || !ok {
+        fs::unlink(&new);
+        return E_IO;
+    }
+    fs::unlink(&dat);
+    if fs::rename(&new, &dat) < 0 { E_IO } else { 0 }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn wp2_load(buf: *mut u8, cap: i32) -> i32 {
+    let buf = unsafe { core::slice::from_raw_parts_mut(buf, cap.max(0) as usize) };
+    let mut bad = false;
+    // S.new only survives a save cut between unlink and rename; a half-written one fails the CRC
+    for path in [data_path(SHELL_SLOT, false), data_path(SHELL_SLOT, true)] {
+        let mut file: fs::File = [0; 0x2C];
+        if fs::open(&mut file, &path, fs::READ) < 0 {
+            continue;
+        }
+        let mut h = [0u8; STORE_HEADER];
+        let r = match fs::read_exact(&mut file, &mut h).then(|| parse_store(&h)).flatten() {
+            Some((len, _)) if len > buf.len() => Some(-1),
+            Some((len, crc)) if len == 0 || (fs::read_exact(&mut file, &mut buf[..len]) && crc32(0, &buf[..len]) == crc) => {
+                Some(len as i32)
+            }
+            _ => None,
+        };
+        fs::close(&mut file);
+        match r {
+            Some(n) => return n,
+            None => bad = true,
+        }
+    }
+    if bad { E_IO } else { 0 }
+}
+
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo) -> ! {
+    // a fault goes through the Zephyr fatal handler and reboots the watch
+    unsafe { core::arch::asm!("udf #0", options(noreturn)) }
+}

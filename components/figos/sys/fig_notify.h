@@ -24,6 +24,8 @@ typedef struct {
     time_t wall;                     // the wall clock then (≤ 1700000000: not set)
 } fig_note_t;
 int fig_notes_count(void);
+/// Kept in the list only, no card or sound (a board's notifications from before figOS started); wall: when it came.
+void fig_note_keep(const char *title, const char *text, time_t wall);
 /// Newest first.
 const fig_note_t *fig_note_at(int i);
 /// Its index now, −1 when it's gone.

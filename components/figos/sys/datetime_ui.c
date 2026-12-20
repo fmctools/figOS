@@ -138,11 +138,11 @@ static void dt_fill(void)
     bool k = fig__clock_kept();
     const char *kept = k ? "Kept through a restart. " : "", *POWER = k ? " A power loss clears it." : " A restart keeps it; a power loss clears it.";
     switch (fig__clock_source()) {
-    case FIG_CLOCK_WIFI: snprintf(D->facts, sizeof D->facts, "%sFrom the internet over Wi-Fi, checked every hour.%s", kept, POWER); break;
-    case FIG_CLOCK_COMPUTER: snprintf(D->facts, sizeof D->facts, "%sFrom the computer on USB. Wi-Fi replaces it when it connects.%s", kept, POWER); break;
-    case FIG_CLOCK_HAND: snprintf(D->facts, sizeof D->facts, "%sSet by hand at %s. It can drift; Wi-Fi replaces it when it connects.%s", kept, when, POWER); break;
+    case FIG_CLOCK_WIFI: snprintf(D->facts, sizeof D->facts, "%sFrom the phone over Bluetooth.%s", kept, POWER); break;
+    case FIG_CLOCK_COMPUTER: snprintf(D->facts, sizeof D->facts, "%sFrom the computer on USB. The phone replaces it when it connects.%s", kept, POWER); break;
+    case FIG_CLOCK_HAND: snprintf(D->facts, sizeof D->facts, "%sSet by hand at %s. It can drift.%s", kept, when, POWER); break;
     case FIG_CLOCK_UNKNOWN: snprintf(D->facts, sizeof D->facts, "Kept through a restart. A power loss clears it."); break;
-    default: snprintf(D->facts, sizeof D->facts, "This device has no clock battery, so a power loss clears the time. Wi-Fi sets it again, or set it below.");
+    default: snprintf(D->facts, sizeof D->facts, "This device has no clock battery, so a power loss clears the time. The phone sets it again, or set it below.");
     }
     snprintf(R->sub[ROW_TIME], sizeof R->sub[ROW_TIME], "%s", known ? hm : "Not set");
     snprintf(R->sub[ROW_DATE], sizeof R->sub[ROW_DATE], "%s", known ? D->date : "Not set");
@@ -193,14 +193,14 @@ static bool dt_drag(int p, int axis, float dx, float dy, float v) { return D && 
 const fig_screen_t FIG_SCREEN_DATETIME = { .name = "date & time", .time = true, .enter = dt_enter, .step = dt_step, .draw = dt_draw,
                                            .press = dt_press, .tap = dt_tap, .drag = dt_drag };
 
-/// Settings' row line: "7:30 PM · Wi-Fi", or "Not set".
+/// Settings' row line: "7:30 PM · Phone", or "Not set".
 void fig__datetime_row_line(char *out, size_t n)
 {
     struct tm tm;
     if (!fig__clock_now(&tm)) { snprintf(out, n, "Not set"); return; }
     char hm[16];
     fig__clock_hm(&tm, hm, sizeof hm, true);
-    static const char *const SRC[] = { "", "Wi-Fi", "Computer", "By hand", "Kept" };
+    static const char *const SRC[] = { "", "Phone", "Computer", "By hand", "Kept" };
     int s = fig__clock_source();
     snprintf(out, n, "%s \xC2\xB7 %s", hm, SRC[s >= 0 && s <= FIG_CLOCK_UNKNOWN ? s : 0]);
 }

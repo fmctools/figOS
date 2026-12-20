@@ -1,0 +1,6 @@
+[build]
+target = "thumbv7em-none-eabi"
+
+[target.thumbv7em-none-eabi]
+# figos.ld: the SDK's app.ld with room for figOS and its fonts; relocations kept for wp2apps pack
+rustflags = ["-C", "link-arg=-Tfigos.ld", "-C", "link-arg=--emit-relocs", "-C", "target-feature=+no-movt"]

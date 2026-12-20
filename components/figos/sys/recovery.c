@@ -179,7 +179,7 @@ typedef struct { const char *part; const char *what; } step_t;      // part NULL
 static const step_t NET_STEPS[] = { { NULL, "Wi-Fi" } };
 static const step_t APP_STEPS[] = { { "storage", "apps' data" }, { NULL, "apps' settings" } };
 static const step_t FACTORY_STEPS[] = { { "figstore", "messages waiting for computers" }, { "storage", "apps' data" },
-    { "coredump", "the crash report" }, { "nvs_keys", "keys" }, { "nvs", "settings, Wi-Fi, pairings" } };
+    { "coredump", "the crash report" }, { "nvs_keys", "keys" }, { "nvs", "settings" } };
 static const step_t *steps_of(fig_reset_t k, int *n)
 {
     switch (k) {

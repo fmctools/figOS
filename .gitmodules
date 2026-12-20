@@ -1,0 +1,3 @@
+[submodule "boards/wp2/firmware/cmf-watch-sdk"]
+	path = boards/wp2/firmware/cmf-watch-sdk
+	url = https://github.com/fmctools/cmf-watch-sdk

@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: MIT
+"""The figOS firmware for the CMF Watch Pro 2 from what ./build compiled: the image S.pkg, then the stock JX402
+1.0.0.73 app.bin patched with the figOS stub, figOS's fonts on NOR and S.pkg in res_e, then the stock OTA image.
+Runs in cmf-watch-sdk's environment (uv run --project cmf-watch-sdk), whose wp2apps does the patching."""
+
+import argparse
+import re
+import tempfile
+from pathlib import Path
+
+from wp2apps import firmware, package, paths
+from wp2apps.cli import ota_image
+
+HERE = Path(__file__).resolve().parent
+OUT = HERE / "target"
+ELF = "thumbv7em-none-eabi/release"
+# shell/build.rs FONTS_AT: NOR after app.bin and its stub, read in place by S.pkg
+FONTS_AT = 0x1027_0000
+# About shows "1.0.0.73-figos"
+LABEL = "figos"
+# msgbox 267 ("Paired") closing (ev 26/27) enters the stock clock: over figOS's view 16 that rebuilds the view cache
+# and leaves no view at all; without the call the popup closes onto what was under it
+PAIRED_CLOSE_CLOCK, CLOCK_ENTER = 0x100680C4, 0x1005DAAC
+# the stub's version Companion reads (wp2-core layout.rs STUB_VERSION): the OTA's version code by default
+STUB_VERSION = int(re.search(r"pub const STUB_VERSION: u32 = (\d+);",
+                             (HERE / "cmf-watch-sdk/fw/wp2-core/src/layout.rs").read_text())[1])
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--ota", action="store_true", help="also target/fw-wp2.bin, the stock OTA image")
+    ap.add_argument("--version-code", type=lambda v: int(v, 0), default=0x10000 + STUB_VERSION, metavar="N",
+                    help="with --ota: ota.xml version_code (default 0x10000 + STUB_VERSION)")
+    args = ap.parse_args()
+    elf = (HERE / "shell/target" / ELF / "figos-shell").read_bytes()
+    image = (OUT / "figos.bin").read_bytes()
+    relocs = package.relocations(elf)
+    shell = package.pack(image, name="figOS", version=2, kind=package.KIND_SHELL,
+                         entry=package.check_elf(image, elf), relocs=relocs, abi_minor=0)
+    (OUT / "S.pkg").write_bytes(shell)
+    print(f"S.pkg: {len(shell)} bytes, image {len(image)}, {len(relocs)} relocations")
+    # res_e (/NAND:E, the Exercise videos on stock) carries S.pkg; the stub installs it from there after a flash
+    res_e = firmware.sdfs({"S.pkg": shell})
+    app = firmware.patch(paths.stock_app(), (OUT / "wp2-stub.bin").read_bytes(), label=LABEL, quiet_hog=True, no_message_popup=True,
+                         blob=(FONTS_AT, (OUT / "figos-fonts.bin").read_bytes()),
+                         res_e_version=firmware.res_e_version(res_e))
+    app = bytearray(app)
+    firmware.put(app, PAIRED_CLOSE_CLOCK, firmware.thumb_bl(PAIRED_CLOSE_CLOCK, CLOCK_ENTER), firmware.NOP_W)
+    firmware.fix_acth(app)
+    firmware.check_acth(app)
+    (OUT / "app-wp2.bin").write_bytes(app)
+    print(f"app-wp2.bin: {len(app)} bytes")
+    if args.ota:
+        with tempfile.TemporaryDirectory() as tmp:
+            fw = ota_image(paths.firmware(), app, Path(tmp), args.version_code, res_e=res_e)
+            (OUT / "fw-wp2.bin").write_bytes(fw.read_bytes())
+        print(f"{OUT / 'fw-wp2.bin'} (version code {args.version_code:#x})")
+
+
+if __name__ == "__main__":
+    main()

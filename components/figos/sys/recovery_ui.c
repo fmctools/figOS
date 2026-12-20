@@ -88,8 +88,7 @@ static void common_rows(rows_t *R)
     }
     add(R, K_SUB, "Reset", 0, NULL, A_NONE);
     if (!settings_failure()[0]) {                   // (unreadable settings: only a factory reset can clear them)
-        add(R, K_BUTTON, "Reset network", FIG_ICON_WIFI_OFF, "Forgets Wi-Fi", A_RESET_NET);
-        add(R, K_BUTTON, "Reset app data", FIG_ICON_APPS, "Keeps Wi-Fi and pairings", A_RESET_APPS);
+        add(R, K_BUTTON, "Reset app data", FIG_ICON_APPS, "Keeps the device's settings", A_RESET_APPS);   // (no Reset network: no Wi-Fi)
     }
     add(R, K_BUTTON, "Factory reset", FIG_ICON_RESTART, "Erases everything", A_RESET_ALL);
 }
@@ -108,7 +107,7 @@ static void factory_second(void *ctx)
 {
     (void)ctx;
     fig_alert_open(&(fig_alert_t){ .icon = FIG_ICON_RESTART, .title = "Erase everything?",
-        .text = "Settings, Wi-Fi, apps' data, pairings with computers and notes not yet on your Mac are erased. This can't be undone.",
+        .text = "Settings, apps' data and notes are erased. This can't be undone.",
         .on_confirm = reset_now, .ctx = (void *)(intptr_t)FIG_RESET_FACTORY });
 }
 static void restart_now(void *ctx) { (void)ctx; fig_sfx(FIG_SFX_CLICK); fig_restart_safe(false); }
@@ -125,7 +124,7 @@ static void act(rows_t *R, int i)
         break;
     case A_SAFE:
         fig_alert_open(&(fig_alert_t){ .icon = FIG_ICON_RESTART, .title = "Restart in safe mode?",
-            .text = "Only the system starts: no apps, Wi-Fi or Link. Restart from there to leave it.",
+            .text = "Only the system starts: no apps. Restart from there to leave it.",
             .on_confirm = safe_now });
         break;
     case A_UNQ:
@@ -138,14 +137,9 @@ static void act(rows_t *R, int i)
                 .on_confirm = unq_now, .ctx = unqId });
         }
         break;
-    case A_RESET_NET:
-        fig_alert_open(&(fig_alert_t){ .icon = FIG_ICON_WIFI_OFF, .title = "Reset network?",
-            .text = "Wi-Fi networks are forgotten. Apps, their data and pairings stay. It restarts.",
-            .on_confirm = reset_now, .ctx = (void *)(intptr_t)FIG_RESET_NETWORK });
-        break;
     case A_RESET_APPS:
         fig_alert_open(&(fig_alert_t){ .icon = FIG_ICON_APPS, .title = "Reset app data?",
-            .text = "Every app's data and settings are erased. Wi-Fi, pairings and the device's settings stay. It restarts.",
+            .text = "Every app's data and settings are erased. The device's settings stay. It restarts.",
             .on_confirm = reset_now, .ctx = (void *)(intptr_t)FIG_RESET_APP_DATA });
         break;
     case A_RESET_ALL:
@@ -173,7 +167,7 @@ static void safe_enter(void)
     if (!Sf) return;
     Sf->n = 1; Sf->head = "Safe mode";
     char t[96];
-    snprintf(t, sizeof t, "%s. Apps, Wi-Fi and Link are off.", recovery_why()[0] ? recovery_why() : "Safe mode");
+    snprintf(t, sizeof t, "%s. Apps are off.", recovery_why()[0] ? recovery_why() : "Safe mode");
     add(Sf, K_NOTE, t, 0, NULL, A_NONE);
     if (recovery_reset_pending()) {
         add(Sf, K_BUTTON, "Try the reset again", FIG_ICON_RESTART, "It stopped with an error", A_RESET_RETRY);

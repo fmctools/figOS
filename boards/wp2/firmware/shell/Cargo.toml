@@ -1,0 +1,25 @@
+# The figOS image (S.pkg): figOS with its board layer (../.., C) and the stock bridge (src, Rust) as one relocatable
+# package the figOS stub (../stub) loads into the RES heap and runs as view 16's proc. Its own workspace: it links C and
+# newlib, which nothing else does.
+[package]
+name = "figos-shell"
+edition = "2024"
+license = "MIT"
+version = "0.2.0"
+build = "build.rs"
+
+[dependencies]
+wp2-core = { path = "../cmf-watch-sdk/fw/wp2-core" }
+
+[[bin]]
+name = "figos-shell"
+test = false
+bench = false
+
+[workspace]
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true
+codegen-units = 1
