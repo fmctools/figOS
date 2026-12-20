@@ -161,13 +161,16 @@ transactions that survive a cut at any byte, tested at every byte in `sys-test`.
 
 ### Install and uninstall
 
-`bin/figos install APP.wasm` and `bin/figos uninstall ID`, to the running simulator or (`--target board`) over the serial
-console, the simpler of the two transports (Link would need a host app and a grant). On the board the module goes in
-base64 pieces of 360 bytes (`app begin SIZE CRC`, `app data OFFSET B64`…, `app end`), each answered; the console's task
-only gathers into PSRAM; the frame loop checks the CRC, reads the manifest, runs a trial load (it loads, validates, links
-every import and instantiates, without running `start`), then writes, and prints `@APP installed ID` or why not. The
-simulator reads the file (`app file PATH`). `app list` lists them. Refused: not a module, no manifest, another ABI, a bad
-id, a built-in app's id, more than 256 KB, an unknown import, more than 256 KB of memory, 16 installed already.
+`bin/figos install APP.wasm` and `bin/figos uninstall ID`, to the running simulator or (`--target board`) over the
+serial console, the simpler of the two transports (Link would need a host app and a grant). On the board the module goes
+in base64 pieces of 360 bytes (`app begin SIZE CRC [VERSION]`, `app data OFFSET B64`…, `app end`), each answered; the
+console's task only gathers into PSRAM; the frame loop checks the CRC, reads the manifest, runs a trial load (it loads,
+validates, links every import and instantiates, without running `start`), then writes, and prints `@APP installed ID` or
+why not. The simulator reads the file (`app file PATH`). `app list` lists them, one line each: `@APP ID "NAME" BYTES
+bytes vVERSION[, running][, damaged]`. VERSION is a u32 kept with the app: the store's build number (decimal in `app
+begin`, a WP2A package header's at 0x20), 0 when none was given or the app was installed before figOS kept one. Refused:
+not a module, no manifest, another ABI, a bad id, a built-in app's id, more than 256 KB, an unknown import, more than
+256 KB of memory, 16 installed already.
 
 ### The app limit: 32
 

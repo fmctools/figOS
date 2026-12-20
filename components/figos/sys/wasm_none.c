@@ -4,7 +4,7 @@
 #include "fig_wasm.h"
 void fig__wasm_boot(void) {}
 void fig__wasm_frame(void) {}
-const char *fig__wasm_install(const uint8_t *b, uint32_t n, char *id, int cap) { (void)b; (void)n; (void)id; (void)cap; return "installed apps aren't in this build"; }
+const char *fig__wasm_install(const uint8_t *b, uint32_t n, uint32_t v, char *id, int cap) { (void)b; (void)n; (void)v; (void)id; (void)cap; return "installed apps aren't in this build"; }
 const char *fig__wasm_uninstall(const char *id) { (void)id; return "installed apps aren't in this build"; }
 int fig__wasm_count(void) { return 0; }
 bool fig__wasm_is(const fig_app_t *a) { (void)a; return false; }

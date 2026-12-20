@@ -118,7 +118,7 @@ a cable to the other boards:
 
 ```bash
 uv run --project boards/wp2/firmware/cmf-watch-sdk python boards/wp2/firmware/wasm.py --address ADDR install APP.wasm
-… wasm.py --address ADDR list
+… wasm.py --address ADDR list                 # @APP ID "NAME" BYTES bytes vVERSION
 … wasm.py --address ADDR remove ID           # (--hci-port N: the emulator)
 ```
 
@@ -135,8 +135,9 @@ docs/figos-apps.md), the way the store installs every app:
 
 The stub, built with wp2-stub's `figos` feature (stub/Cargo.toml), keeps it in `/NAND:/wp2apps/W.pkg` (slot `0xFB`) and
 puts `pkg` in figOS's inbox. figOS installs the module from it, as `app end` does, and deletes the file (board.c
-`pkg_poll`; also at start, for a package that came while it didn't run). The same feature makes the stub refuse
-native apps and the App Loader. A stub without it, the released ones included, refuses kind 3. Tested in the
+`pkg_poll`; also at start, for a package that came while it didn't run). The header's version (u32 at 0x20) is kept with
+the app and shown by `list` as `v<N>`; `wasm.py install --version N` gives one too (else 0). The same feature makes the
+stub refuse native apps and the App Loader. A stub without it, the released ones included, refuses kind 3. Tested in the
 emulator: Tally installed by `wp2apps install` and listed; a native app refused by the CLI and, sent straight to slot 0
 or `0xFB`, by the stub.
 
