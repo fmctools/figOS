@@ -4,7 +4,10 @@ The lines are figOS's console's `app` command (components/figos/sys/wasm_apps.c)
 answers ("@OK", "@ERR", "@APP" lines) come back as EVENTs (boards/wp2 board.c link_poll, syscalls.c _write).
 
   uv run --project boards/wp2/firmware/cmf-watch-sdk python boards/wp2/firmware/wasm.py \\
-      [--address ADDR | --hci-port N] install APP.wasm | remove ID | list
+      [--address ADDR | --hci-port N] install APP.wasm [--version N] | remove ID | list
+
+`--version` is the store's build number (major << 20 | minor << 10 | patch), kept with the app and shown by `list` as
+`v<N>`; without it, 0.
 """
 import argparse
 import asyncio
@@ -30,8 +33,8 @@ async def answers(s, until, timeout: float) -> str:
                 raise RuntimeError(line)
 
 
-async def install(s, data: bytes) -> str:
-    await channel.send(s, f"app begin {len(data)} {zlib.crc32(data):08x}".encode())
+async def install(s, data: bytes, version: int = 0) -> str:
+    await channel.send(s, f"app begin {len(data)} {zlib.crc32(data):08x} {version}".encode())
     await answers(s, lambda l: l.startswith("@OK app begin"), 20)
     lines, off = [], 0
     while off < len(data):
@@ -63,13 +66,17 @@ def main() -> int:
     p.add_argument("--address")
     p.add_argument("--hci-port", type=int)
     sub = p.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("install").add_argument("wasm", type=Path)
+    i = sub.add_parser("install")
+    i.add_argument("wasm", type=Path)
+    i.add_argument("--version", type=int, default=0, help="the store's build number (u32), shown by list as v<N>")
     sub.add_parser("remove").add_argument("id")
     sub.add_parser("list")
     a = p.parse_args()
     if (a.address is None) == (a.hci_port is None):
         p.error("give --address (a watch) or --hci-port (the emulator)")
-    act = {"install": lambda s: install(s, a.wasm.read_bytes()), "remove": lambda s: remove(s, a.id),
+    if a.cmd == "install" and not 0 <= a.version < 1 << 32:
+        p.error("--version is a u32")
+    act = {"install": lambda s: install(s, a.wasm.read_bytes(), a.version), "remove": lambda s: remove(s, a.id),
            "list": listing}[a.cmd]
     try:
         print(asyncio.run(wp2.with_watch(a, act, resume=True)))

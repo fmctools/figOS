@@ -17,11 +17,12 @@ struct fig_app;
 void fig__wasm_boot(void);
 /// Each frame: the console's requests (install, remove, list), on the frame loop.
 void fig__wasm_frame(void);
-/// Installs (or updates) a module; on the frame loop. NULL, or why not (a sentence for the person installing).
-const char *fig__wasm_install(const uint8_t *bytes, uint32_t size, char *id_out, int id_cap);
+/// Installs (or updates) a module; on the frame loop. version: the store's build number, kept with it and shown by
+/// `app list` (0: none). NULL, or why not (a sentence for the person installing).
+const char *fig__wasm_install(const uint8_t *bytes, uint32_t size, uint32_t version, char *id_out, int id_cap);
 /// A module for the frame loop to install as the console's `app end` does (its "@APP …" line says how it went): bytes
 /// from heap_caps_malloc, the OS's from then on. false (the bytes still the caller's): a request is under way, try later
-bool fig__wasm_take(uint8_t *bytes, uint32_t size);
+bool fig__wasm_take(uint8_t *bytes, uint32_t size, uint32_t version);
 const char *fig__wasm_uninstall(const char *id);
 int fig__wasm_count(void);
 /// a is an installed app's.

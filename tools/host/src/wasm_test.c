@@ -9,6 +9,7 @@
 
 #include "figos.h"
 #include "fig_wasm.h"
+#include "esp_rom_crc.h"
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -18,6 +19,8 @@ int fig__wasm_test_call(const char *id, const char *fn);
 bool fig__wasm_test_damaged(const char *id);
 int fig__wasm_test_keys(const char *prefix);
 void fig__wasm_test_damage(const char *id, int chunk);
+uint32_t fig__wasm_test_version(const char *id);
+void fig__wasm_test_old_manifest(const char *id);
 
 static int cutAt = -1;                     // the step the power goes at (-1: never)
 bool fig__wasm_cut(int step) { if (cutAt >= 0 && step >= cutAt) { cutAt = -1; return true; } return false; }
@@ -35,6 +38,29 @@ static uint8_t *slurp(const char *rel, uint32_t *n)
     fclose(f);
     return b;
 }
+/// The console's install in pieces, as the board's host sends it (`app begin SIZE CRC [VERSION]`, `app data`…, `app end`),
+/// then the frame loop's turn.
+static void console_install(const uint8_t *b, uint32_t n, const char *version)
+{
+    static const char A[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    char line[600];
+    snprintf(line, sizeof line, "begin %lu %08lx%s%s", (unsigned long)n, (unsigned long)esp_rom_crc32_le(0, b, n),
+             version ? " " : "", version ? version : "");
+    fig__wasm_console(line, NULL);
+    for (uint32_t off = 0; off < n; off += 360) {
+        int k = snprintf(line, sizeof line, "data %lu ", (unsigned long)off);
+        for (uint32_t i = off; i < off + 360 && i < n; i += 3) {
+            uint32_t v = (uint32_t)b[i] << 16 | (i + 1 < n ? (uint32_t)b[i + 1] << 8 : 0) | (i + 2 < n ? b[i + 2] : 0);
+            line[k++] = A[v >> 18 & 63]; line[k++] = A[v >> 12 & 63];
+            line[k++] = i + 1 < n ? A[v >> 6 & 63] : '=';
+            line[k++] = i + 2 < n ? A[v & 63] : '=';
+        }
+        line[k] = 0;
+        fig__wasm_console(line, NULL);
+    }
+    fig__wasm_console("end", NULL);
+    fig__wasm_frame();
+}
 static bool listed(const char *id) { for (int i = 0; i < fig_app_count(); i++) if (!strcmp(fig_app_at(i)->id, id)) return true; return false; }
 
 int wasm_test(void)
@@ -48,7 +74,7 @@ int wasm_test(void)
 
     // a plain install, then a restart: listed, and it runs
     fig__wasm_test_reboot();
-    CHECK(!fig__wasm_install(v1, n1, id, sizeof id), "install");
+    CHECK(!fig__wasm_install(v1, n1, 0, id, sizeof id), "install");
     CHECK(listed("big") && fig__wasm_count() == 1, "listed after install");
     fig__wasm_test_reboot();
     CHECK(listed("big") && fig__wasm_test_call("big", "version") / 100 == 1, "runs after a restart");
@@ -58,7 +84,7 @@ int wasm_test(void)
     // a first install cut at every step: never listed, nothing left after the restart
     for (int step = 1; step <= chunks + 1; step++) {
         cutAt = step <= chunks ? step : 1000;     // after the transaction holding chunk `step`, or after the manifest
-        const char *why = fig__wasm_install(v1, n1, id, sizeof id);
+        const char *why = fig__wasm_install(v1, n1, 0, id, sizeof id);
         CHECK(why != NULL, "cut at %d: the install says so", step);
         fig__wasm_test_reboot();
         bool whole = step > chunks;               // the manifest was written: it is installed
@@ -68,17 +94,17 @@ int wasm_test(void)
     }
 
     // a reinstall (version 2 over 1) cut at every step: the old version runs, or the new one; never neither
-    CHECK(!fig__wasm_install(v1, n1, id, sizeof id), "install v1");
+    CHECK(!fig__wasm_install(v1, n1, 0, id, sizeof id), "install v1");
     for (int step = 1; step <= chunks + 1; step++) {
         cutAt = step <= chunks ? step : 1000;
-        fig__wasm_install(v2, n2, id, sizeof id);
+        fig__wasm_install(v2, n2, 0, id, sizeof id);
         fig__wasm_test_reboot();
         int v = fig__wasm_test_call("big", "version") / 100;
         CHECK(listed("big") && v == (step > chunks ? 2 : 1), "reinstall cut at %d: version %d", step, v);
         CHECK(fig__wasm_test_keys("c.") == chunks, "reinstall cut at %d: %d chunks (one version's)", step, fig__wasm_test_keys("c."));
-        if (step > chunks) { fig__wasm_install(v1, n1, id, sizeof id); }   // back to v1 for the next step
+        if (step > chunks) { fig__wasm_install(v1, n1, 0, id, sizeof id); }   // back to v1 for the next step
     }
-    CHECK(!fig__wasm_install(v2, n2, id, sizeof id) && fig__wasm_test_call("big", "version") / 100 == 2, "an update, uncut");
+    CHECK(!fig__wasm_install(v2, n2, 0, id, sizeof id) && fig__wasm_test_call("big", "version") / 100 == 2, "an update, uncut");
     CHECK(fig__wasm_test_keys("c.") == chunks, "the update left one version's chunks");
 
     // an uninstall cut after its first record: gone, and the restart sweeps the rest. Its data and settings went
@@ -92,7 +118,7 @@ int wasm_test(void)
     fig__wasm_uninstall("big");
     fig__wasm_test_reboot();
     CHECK(!listed("big") && fig__wasm_test_keys("") == 0, "uninstall cut: not listed, %d keys left", fig__wasm_test_keys(""));
-    CHECK(!fig__wasm_install(v1, n1, id, sizeof id), "installed again after the cut uninstall");
+    CHECK(!fig__wasm_install(v1, n1, 0, id, sizeof id), "installed again after the cut uninstall");
     {
         const fig_app_t *a = fig__app_any("big");
         int got = 0, len = 0;
@@ -103,30 +129,49 @@ int wasm_test(void)
     fig__wasm_uninstall("big");
 
     // damage on the flash: listed, never run
-    CHECK(!fig__wasm_install(v1, n1, id, sizeof id), "install");
+    CHECK(!fig__wasm_install(v1, n1, 0, id, sizeof id), "install");
     fig__wasm_test_damage("big", 2);
     fig__wasm_test_reboot();
     CHECK(listed("big") && fig__wasm_test_call("big", "version") == -1 && fig__wasm_test_damaged("big"), "a damaged module isn't run");
-    CHECK(!fig__wasm_install(v1, n1, id, sizeof id) && fig__wasm_test_call("big", "version") / 100 == 1, "installed again: it runs");
+    CHECK(!fig__wasm_install(v1, n1, 0, id, sizeof id) && fig__wasm_test_call("big", "version") / 100 == 1, "installed again: it runs");
     fig__wasm_uninstall("big");
 
+    // the version: kept with the app through a restart and an update; 0 when none is given (the console's `app begin`
+    // without one); a manifest written before the version (an older figOS) still loads, as version 0
+    CHECK(!fig__wasm_install(v1, n1, 1u << 20 | 2u << 10 | 3u, id, sizeof id), "install with a version");
+    fig__wasm_test_reboot();
+    CHECK(fig__wasm_test_version("big") == (1u << 20 | 2u << 10 | 3u), "its version after a restart (%lu)", (unsigned long)fig__wasm_test_version("big"));
+    CHECK(!fig__wasm_install(v2, n2, 2u << 20, id, sizeof id) && fig__wasm_test_version("big") == 2u << 20, "an update takes its version");
+    fig__wasm_test_old_manifest("big");
+    fig__wasm_test_reboot();
+    CHECK(listed("big") && fig__wasm_test_version("big") == 0 && fig__wasm_test_call("big", "version") / 100 == 2, "an old manifest: listed, runs, version 0");
+    CHECK(!fig__wasm_install(v1, n1, 0, id, sizeof id) && fig__wasm_test_version("big") == 0, "an update without a version: 0");
+    console_install(v2, n2, "2098179");
+    CHECK(fig__wasm_test_version("big") == 2098179 && fig__wasm_test_call("big", "version") / 100 == 2, "app begin SIZE CRC VERSION (%lu)", (unsigned long)fig__wasm_test_version("big"));
+    console_install(v1, n1, NULL);
+    CHECK(fig__wasm_test_version("big") == 0 && fig__wasm_test_call("big", "version") / 100 == 1, "app begin SIZE CRC: version 0");
+    fig__wasm_console("list", NULL);
+    fig__wasm_frame();
+    fig__wasm_uninstall("big");
+    CHECK(fig__wasm_test_keys("") == 0, "versions: nothing left");
+
     // refusals: not a module, no manifest, a built-in app's id, too big
-    CHECK(fig__wasm_install((const uint8_t *)"hello", 5, id, sizeof id) != NULL, "not a module");
+    CHECK(fig__wasm_install((const uint8_t *)"hello", 5, 0, id, sizeof id) != NULL, "not a module");
     uint8_t bare[8] = { 0, 'a', 's', 'm', 1, 0, 0, 0 };
-    CHECK(fig__wasm_install(bare, 8, id, sizeof id) != NULL, "no manifest");
-    CHECK(fig__wasm_install(v1, FIG_WASM_SIZE_MAX + 1, id, sizeof id) != NULL, "too big");
+    CHECK(fig__wasm_install(bare, 8, 0, id, sizeof id) != NULL, "no manifest");
+    CHECK(fig__wasm_install(v1, FIG_WASM_SIZE_MAX + 1, 0, id, sizeof id) != NULL, "too big");
     uint8_t *cut = malloc(n1);
     memcpy(cut, v1, n1);
-    CHECK(fig__wasm_install(cut, n1 / 2, id, sizeof id) != NULL, "a module cut in half");
+    CHECK(fig__wasm_install(cut, n1 / 2, 0, id, sizeof id) != NULL, "a module cut in half");
     free(cut);
     uint32_t nb;
     uint8_t *badsig = slurp("tools/wasm/test/badsig.wasm", &nb);
-    CHECK(badsig && fig__wasm_install(badsig, nb, id, sizeof id) != NULL, "an export with the wrong signature");
+    CHECK(badsig && fig__wasm_install(badsig, nb, 0, id, sizeof id) != NULL, "an export with the wrong signature");
     free(badsig);
     CHECK(fig__wasm_test_keys("") == 0, "refusals wrote nothing");
 
     // the sandbox: the bad app's three faults are traps; the OS and the other app go on
-    CHECK(!fig__wasm_install(tally, nt, id, sizeof id) && !fig__wasm_install(crash, nc, id, sizeof id), "tally and crash");
+    CHECK(!fig__wasm_install(tally, nt, 0, id, sizeof id) && !fig__wasm_install(crash, nc, 0, id, sizeof id), "tally and crash");
     CHECK(fig__wasm_count() == 2, "two installed");
     fig__wasm_test_reboot();
     CHECK(listed("tally") && listed("crash"), "both listed after a restart");
