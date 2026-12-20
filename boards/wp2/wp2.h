@@ -15,6 +15,8 @@ uint32_t wp2_millis(void);
 bool wp2_event(uint32_t timeout_ms, struct wp2_event *ev);
 // seconds since 1970 UTC, or -1 before the phone set the clock
 int64_t wp2_unix_time(void);
+// the phone's offset from UTC in seconds (set by its time sync), INT32_MIN before one
+int32_t wp2_zone(void);
 // percent, or -1 when unknown
 int wp2_battery(bool *charger, bool *charging);
 // the motor at duty_permille (0 stops it)
@@ -32,6 +34,13 @@ bool wp2_ambient(void);
 // figOS's stored blob (/NAND:/wp2apps/S.dat): its length (0: none), < 0 an error; save replaces it
 int wp2_load(char *buf, int n);
 int wp2_save(const char *data, int n);
+// n bytes at off of the file at path (NUL-terminated), read into buf or written from it in place: bytes done, < 0 an
+// error (no such file); the file is closed again before it returns (boards/wp2/part_wp2.c)
+int wp2_file_io(const char *path, uint32_t off, void *buf, uint32_t n, bool write);
+// the host channel (the stub's MSG and EVENT over BLE): the oldest message from the host (its length, 0 none, < 0 buf
+// too small), and one to it (1..128 bytes: 0 queued, < 0 no host listening or the outbox full)
+int wp2_link_recv(void *buf, uint32_t cap);
+int wp2_link_send(const void *data, uint32_t len);
 // the phone connected over Bluetooth (the stock's link flag)
 bool wp2_phone_link(void);
 // the stock's newest notification (its message list entry, 252 B: +1 app type, +8 title, +0x44 text) when it arrived

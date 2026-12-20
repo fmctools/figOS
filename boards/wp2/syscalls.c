@@ -2,6 +2,7 @@
 // no processes.
 #include <errno.h>
 #include <stdint.h>
+#include <string.h>
 #include <sys/stat.h>
 
 #include "wp2.h"
@@ -32,7 +33,25 @@ int _isatty(int fd) { (void)fd; return 1; }
 int _lseek(int fd, int off, int how) { (void)fd; (void)off; (void)how; errno = ESPIPE; return -1; }
 int _open(const char *path, int flags, int mode) { (void)path; (void)flags; (void)mode; errno = ENOENT; return -1; }
 int _read(int fd, char *buf, int n) { (void)fd; (void)buf; (void)n; return 0; }
-int _write(int fd, const char *buf, int n) { (void)fd; (void)buf; return n; }
+// stdout's "@…" lines (the console's answers: @OK, @ERR, @APP) go to the BLE host, one message a line, cut at 128
+// bytes; everything else goes nowhere. Dropped when no host listens or the outbox is full (4 messages), so not
+// "@OK app data": one a piece, they filled it and the next command's answers were lost (`app end` says if all came).
+int _write(int fd, const char *buf, int n)
+{
+    static char line[128];
+    static int len;
+    static bool drop;
+    (void)fd;
+    for (int i = 0; i < n; i++) {
+        if (buf[i] == '\n') {
+            if (len && line[0] == '@' && !(len > 12 && !memcmp(line, "@OK app data", 12))) wp2_link_send(line, (uint32_t)len);
+            len = 0;
+            drop = false;
+        } else if (len < (int)sizeof line && !drop) line[len++] = buf[i];
+        else drop = true;
+    }
+    return n;
+}
 int _getpid(void) { return 1; }
 int _kill(int pid, int sig) { (void)pid; (void)sig; errno = EINVAL; return -1; }
 int _gettimeofday(void *tv, void *tz) { (void)tv; (void)tz; errno = ENOSYS; return -1; }

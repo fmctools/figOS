@@ -67,6 +67,22 @@ static void touch_at(int x, int y)
 #define NOTE_POLL_MS 250
 #define WAKE_MS 5000
 #define HEALTH 0x29                 // the stock's own health reminders: their popup stays the stock's
+// s cut to under n bytes at a character's start, a sequence the stock cut short dropped too: figOS shows a broken one
+// as U+FFFD, and its card keeps 47 bytes of a title and 119 of a text (Cyrillic is 2 bytes a letter, emoji 4)
+static void utf8_cut(char *s, size_t n)
+{
+    size_t k = strlen(s);
+    if (k >= n) k = n - 1;
+    size_t i = k;
+    while (i > 0 && ((uint8_t)s[i - 1] & 0xC0) == 0x80) i--;         // back over continuation bytes
+    if (i > 0 && (uint8_t)s[i - 1] >= 0xC0) {                         // a lead byte: is its sequence whole?
+        uint8_t c = (uint8_t)s[i - 1];
+        size_t need = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : 2;
+        if (k - (i - 1) < need) k = i - 1;
+    }
+    s[k] = 0;
+}
+
 static void post(uint8_t *e, bool live)
 {
     // the stock's app types (docs/recon-cinder-stage3.md "App types"); ponytail: the common ones, the rest unnamed
@@ -76,10 +92,14 @@ static void post(uint8_t *e, bool live)
     const char *app = NULL;
     for (size_t i = 0; i < sizeof APPS / sizeof APPS[0]; i++) if (APPS[i].type == e[1]) app = APPS[i].name;
     e[0x43] = e[251] = 0;
-    const char *title = (const char *)e + 8, *text = (const char *)e + 0x44;
-    char t[64];
+    char *title = (char *)e + 8, *text = (char *)e + 0x44;
+    utf8_cut(title, 0x3C);
+    utf8_cut(text, 208);
+    char t[48];
     if (app) snprintf(t, sizeof t, title[0] ? "%s \xC2\xB7 %s" : "%s", app, title);
     else snprintf(t, sizeof t, "%s", title[0] ? title : "Notification");
+    utf8_cut(t, sizeof t);
+    utf8_cut(text, 120);
     if (live) { extern void fig__wake_now(void); fig__wake_now(); fig_notify(NULL, t, text, NULL, NULL); }   // (figOS's own screen-off too)
     else fig_note_keep(t, text, (time_t)(e[4] | e[5] << 8 | e[6] << 16 | (uint32_t)e[7] << 24));   // (UTC seconds)
 }
@@ -113,6 +133,89 @@ static bool notes_poll(void)
 }
 bool board_phone_link(void) { return wp2_phone_link(); }
 
+// ----- the console over BLE: each host message (MSG) is one line of figOS's console (fig_console_add's commands:
+// `app begin SIZE CRC`, `app data OFFSET BASE64`, `app end`, `app remove ID`, `app list`), run on figOS's thread; the
+// answers are the console's "@…" lines, sent back as EVENTs (syscalls.c _write). ponytail: a line is one message
+// (128 bytes), no continuation -----
+#define CMD_MAX 48                  // figOS and the watch's apps register ~35
+static struct { const char *name; fig_console_fn fn; } cmds[CMD_MAX];
+static int ncmds;
+void fig_console_add(const char *name, fig_console_fn fn)
+{
+    for (int i = 0; i < ncmds; i++) if (!strcmp(cmds[i].name, name)) { cmds[i].fn = fn; return; }
+    if (ncmds < CMD_MAX) { cmds[ncmds].name = name; cmds[ncmds].fn = fn; ncmds++; }
+    else ESP_LOGW("console", "no room for %s", name);
+}
+// true when a line came (the frame loop should run: an install waits for it, fig__wasm_frame). For LINK_AWAKE_MS after
+// a line, figOS paused (the screen off) still runs its tasks (wp2_input_poll): the console's request is done on the
+// frame loop, which a paused wait never let run (the answer to `app list` with the screen off never came)
+#define LINK_AWAKE_MS 2000
+static uint32_t link_until;
+static bool link_awake(void) { return (int32_t)(link_until - wp2_millis()) > 0; }
+static bool link_poll(void)
+{
+    char line[129];
+    bool any = false;
+    int n;
+    while ((n = wp2_link_recv(line, sizeof line - 1)) > 0) {
+        line[n] = 0;
+        any = true;
+        char *cmd = strtok(line, " "), *a = strtok(NULL, " "), *b = strtok(NULL, "");
+        int i = 0;
+        for (; cmd && i < ncmds; i++) if (!strcmp(cmd, cmds[i].name)) { cmds[i].fn(a, b); break; }
+        if (cmd && i == ncmds) printf("@ERR %s: no such command\n", cmd);
+        fflush(stdout);
+        link_until = wp2_millis() + LINK_AWAKE_MS;
+    }
+    return any;
+}
+
+// ----- the time zone: the phone's (its time sync sets the stock's offset), handed to figOS as a computer on USB hands
+// its own (the console's `clock EPOCH POSIX NAME`: kept as tz and tz.id, so Settings shows "UTC+3"). Only when the
+// phone's offset changed since it was last seen (setting wp2.zone), and only when figOS's zone reads otherwise now: a
+// zone the user chose that agrees (Berlin's, with its summer time) stays, and so does one chosen while the phone's
+// stood still. ponytail: a fixed offset; across a summer-time change the phone's next sync brings the new one -----
+#define ZONE_POLL_MS 5000
+static int local_offset(time_t t)
+{
+    struct tm l, g;
+    localtime_r(&t, &l);
+    gmtime_r(&t, &g);
+    int days = l.tm_year != g.tm_year ? (l.tm_year > g.tm_year ? 1 : -1) : l.tm_yday - g.tm_yday;
+    return days * 86400 + (l.tm_hour - g.tm_hour) * 3600 + (l.tm_min - g.tm_min) * 60;
+}
+static void zone_poll(void)
+{
+    static uint32_t at;
+    static int32_t seen = INT32_MIN;
+    if (at && wp2_millis() - at < ZONE_POLL_MS) return;
+    at = wp2_millis() | 1;
+    fig_console_fn clock = NULL;                            // (registered by figOS's clock, after the first polls)
+    for (int i = 0; i < ncmds; i++) if (!strcmp(cmds[i].name, "clock")) clock = cmds[i].fn;
+    int32_t z = wp2_zone();
+    if (!clock || z == INT32_MIN || z == seen || wp2_unix_time() < 0) return;
+    seen = z;
+    char was[16];
+    settings_get("wp2.zone", was, sizeof was);
+    if (was[0] && atoi(was) == z) return;
+    snprintf(was, sizeof was, "%ld", (long)z);
+    settings_set("wp2.zone", was);
+    time_t now = time(NULL);
+    if (local_offset(now) == z) return;
+    int a = z < 0 ? -z : z;
+    char hm[8] = "", rule[24], id[16], epoch[24];
+    if (a % 3600) snprintf(hm, sizeof hm, ":%02d", a % 3600 / 60);
+    if (z) snprintf(rule, sizeof rule, "STD%c%d%s", z < 0 ? '+' : '-', a / 3600, hm);   // POSIX: west is positive
+    else snprintf(rule, sizeof rule, "UTC0");
+    if (z) snprintf(id, sizeof id, "UTC%c%d%s", z < 0 ? '-' : '+', a / 3600, hm);
+    else snprintf(id, sizeof id, "UTC");
+    snprintf(epoch, sizeof epoch, "%lld", (long long)now);
+    char arg[48];
+    snprintf(arg, sizeof arg, "%s %s", rule, id);
+    clock(epoch, arg);
+    ESP_LOGI("clock", "the phone's zone: %s", id);
+}
+
 void wp2_input_poll(uint32_t timeout_ms)
 {
     struct wp2_event ev;
@@ -126,14 +229,16 @@ void wp2_input_poll(uint32_t timeout_ms)
     uint32_t until = wp2_millis() + timeout_ms;
     for (;;) {
         if (vib_until && (int32_t)(wp2_millis() - vib_until) >= 0) { vib_until = 0; wp2_vibrate(0); }
-        if (notes_poll()) break;
+        zone_poll();
+        if (notes_poll() | link_poll()) break;
         int32_t left = (int32_t)(until - wp2_millis());
         extern int64_t wp2_waited_us;
         int64_t t0 = esp_timer_get_time();
-        bool got = wp2_event(in.paused || left > NOTE_POLL_MS ? NOTE_POLL_MS : left < 0 ? 0 : (uint32_t)left, &ev);
+        bool paused = in.paused && !link_awake();
+        bool got = wp2_event(paused || left > NOTE_POLL_MS ? NOTE_POLL_MS : left < 0 ? 0 : (uint32_t)left, &ev);
         wp2_waited_us += esp_timer_get_time() - t0;
         if (!got) {
-            if (in.paused || left > NOTE_POLL_MS) continue;
+            if (paused || left > NOTE_POLL_MS) continue;
             break;
         }
         until = wp2_millis();                           // one came: the rest without waiting
@@ -415,14 +520,13 @@ int secret_get(const char *key, void *buf, size_t cap) { (void)key; (void)buf; (
 bool secret_set(const char *key, const void *buf, size_t n) { (void)key; (void)buf; (void)n; return false; }
 bool secret_erase(const char *key) { (void)key; return true; }
 
-// ----- the console (figOS's USB serial commands): none on the watch -----
+// ----- the console (figOS's USB serial commands): over BLE instead (link_poll, above) -----
 volatile bool console_want_shot, console_poked, console_want_tone;
 volatile int console_want_rows[2];
 void console_start(void) {}
 void console_secret(const char *key) { (void)key; }
 int console_secret_count(void) { return 0; }
 const char *console_secret_at(int i) { (void)i; return NULL; }
-void fig_console_add(const char *name, fig_console_fn fn) { (void)name; (void)fn; }
 
 // ----- the wall clock: the stock's (the phone sets it); before that, figOS's own fallback date plus the uptime.
 // figOS may set it by hand (Settings > Date and time): from then on it counts from what was set. -----
