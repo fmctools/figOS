@@ -27,6 +27,7 @@ static uint16_t *back, *front;   // the panel's frames (below)
 
 // ----- the CPU clock: the stock's DVFS keeps the core at 64-86 MHz on the face (levels 20/30); figOS draws on the CPU,
 // so while it's on screen it holds the top level, 60 (128 MHz, docs/recon.md "figOS firmware, DVFS"). JX402 1.0.0.73.
+static uint32_t drew_at;   // the last frame sent: the top level is held only while figOS draws (board_lcd_frame)
 static void boost(bool on)
 {
     static bool held;
@@ -65,6 +66,9 @@ void wp2_input_poll(uint32_t timeout_ms)
     struct wp2_event ev;
     extern uint32_t vib_until;                  // stubs.c fig_sfx
     if (vib_until && (int32_t)(wp2_millis() - vib_until) >= 0) { vib_until = 0; wp2_vibrate(0); }
+    // ponytail: a second without a frame gives the clock back to the stock's DVFS (the face at rest, a still screen);
+    // held all the time it is the one thing that differed from the AOD, where an OTA went through
+    if (drew_at && wp2_millis() - drew_at > 1000) { drew_at = 0; boost(false); }
     // ponytail: paused (a stock popup on top, the screen off) every figOS task waits here till RESUME; a figOS
     // timer due meanwhile runs late. Drawing on into a dropped frame took the CPU from the stock popup.
     for (;;) {
@@ -82,7 +86,8 @@ void wp2_input_poll(uint32_t timeout_ms)
             touch_at(ev.x, ev.y);
             break;
         case WP2_TOUCH_UP:
-            touch_at(ev.x, ev.y);
+            // ponytail: the lift's point is not where the finger was (a tap at 233,400 lifted at 205,353: a 56 px
+            // swipe to figOS); the last down or move point stands
             in.up_pending = in.down;
             in.down = false;
             break;
@@ -128,7 +133,7 @@ void board_pmu_longpress(bool on) { (void)on; }
 bool board_ambient(void)
 {
     bool a = wp2_ambient();
-    boost(!a && !in.paused);
+    if (a || in.paused) boost(false);   // (the next frame takes it again: board_lcd_frame)
     return a;
 }
 void board_pmu_guard(void) {}
@@ -184,6 +189,8 @@ bool board_lcd_frame(const uint8_t *f, int x0, int y0, int x1, int y1)
 {
     static bool off;
     if (off) return false;
+    drew_at = wp2_millis() | 1;
+    if (!in.paused) boost(true);
     int rc;
     while ((rc = wp2_present_rgb(f, x0, y0, x1 - 1, y1 - 1)) == 1) vTaskDelay(1);
     if (rc == -2) { off = true; return false; }

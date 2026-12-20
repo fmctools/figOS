@@ -72,14 +72,15 @@ bool link_host_up(int i) { (void)i; return false; }
 bool link_host_connecting(int i) { (void)i; return false; }
 int link_pair_state_i(void) { return 0; }
 
-// ----- sounds: the watch has no speaker figOS can use; the motor gives each one a buzz at the stock "Weak" duty -----
-// (firmwares/fmc firmware.toml weak = 350); board.c stops it once vib_until has passed
+// ----- sounds: the watch has no speaker figOS can use; the motor buzzes each one as the stock "Weak" level does:
+// 35 % duty at the stock PWM's ~31 Hz (firmwares/fmc firmware.toml weak = 350, docs/recon.md "Stock PWM frequency").
+// board.c stops it once vib_until has passed
 uint32_t vib_until;
 void fig_sfx(fig_sfx_t kind) { fig_sfx_gain(kind, 1); }
 void fig_sfx_gain(fig_sfx_t kind, float gain)
 {
-    // ponytail: one buzz a kind, no patterns; the next poll (a frame, ~35 ms) ends it, so a click is at least that
-    static const uint16_t MS[FIG_SFX_COUNT] = { 15, 40, 80, 120, 40, 200, 400 };
+    // ponytail: one buzz a kind, no patterns. The PWM period is 32 ms and the motor an ERM: under ~60 ms nothing is felt
+    static const uint16_t MS[FIG_SFX_COUNT] = { 60, 80, 150, 250, 80, 300, 600 };
     if (gain <= 0 || (unsigned)kind >= FIG_SFX_COUNT) return;
     wp2_vibrate(350);
     vib_until = wp2_millis() + MS[kind];
