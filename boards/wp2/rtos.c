@@ -235,11 +235,37 @@ BaseType_t xQueuePeek(QueueHandle_t q, void *item, TickType_t wait) { return rec
 UBaseType_t uxQueueSpacesAvailable(QueueHandle_t q) { return (UBaseType_t)(q->cap - q->n); }
 UBaseType_t uxQueueMessagesWaiting(QueueHandle_t q) { return (UBaseType_t)q->n; }
 
+// figOS's share of the CPU, logged every 2 s with FIGOS_LOG=1: the time its thread was not waiting for an event
+// (board.c wp2_waited_us; preemption by the stock counts as busy), task switches, frames sent
+uint32_t wp2_frames;
+int64_t wp2_waited_us;
+static void cpu_log(bool switched)
+{
+#ifdef WP2_LOG_INFO
+    static int64_t since, waited;
+    static uint32_t switches, frames;
+    int64_t now = esp_timer_get_time(), span = now - since;
+    switches += switched;
+    if (!since) { since = now; waited = wp2_waited_us; frames = wp2_frames; return; }
+    if (span < 2000000) return;
+    int64_t busy = span - (wp2_waited_us - waited);
+    host_log('I', "cpu", "busy %d.%d%% switches %u frames %u in %d ms", (int)(busy * 100 / span),
+             (int)(busy * 1000 / span % 10), (unsigned)switches, (unsigned)(wp2_frames - frames), (int)(span / 1000));
+    since = now;
+    waited = wp2_waited_us;
+    switches = 0;
+    frames = wp2_frames;
+#else
+    (void)switched;
+#endif
+}
+
 // Runs the tasks until none is left. Called once, from the app's entry, after the first task was created.
 void wp2_rtos_run(void)
 {
     int64_t slept = 0;
     for (;;) {
+        cpu_log(false);
         // ponytail: figOS drawing nonstop starved the stock's lower-priority threads: the BLE link dropped within
         // seconds and an OTA began only with the screen off. 3 ms asleep every 30 ms (~10 % of the frame rate)
         int64_t t = esp_timer_get_time();
@@ -267,6 +293,7 @@ void wp2_rtos_run(void)
         cur = pick;
         ctx_switch(&sched_sp, pick->sp);
         cur = NULL;
+        cpu_log(true);
     }
 }
 
