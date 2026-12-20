@@ -1,0 +1,380 @@
+// figOS's board on the Watch Pro 2: the panel is the loader's direct display, touch, crown and the button come as
+// loader events, time and battery from the stock. What the watch lacks (LEDs, speaker, mics, a second button) reads
+// as absent.
+#include <stdio.h>
+#include <stdlib.h>
+#include "esp_log.h"
+#include <string.h>
+#include <time.h>
+
+#include "audio.h"
+#include "board.h"
+#include "console.h"
+#include "esp_lcd_panel_io.h"
+#include "esp_lcd_panel_ops.h"
+#include "esp_timer.h"
+#include "fig_console.h"
+#include "fig_gfx.h"
+#include "freertos/task.h"
+#include "gfx.h"
+#include "pm.h"
+#include "secret.h"
+#include "settings.h"
+#include "wp2.h"
+#include "wp2_platform.h"
+
+static uint16_t *back, *front;   // the panel's frames (below)
+
+// ----- the CPU clock: the stock's DVFS keeps the core at 64-86 MHz on the face (levels 20/30); figOS draws on the CPU,
+// so while it's on screen it holds the top level, 60 (128 MHz, docs/recon.md "figOS firmware, DVFS"). JX402 1.0.0.73.
+static void boost(bool on)
+{
+    static bool held;
+    if (on == held) return;
+    held = on;
+    ((int (*)(int, const char *))(on ? 0x10121D91 : 0x10121DB9))(60, "figos");   // soc_dvfs_set_level / unset_level
+}
+
+// ----- input: loader events turned into the state figOS polls once a frame -----
+static struct {
+    bool down, up_pending;          // a release figOS has not seen pressed yet still reads as pressed once
+    int x, y;
+    int x0, y0;                     // the down point
+    bool drag;                      // the finger left TAP_ZONE: points pass as they come
+    int knob, crown;                // detents for figOS; crown steps not yet a detent
+    uint32_t button_until;          // the button press reads as held until then (the loader sends presses, not holds)
+    bool paused;
+} in;
+
+#define BUTTON_HOLD_MS 120
+#define KNOB_DIV 3
+// ponytail: the CST820 drifts 10-20 px under a resting finger and on lift; figOS's slop is 16 px, so a tap read as a
+// small scroll. Till the finger leaves this zone figOS sees the down point. A drag starts with a TAP_ZONE jump.
+#define TAP_ZONE 24
+
+static void touch_at(int x, int y)
+{
+    int dx = x - in.x0, dy = y - in.y0;
+    if (!in.drag && dx * dx + dy * dy > TAP_ZONE * TAP_ZONE) in.drag = true;
+    in.x = in.drag ? x : in.x0;
+    in.y = in.drag ? y : in.y0;
+}
+
+void wp2_input_poll(uint32_t timeout_ms)
+{
+    struct wp2_event ev;
+    extern uint32_t vib_until;                  // stubs.c fig_sfx
+    if (vib_until && (int32_t)(wp2_millis() - vib_until) >= 0) { vib_until = 0; wp2_vibrate(0); }
+    // ponytail: paused (a stock popup on top, the screen off) every figOS task waits here till RESUME; a figOS
+    // timer due meanwhile runs late. Drawing on into a dropped frame took the CPU from the stock popup.
+    for (;;) {
+        if (!wp2_event(in.paused ? 1000 : timeout_ms, &ev)) { if (in.paused) continue; break; }
+        timeout_ms = 0;
+        switch (ev.kind) {
+        case WP2_TOUCH_DOWN:
+            in.x0 = ev.x;
+            in.y0 = ev.y;
+            in.drag = false;
+            /* fallthrough */
+        case WP2_TOUCH_MOVE:
+            in.down = true;
+            in.up_pending = false;
+            touch_at(ev.x, ev.y);
+            break;
+        case WP2_TOUCH_UP:
+            touch_at(ev.x, ev.y);
+            in.up_pending = in.down;
+            in.down = false;
+            break;
+        // ponytail: the crown sends several steps a notch; KNOB_DIV of them make one figOS detent (watch-tuned guess)
+        case WP2_CROWN: in.crown += ev.delta; in.knob += in.crown / KNOB_DIV; in.crown %= KNOB_DIV; break;
+        case WP2_BUTTON: in.button_until = wp2_millis() + BUTTON_HOLD_MS; break;
+        case WP2_PAUSE: in.paused = true; boost(false); break;
+        // the stock drew over the panel meanwhile (or LVGL refreshed the view): every pixel again, nothing kept
+        case WP2_RESUME: in.paused = false; boost(true); front = NULL; gfx_invalidate(); break;
+        }
+    }
+}
+
+bool board_touch(int *x, int *y)
+{
+    if (!in.down && !in.up_pending) return false;
+    in.up_pending = false;
+    *x = in.x;
+    *y = in.y;
+    return true;
+}
+int board_knob_take(void) { int n = in.knob; in.knob = 0; return n; }
+bool board_knob_pressed(void) { return false; }
+bool board_top(void) { return (int32_t)(in.button_until - wp2_millis()) > 0; }
+bool board_bottom(void) { return false; }
+
+// ----- the board -----
+int board_pclk_mhz = 40;
+int64_t qspi_us_issue, qspi_us_wait;                                 // (gfx.c's frame log reads them)
+uint32_t board_caps(void) { return BOARD_CAP_TOUCH | BOARD_CAP_KNOB | BOARD_CAP_TOP | BOARD_CAP_BATTERY | BOARD_CAP_EMISSIVE; }
+const char *board_name(void) { return "CMF Watch Pro 2"; }
+void board_init(void) { boost(true); }
+int board_led_count(void) { return 0; }
+void board_leds(const uint8_t *rgb, int n) { (void)rgb; (void)n; }
+void *board_i2c(void) { return NULL; }
+void board_brightness(int pct) { (void)pct; }
+void board_screen(bool on) { wp2_keep_screen_on(on); }
+uint32_t board_te_count(int64_t *t_rise) { if (t_rise) *t_rise = 0; return 0; }
+bool board_te_wait(int waiter, uint32_t n, int timeout_ms) { (void)waiter; (void)n; (void)timeout_ms; return false; }
+int board_te_period_us(void) { return 0; }
+void board_pmu_longpress(bool on) { (void)on; }
+// the AOD: figOS locks and draws its ambient face; the CPU back to the stock's clock meanwhile
+bool board_ambient(void)
+{
+    bool a = wp2_ambient();
+    boost(!a && !in.paused);
+    return a;
+}
+void board_pmu_guard(void) {}
+void board_power_off(void) {}
+bool board_accel(float *ax, float *ay, float *az) { *ax = *ay = 0; *az = 1; return false; }
+bool board_imu_read(float a[3], float g[3]) { (void)a; (void)g; return false; }
+void board_imu_power(bool on) { (void)on; }
+bool board_imu_present(void) { return false; }
+int board_battery(bool *usb, bool *charging)
+{
+    bool charger = false, chg = false;
+    int pct = wp2_battery(&charger, &chg);
+    if (usb) *usb = charger;
+    if (charging) *charging = chg;
+    return pct;
+}
+int board_battery_mv(void) { return 0; }
+int board_wake_arm(void) { return 0; }
+void board_wake_disarm(void) {}
+esp_codec_dev_handle_t board_speaker(void) { return NULL; }
+esp_codec_dev_handle_t board_mic(void) { return NULL; }
+
+// ----- the panel: the loader's direct display, two buffers in memory. figOS converts each row straight into the back
+// buffer (board_lcd_row, the fmctools/figOS patch), native RGB565. figOS sends only what changed, so a new back buffer
+// first gets the area the frame before it changed, from the front buffer. -----
+static struct host_panel { int dummy; } the_panel;
+static struct host_panel_io { int dummy; } the_io;
+typedef struct { int x0, y0, x1, y1; } box_t;
+static box_t drawn, drawn_before;
+
+esp_lcd_panel_handle_t board_lcd(void) { return &the_panel; }
+esp_lcd_panel_io_handle_t board_lcd_io(void) { return &the_io; }
+esp_err_t esp_lcd_panel_io_tx_param(esp_lcd_panel_io_handle_t io, int cmd, const void *param, size_t size)
+{
+    (void)io; (void)cmd; (void)param; (void)size;
+    return ESP_OK;
+}
+
+static void grow(box_t *b, int x0, int y0, int x1, int y1)
+{
+    if (b->x1 <= b->x0) { *b = (box_t){ x0, y0, x1, y1 }; return; }
+    if (x0 < b->x0) b->x0 = x0;
+    if (y0 < b->y0) b->y0 = y0;
+    if (x1 > b->x1) b->x1 = x1;
+    if (y1 > b->y1) b->y1 = y1;
+}
+
+bool board_lcd_direct(void) { return true; }
+
+// the frame as is: the LCDC takes figOS's RGB888 and sends RGB565 (wp2_present_rgb), no conversion or copy here.
+// Returns once the panel has it; false on a loader without it (-2): the rows path below from then on
+bool board_lcd_frame(const uint8_t *f, int x0, int y0, int x1, int y1)
+{
+    static bool off;
+    if (off) return false;
+    int rc;
+    while ((rc = wp2_present_rgb(f, x0, y0, x1 - 1, y1 - 1)) == 1) vTaskDelay(1);
+    if (rc == -2) { off = true; return false; }
+    while (rc == 0 && wp2_rgb_busy()) vTaskDelay(1);
+    return true;                                                // (paused: dropped, the resume repaints)
+}
+
+uint16_t *board_lcd_row(int x0, int x1, int y)
+{
+    if (x0 < 0 || y < 0 || x1 > FIG_W || y >= FIG_H || x0 >= x1) return NULL;
+    if (!back) {
+        back = wp2_frame();
+        if (!back) return NULL;                                     // paused: the frame is dropped, resume repaints
+        if (front && drawn_before.x1 > drawn_before.x0)
+            for (int r = drawn_before.y0; r < drawn_before.y1; r++)
+                memcpy(back + r * FIG_W + drawn_before.x0, front + r * FIG_W + drawn_before.x0,
+                       (size_t)(drawn_before.x1 - drawn_before.x0) * 2);
+        drawn = (box_t){ 0 };
+    }
+    grow(&drawn, x0, y, x1, y + 1);
+    return back + y * FIG_W + x0;
+}
+
+// only reached when board_lcd_row said no (paused): nothing to show it on
+esp_err_t esp_lcd_panel_draw_bitmap(esp_lcd_panel_handle_t p, int x0, int y0, int x1, int y1, const void *data)
+{
+    (void)p; (void)x0; (void)y0; (void)x1; (void)y1; (void)data;
+    return ESP_OK;
+}
+
+void board_lcd_sync(void)
+{
+    if (!back) return;
+    wp2_present();
+    front = back;
+    back = NULL;
+    drawn_before = drawn;
+}
+
+// ----- power: the stock owns sleep and the panel; figOS's frame loop just waits -----
+void pm_init(void) {}
+bool pm_enabled(void) { return true; }   // os.c sleep_locked: waits for the next due time or an input event
+void pm_screen(bool on) { (void)on; }
+void pm_busy(pm_busy_t what, bool on) { (void)what; (void)on; }
+bool pm_awake(void) { return true; }
+// blocks on the loader's events up to ms (-1: none due; a second at most, then the loop looks again)
+bool pm_wait(int ms) { wp2_input_poll(ms < 0 || ms > 1000 ? 1000 : ms < 1 ? 1 : ms); return false; }
+void pm_kick(void) {}
+int64_t pm_woken_at(void) { return 0; }
+void pm_sleep_stats(int64_t *us, uint32_t *n) { if (us) *us = 0; if (n) *n = 0; }
+void pm_log(char what, float a, float b) { (void)what; (void)a; (void)b; }
+int64_t pm_log_due(void) { return INT64_MAX; }
+
+// ----- audio: the watch has a motor, no speaker or microphone a figOS app can use (yet) -----
+void audio_init(void) {}
+void audio_volume(int pct) { (void)pct; }
+void audio_rec_start(bool chime) { (void)chime; }
+const int16_t *audio_rec_stop(size_t *n) { *n = 0; return NULL; }
+bool audio_recording(void) { return false; }
+void audio_play(const int16_t *s, size_t n) { (void)s; (void)n; }
+void audio_play_end(void) {}
+float audio_level(void) { return -1; }
+bool audio_speaking(void) { return false; }
+void audio_tone(void) {}
+
+// ----- settings: in memory, kept in the app's stored blob (wp2_save, 4 KB: "key\0value\0" pairs) -----
+#define NKV 64
+static struct { char k[32], v[64]; } kv[NKV];
+static void kv_load(void)
+{
+    static bool loaded;
+    if (loaded) return;
+    loaded = true;
+    static char b[4096];
+    int n = wp2_load(b, sizeof b);
+    for (int o = 0, i = 0; o < n && i < NKV; i++) {
+        const char *k = b + o, *v = memchr(k, 0, n - o);
+        if (!v || ++v >= b + n) break;
+        const char *e = memchr(v, 0, b + n - v);
+        if (!e) break;
+        snprintf(kv[i].k, sizeof kv[i].k, "%s", k);
+        snprintf(kv[i].v, sizeof kv[i].v, "%s", v);
+        o = (int)(e + 1 - b);
+    }
+}
+static void kv_save(void)
+{
+    static char b[4096];
+    int o = 0;
+    for (int i = 0; i < NKV; i++) {
+        if (!kv[i].k[0]) continue;
+        int kl = (int)strlen(kv[i].k) + 1, vl = (int)strlen(kv[i].v) + 1;
+        if (o + kl + vl > (int)sizeof b) break;
+        memcpy(b + o, kv[i].k, kl); memcpy(b + o + kl, kv[i].v, vl);
+        o += kl + vl;
+    }
+    int rc = wp2_save(b, o);
+    if (rc < 0) ESP_LOGW("settings", "save: %d", rc);
+}
+bool settings_init(void) { kv_load(); return true; }
+const char *settings_failure(void) { return ""; }
+void settings_namespace(const char *ns) { (void)ns; }
+void settings_close(void) {}
+bool settings_get(const char *key, char *out, size_t n)
+{
+    kv_load();
+    for (int i = 0; i < NKV; i++)
+        if (kv[i].k[0] && !strcmp(kv[i].k, key)) { snprintf(out, n, "%s", kv[i].v); return out[0] != 0; }
+    if (n) out[0] = 0;
+    return false;
+}
+bool settings_set(const char *key, const char *value)
+{
+    kv_load();
+    int f = -1;
+    for (int i = 0; i < NKV; i++) {
+        if (kv[i].k[0] && !strcmp(kv[i].k, key)) { f = i; break; }
+        if (!kv[i].k[0] && f < 0) f = i;
+    }
+    if (f < 0) return false;
+    if (kv[f].k[0] && !strcmp(kv[f].v, value ? value : "")) return true;   // unchanged: no NAND write
+    snprintf(kv[f].k, sizeof kv[f].k, "%s", key);
+    snprintf(kv[f].v, sizeof kv[f].v, "%s", value ? value : "");
+    kv_save();
+    return true;
+}
+bool settings_get_in(const char *ns, const char *key, char *out, size_t n)
+{
+    char k[32];
+    snprintf(k, sizeof k, "%s/%s", ns, key);
+    return settings_get(k, out, n);
+}
+bool settings_set_in(const char *ns, const char *key, const char *value)
+{
+    char k[32];
+    snprintf(k, sizeof k, "%s/%s", ns, key);
+    return settings_set(k, value);
+}
+bool settings_erase_apps(void)
+{
+    kv_load();
+    for (int i = 0; i < NKV; i++) if (!strncmp(kv[i].k, "a.", 2)) kv[i].k[0] = kv[i].v[0] = 0;
+    kv_save();
+    return true;
+}
+int settings_keys(void (*each)(const char *key, void *ctx), void *ctx)
+{
+    int n = 0;
+    for (int i = 0; i < NKV; i++) if (kv[i].k[0] && kv[i].v[0]) { if (each) each(kv[i].k, ctx); n++; }
+    return n;
+}
+bool settings_erase_namespace(const char *ns)
+{
+    size_t l = strlen(ns);
+    kv_load();
+    for (int i = 0; i < NKV; i++) if (!strncmp(kv[i].k, ns, l) && kv[i].k[l] == '/') kv[i].k[0] = kv[i].v[0] = 0;
+    kv_save();
+    return true;
+}
+int settings_count_namespace(const char *ns)
+{
+    size_t l = strlen(ns);
+    int n = 0;
+    for (int i = 0; i < NKV; i++) n += kv[i].k[0] && kv[i].v[0] && !strncmp(kv[i].k, ns, l) && kv[i].k[l] == '/';
+    return n;
+}
+// figOS keeps Link and Wi-Fi keys there; the watch has neither
+int secret_get(const char *key, void *buf, size_t cap) { (void)key; (void)buf; (void)cap; return -1; }
+bool secret_set(const char *key, const void *buf, size_t n) { (void)key; (void)buf; (void)n; return false; }
+bool secret_erase(const char *key) { (void)key; return true; }
+
+// ----- the console (figOS's USB serial commands): none on the watch -----
+volatile bool console_want_shot, console_poked, console_want_tone;
+volatile int console_want_rows[2];
+void console_start(void) {}
+void console_secret(const char *key) { (void)key; }
+int console_secret_count(void) { return 0; }
+const char *console_secret_at(int i) { (void)i; return NULL; }
+void fig_console_add(const char *name, fig_console_fn fn) { (void)name; (void)fn; }
+
+// ----- the wall clock: the stock's (the phone sets it); before that, figOS's own fallback date plus the uptime.
+// figOS may set it by hand (Settings > Date and time): from then on it counts from what was set. -----
+static bool wall_set;
+static time_t wall_base;
+static int64_t wall_at;
+void host_wall_set(time_t t) { wall_base = t; wall_at = esp_timer_get_time(); wall_set = true; }
+time_t host_time(time_t *out)
+{
+    int64_t up = esp_timer_get_time() / 1000000;
+    int64_t stock = wp2_unix_time();
+    time_t t = wall_set ? wall_base + (time_t)(up - wall_at / 1000000) : stock >= 0 ? (time_t)stock : (time_t)(1792251420LL + up);
+    if (out) *out = t;
+    return t;
+}
