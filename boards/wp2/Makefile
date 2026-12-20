@@ -20,10 +20,15 @@ CFLAGS = $(ARCH) -std=gnu11 -O2 -g -ffunction-sections -fdata-sections -fno-comm
 # FIGOS_LOG=1 firmware/build: figOS's info log too (boards/wp2/rtos.c host_log); ponytail: only rtos.c reads it, so
 # touch rtos.c when switching. -O2, not -Os: frames ~10 % faster in the emulator for 80 KB more image
 CFLAGS += $(if $(FIGOS_LOG),-DWP2_LOG_INFO)
+# the frame loop's rate (sys/os.c; without it 30 a second, the simulator's): the stock composer posts back-pressure it
+# (board.c board_lcd_frame waits for the last post), and a still screen still sleeps (host_pace).
+# ponytail: 60 is a guess at the panel's refresh; measure on the watch (FIGOS_LOG=1, the gfx frame log)
+FRAME_HZ ?= 60
+CFLAGS += -DFIG_FRAME_HZ=$(FRAME_HZ)
 
 # figOS: drawing, toolkit and system UI (tools/host/Makefile OS_SRCS) without Wi-Fi, figOS Link and QR, which
 # the watch does not have (docs/specs/2026-12-19-figos-firmware-design.md, "Non-goals")
-OS_SRCS = core/gfx.c core/imu.c core/place.c core/shapes.c core/shapes_ref.c core/text.c core/text_fonts.c core/theme.c \
+OS_SRCS = core/gfx.c core/imu.c core/watch.c core/place.c core/shapes.c core/shapes_ref.c core/text.c core/text_fonts.c core/theme.c \
           ui/spring.c ui/curved_text.c ui/scaling_list.c ui/icons.c ui/list.c ui/widgets.c ui/pill.c ui/circ.c ui/carousel.c \
           ui/dot_dial.c ui/wheels.c ui/mode_dial.c ui/thermo.c ui/ring.c ui/slices.c ui/pad.c ui/dialog.c ui/sheet.c ui/talkbar.c \
           ui/text_edit.c ui/textview.c ui/link_status.c ui/loading.c ui/menu.c ui/top_bar.c ui/app_icon.c \

@@ -19,6 +19,10 @@ enum {
     BOARD_CAP_IMU = 1 << 4, BOARD_CAP_SPEAKER = 1 << 5, BOARD_CAP_MIC = 1 << 6, BOARD_CAP_BATTERY = 1 << 7,
     BOARD_CAP_POWER_OFF = 1 << 8, BOARD_CAP_LEDS = 1 << 9, BOARD_CAP_TE = 1 << 10,
     BOARD_CAP_EMISSIVE = 1 << 11,   // black pixels are off (AMOLED); an LCD's backlight lights black too
+    // a watch's own system (boards/wp2, the stock firmware): the board_hr_*, _gps_*, _health, _media*, _weather and
+    // _vibrate calls below
+    BOARD_CAP_HEART = 1 << 12, BOARD_CAP_GPS = 1 << 13, BOARD_CAP_HEALTH = 1 << 14, BOARD_CAP_PHONE = 1 << 15,
+    BOARD_CAP_VIBRATE = 1 << 16,
 };
 uint32_t board_caps(void);
 /// Where the side buttons sit round the glass, degrees clockwise from 12 o'clock (the 1.75C, measured on the board):
@@ -104,3 +108,25 @@ void board_wake_disarm(void);
 
 esp_codec_dev_handle_t board_speaker(void);
 esp_codec_dev_handle_t board_mic(void);
+
+// ----- a watch's own system (BOARD_CAP_HEART … _VIBRATE; core/watch.c serves them to apps, and its weak defaults are
+// "none"). Called on the frame loop. -----
+#include "fig_gps.h"
+#include "fig_health.h"
+#include "fig_phone.h"
+/// The heart-rate sensor measuring or not.
+void board_hr_power(bool on);
+/// The latest bpm (0: none yet, or off the wrist); *worn: on the wrist.
+int board_hr_read(bool *worn);
+void board_gps_power(bool on);
+/// The receiver's state: false when it can't be read (out->fix false: still looking).
+bool board_gps_read(fig_gps_t *out);
+/// Today's records and the last night's sleep (either may be NULL); false: none kept.
+bool board_health(fig_health_day_t *day, fig_sleep_t *sleep);
+/// The phone: connected, its player, a command to it (false: no phone or nothing to control), its forecast.
+bool board_phone_link(void);
+bool board_media(fig_media_t *out);
+bool board_media_cmd(fig_media_cmd_t cmd);
+bool board_weather(fig_weather_t *out);
+/// The motor at strength 0…1 for ms, then off by itself (the board turns it off, even with figOS paused).
+void board_vibrate(float strength, int ms);

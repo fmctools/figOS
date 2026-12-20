@@ -39,6 +39,7 @@ These rules hold for every app. `bin/figos check NAME` enforces most of them, an
 | Colour helpers | `fig_color_mix(a, b, t)`, `fig_color_dim(c, k)` | `fig_gfx.h` | the same |
 | Motion | `FIG_SPRING_WEAR_*` | `fig_spring.h` | the same |
 | Sound | `FIG_SFX_*` | `fig_audio.h` | the same |
+| The watch's sensors and phone | `fig_hr_*`, `fig_gps_*`, `fig_health_*`, `fig_media_*`, `fig_weather_get`, `fig_vibrate` | `fig_health.h`, `fig_gps.h`, `fig_phone.h`, `fig_hw.h` | [The watch](#the-watch-heart-rate-gps-health-records-the-phone-fig_healthh-fig_gpsh-fig_phoneh) |
 | Icons | `FIG_ICON_*` | `fig_icons.h` | [Toolkit](#toolkit-fig_widgetsh-fig_listh-fig_dialogh) |
 | Geometry | `FIG_REF_W`, `FIG_REF_H`, `FIG_REF_C`, `FIG_W`, `FIG_H`, `FIG_PI` | `fig_gfx.h` | [Geometry](#geometry) |
 
@@ -594,6 +595,44 @@ Where the device is, for apps that need a location (no GPS): `fig_place_get(&p)`
 built-in city list (`fig_place_count`, `fig_place_at`, `fig_place_index`: −1 for a place set by coordinates),
 `fig_place_set`, and `fig_place_version()` that bumps on any change. Offer the list in your app menu (Weather does);
 any coordinates: `bin/figos-board set place.lat 37.77`, `place.lon -122.42`, `place.name Home`.
+
+### The watch: heart rate, GPS, health records, the phone (`fig_health.h`, `fig_gps.h`, `fig_phone.h`)
+
+What a watch's own system has (the CMF Watch Pro 2, `boards/wp2`: its stock firmware measures and keeps these), for
+apps. A board without them answers `FIG_ERR_UNSUPPORTED`; ask `fig_has(FIG_HW_HEART | FIG_HW_GPS | FIG_HW_HEALTH |
+FIG_HW_PHONE | FIG_HW_VIBRATE)` and leave out what isn't there. One OS file serves them all (`core/watch.c`); the
+board reads them (`board_hr_*`, `board_gps_*`, `board_health`, `board_media*`, `board_weather`, `board_vibrate`).
+
+```c
+// heart rate: held per app, on while the screen is on (as the IMU); asks FIG_PERM_HEALTH itself the first time
+fig_hr_start(&APP);                       // in enter; FIG_OK: on, or asking the user (it starts once allowed)
+fig_hr_t h; if (fig_hr_get(&APP, &h) && h.bpm) … h.bpm, h.worn …
+fig_hr_stop(&APP);                        // leaving, on_lock: the sensor's LED costs battery
+// GPS: the same, FIG_PERM_LOCATION
+fig_gps_start(&APP); fig_gps_t g; if (fig_gps_get(&APP, &g) && g.fix) … g.lat, g.lon, g.alt_m, g.sats …; fig_gps_stop(&APP);
+// today's records (FIG_PERM_HEALTH): calories and goal, heart rate, SpO2 and stress by hour; the last night's sleep
+fig_health_day_t d; if (fig_health_today(&APP, &d) == FIG_OK) … d.kcal, d.hr_hi[h] …
+fig_sleep_t z; fig_health_sleep(&APP, &z);
+// the phone (no permission): connected, its music, its forecast
+fig_media_t m; if (fig_media_get(&m)) fig_media_cmd(m.playing ? FIG_MEDIA_PAUSE : FIG_MEDIA_PLAY);
+fig_weather_t w; if (fig_weather_get(&w)) … w.city, w.temp_c, w.hour[i], w.day[d] …
+fig_vibrate(40, 0.5f);                    // one buzz (≤ 2 s); a pattern is the app's, timed from its step
+```
+
+- The watch's speaker and mic are the usual ones: `fig_sfx` plays (the click and the armed tick stay the motor's),
+  `fig_mic_*` records (`FIG_HW_SPEAKER`, `FIG_HW_MIC`), as on any board.
+- Heart rate, the records and location are personal data: never log them, never send them off the device without the
+  user saying so. Settings › Apps › the app shows each answer with its switch; a revoked one stops the sensor.
+- A reading comes about once a second; bpm 0 is "none yet or off the wrist". Each read is cheap (cached a second).
+- Weather `code`s are the phone app's own (1…26), not mapped yet: an icon of your own or nothing, never as text. Sleep
+  stages are `kind` 0…3, not yet named. The step count isn't read yet.
+- Installed apps: the same as imports (`hr_start`, `hr_bpm`, `gps_get`, `health_today`, `media_*`, `weather_*`,
+  `vibrate`: `tools/wasm/figos_app.h`).
+- Scenarios, the simulator and a board on a desk play them with the console's `watch` (`console watch …` in a
+  scenario): `watch hr 72|off-wrist|off`, `watch gps LAT LON [ALT]|nofix|off`, `watch health KCAL GOAL LO HI|off`,
+  `watch phone on|off`, `watch media playing|paused TITLE|ARTIST|off`, `watch weather TEMP CODE CITY|off`,
+  `watch vibrate on|off`. Played, a part exists for `fig_has` on any profile; `bin/figos sim --profile
+  cmf-watch-pro-2` is the watch itself. A permission dialog comes on the first start: tap its ✓ at `305 357`.
 
 ### Permissions and the microphone (`fig_perm.h`)
 

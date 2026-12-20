@@ -1,6 +1,7 @@
 // figOS's board on the Watch Pro 2: the panel is view 16's surface, touch, crown and the button come as events from
 // the stock bridge (firmware/shell), time and battery from the stock. What the watch lacks (LEDs, speaker, mics, a second button) reads
 // as absent. The phone's Bluetooth link and its notifications come from the stock as well.
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include "esp_log.h"
@@ -12,8 +13,10 @@
 #include "console.h"
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
+#include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "fig_console.h"
+#include "fig_wasm.h"
 #include "fig_gfx.h"
 #include "fig_notify.h"
 #include "figos.h"
@@ -24,6 +27,7 @@
 #include "settings.h"
 #include "wp2.h"
 #include "wp2_platform.h"
+#include "text.h"
 
 // ----- the CPU clock: the stock's DVFS keeps the core at 64-86 MHz on the face (levels 20/30); figOS draws on the CPU,
 // so while it's on screen it holds the top level, 60 (128 MHz, docs/recon.md "figOS firmware, DVFS"). JX402 1.0.0.73.
@@ -65,6 +69,7 @@ static void touch_at(int x, int y)
 // The stock opens no popup for them in the figOS firmware (firmware.toml no_message_popup): figOS wakes the screen and
 // buzzes itself, not under the stock's do-not-disturb. Never logged: notification contents are personal data -----
 #define NOTE_POLL_MS 250
+#define AUDIO_POLL_MS 10   // while sound plays or the mic records: the shell's rings hold ~190 ms and ~250 ms
 #define WAKE_MS 5000
 #define HEALTH 0x29                 // the stock's own health reminders: their popup stays the stock's
 // s cut to under n bytes at a character's start, a sequence the stock cut short dropped too: figOS shows a broken one
@@ -170,6 +175,33 @@ static bool link_poll(void)
     return any;
 }
 
+// ----- a figOS app from the phone's store: the stub keeps its package (KIND_WASM: a WP2A header, then the module;
+// cmf-watch-sdk docs/figos-apps.md) in W.pkg and says `pkg` on the console; the module is installed as the console's
+// `app end` does (its @APP line goes to the host) and the file deleted. Looked for at the start too: one that came
+// while figOS didn't run -----
+#define PKG_PATH "/NAND:/wp2apps/W.pkg"
+#define PKG_HEAD 64
+static bool pkg_due = true;
+static void pkg_cmd(const char *a, const char *rest) { (void)a; (void)rest; pkg_due = true; }
+static void pkg_poll(void)
+{
+    if (!pkg_due) return;
+    uint8_t h[PKG_HEAD];
+    uint32_t size = 0;
+    if (wp2_file_io(PKG_PATH, 0, h, sizeof h, false) != (int)sizeof h) { pkg_due = false; return; }
+    memcpy(&size, h + 0x24, 4);
+    if (!memcmp(h, "WP2A", 4) && h[6] == 3 && size && size <= 0x20000) {      // (the stub checked its CRCs)
+        uint8_t *m = heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
+        if (!m) return;                                                       // no memory now: next time
+        if (wp2_file_io(PKG_PATH, PKG_HEAD, m, size, false) != (int)size) { heap_caps_free(m); return; }
+        if (!fig__wasm_take(m, size)) { heap_caps_free(m); return; }          // a console request under way: next time
+    } else {
+        ESP_LOGW("apps", "W.pkg isn't a figOS app's package");
+    }
+    wp2_file_remove(PKG_PATH);
+    pkg_due = false;
+}
+
 // ----- the time zone: the phone's (its time sync sets the stock's offset), handed to figOS as a computer on USB hands
 // its own (the console's `clock EPOCH POSIX NAME`: kept as tz and tz.id, so Settings shows "UTC+3"). Only when the
 // phone's offset changed since it was last seen (setting wp2.zone), and only when figOS's zone reads otherwise now: a
@@ -216,6 +248,8 @@ static void zone_poll(void)
     ESP_LOGI("clock", "the phone's zone: %s", id);
 }
 
+static void audio_pump(void);
+static bool audio_busy(void);
 void wp2_input_poll(uint32_t timeout_ms)
 {
     struct wp2_event ev;
@@ -229,16 +263,19 @@ void wp2_input_poll(uint32_t timeout_ms)
     uint32_t until = wp2_millis() + timeout_ms;
     for (;;) {
         if (vib_until && (int32_t)(wp2_millis() - vib_until) >= 0) { vib_until = 0; wp2_vibrate(0); }
+        audio_pump();
         zone_poll();
+        pkg_poll();
         if (notes_poll() | link_poll()) break;
         int32_t left = (int32_t)(until - wp2_millis());
         extern int64_t wp2_waited_us;
         int64_t t0 = esp_timer_get_time();
         bool paused = in.paused && !link_awake();
-        bool got = wp2_event(paused || left > NOTE_POLL_MS ? NOTE_POLL_MS : left < 0 ? 0 : (uint32_t)left, &ev);
+        int32_t step = audio_busy() ? AUDIO_POLL_MS : NOTE_POLL_MS;
+        bool got = wp2_event(paused || left > step ? (uint32_t)step : left < 0 ? 0 : (uint32_t)left, &ev);
         wp2_waited_us += esp_timer_get_time() - t0;
         if (!got) {
-            if (paused || left > NOTE_POLL_MS) continue;
+            if (paused || left > step) continue;
             break;
         }
         until = wp2_millis();                           // one came: the rest without waiting
@@ -304,9 +341,87 @@ bool board_bottom(void) { return false; }
 // ----- the board -----
 int board_pclk_mhz = 40;
 int64_t qspi_us_issue, qspi_us_wait;                                 // (gfx.c's frame log reads them)
-uint32_t board_caps(void) { return BOARD_CAP_TOUCH | BOARD_CAP_KNOB | BOARD_CAP_TOP | BOARD_CAP_BATTERY | BOARD_CAP_EMISSIVE; }
+uint32_t board_caps(void)
+{
+    return BOARD_CAP_TOUCH | BOARD_CAP_KNOB | BOARD_CAP_TOP | BOARD_CAP_BATTERY | BOARD_CAP_EMISSIVE | BOARD_CAP_IMU |
+           BOARD_CAP_HEART | BOARD_CAP_GPS | BOARD_CAP_HEALTH | BOARD_CAP_PHONE | BOARD_CAP_VIBRATE |
+           BOARD_CAP_SPEAKER | BOARD_CAP_MIC;
+}
 const char *board_name(void) { return "CMF Watch Pro 2"; }
-void board_init(void) { boost(true); }
+// ----- emoji: the stock's emoji font, or the pack installed over it (cmf-watch-sdk docs/emoji.md: /NAND:/wp2apps/M.new
+// or M.pkg, else the stock 52 in /NAND:C/emoji28.font): the same art figOS's text draws for what its fonts lack. The index stays in
+// PSRAM; a glyph's pixels are read when figOS rasterises it (its glyph cache keeps it). Header u32 0, u32 count, 8 zero;
+// entries {u32 cp, u16 w, u16 h, u32 offset, u16 advance, u16 y}; 30 x 30 pixels of 3 bytes, little-endian
+// alpha << 18 | red << 12 | green << 6 | blue, 6 bits each -----
+#define EMOJI_SIDE 30
+#define EMOJI_MAX 1024
+static const char *emoji_path;
+static struct emoji_at { uint32_t cp, off; } *emoji_ix;
+static int emoji_n;
+static int emoji_find(uint32_t cp)
+{
+    int lo = 0, hi = emoji_n - 1;
+    while (lo <= hi) {
+        int m = (lo + hi) / 2;
+        if (emoji_ix[m].cp == cp) return m;
+        if (emoji_ix[m].cp < cp) lo = m + 1; else hi = m - 1;
+    }
+    return -1;
+}
+static bool emoji_has(uint32_t cp) { return emoji_find(cp) >= 0; }
+static bool emoji_pixels(uint32_t cp, uint32_t *argb)
+{
+    static uint8_t raw[EMOJI_SIDE * EMOJI_SIDE * 3];
+    int i = emoji_find(cp);
+    if (i < 0) return false;
+    if (wp2_file_io(emoji_path, emoji_ix[i].off, raw, sizeof raw, false) != (int)sizeof raw) {
+        // the stock's emoji open renamed M.new to M.pkg meanwhile: the same pack, under its other name
+        if (strcmp(emoji_path, "/NAND:/wp2apps/M.new")) return false;
+        emoji_path = "/NAND:/wp2apps/M.pkg";
+        if (wp2_file_io(emoji_path, emoji_ix[i].off, raw, sizeof raw, false) != (int)sizeof raw) return false;
+    }
+    for (int k = 0; k < EMOJI_SIDE * EMOJI_SIDE; k++) {
+        uint32_t v = raw[k * 3] | raw[k * 3 + 1] << 8 | (uint32_t)raw[k * 3 + 2] << 16;
+#define C6(x) ((((x) & 63) << 2) | (((x) & 63) >> 4))
+        argb[k] = C6(v >> 18) << 24 | C6(v >> 12) << 16 | C6(v >> 6) << 8 | C6(v);
+#undef C6
+    }
+    return true;
+}
+static void emoji_load(void)
+{
+    // M.new first: the stub leaves a checked pack there (an empty one: removed) and only the stock's own emoji font open
+    // renames it to M.pkg, which under figOS may never come (the stock draws no text): figOS reads what was installed
+    static const char *const PATHS[] = { "/NAND:/wp2apps/M.new", "/NAND:/wp2apps/M.pkg", "/NAND:C/emoji28.font" };
+    for (size_t p = 0; p < sizeof PATHS / sizeof PATHS[0] && !emoji_ix; p++) {
+        uint32_t head[4];
+        int rc = wp2_file_io(PATHS[p], 0, head, sizeof head, false);
+        if (p == 0 && rc == 0) p++;                     // an empty M.new: the pack removed, the stock's again
+        if (rc != (int)sizeof head) continue;
+        uint32_t n = head[1];
+        if (head[0] || !n || n > EMOJI_MAX) { ESP_LOGW("emoji", "%s: not an emoji font", PATHS[p]); continue; }
+        uint8_t *ix = heap_caps_malloc(n * 16, MALLOC_CAP_SPIRAM);
+        emoji_ix = heap_caps_malloc(n * sizeof *emoji_ix, MALLOC_CAP_SPIRAM);
+        bool ok = ix && emoji_ix && wp2_file_io(PATHS[p], 16, ix, n * 16, false) == (int)(n * 16);
+        emoji_n = 0;
+        for (uint32_t i = 0; ok && i < n; i++) {
+            const uint8_t *e = ix + i * 16;
+            uint32_t cp = e[0] | e[1] << 8 | e[2] << 16 | (uint32_t)e[3] << 24;
+            uint32_t off = e[8] | e[9] << 8 | e[10] << 16 | (uint32_t)e[11] << 24;
+            bool sq = (e[4] | e[5] << 8) == EMOJI_SIDE && (e[6] | e[7] << 8) == EMOJI_SIDE;
+            ok = sq && (!emoji_n || cp > emoji_ix[emoji_n - 1].cp);          // ascending, as the stub checks a pack
+            if (ok) emoji_ix[emoji_n++] = (struct emoji_at){ cp, off };
+        }
+        heap_caps_free(ix);
+        if (!ok) { ESP_LOGW("emoji", "%s: bad index", PATHS[p]); heap_caps_free(emoji_ix); emoji_ix = NULL; emoji_n = 0; continue; }
+        emoji_path = PATHS[p];
+        ESP_LOGI("emoji", "%d from %s", emoji_n, emoji_path);
+    }
+    static const text_emoji_t SRC = { EMOJI_SIDE, emoji_has, emoji_pixels };
+    if (emoji_ix) text_emoji_source(&SRC);
+}
+
+void board_init(void) { boost(true); emoji_load(); fig_console_add("pkg", pkg_cmd); }
 int board_led_count(void) { return 0; }
 void board_leds(const uint8_t *rgb, int n) { (void)rgb; (void)n; }
 void *board_i2c(void) { return NULL; }
@@ -336,10 +451,6 @@ bool board_ambient(void)
 }
 void board_pmu_guard(void) {}
 void board_power_off(void) {}
-bool board_accel(float *ax, float *ay, float *az) { *ax = *ay = 0; *az = 1; return false; }
-bool board_imu_read(float a[3], float g[3]) { (void)a; (void)g; return false; }
-void board_imu_power(bool on) { (void)on; }
-bool board_imu_present(void) { return false; }
 int board_battery(bool *usb, bool *charging)
 {
     bool charger = false, chg = false;
@@ -353,6 +464,202 @@ int board_wake_arm(void) { return 0; }
 void board_wake_disarm(void) {}
 esp_codec_dev_handle_t board_speaker(void) { return NULL; }
 esp_codec_dev_handle_t board_mic(void) { return NULL; }
+
+// ----- the stock's sensors, records and phone (cmf-watch-sdk wp2-core stock.rs and the loader's hr.rs, gps.rs,
+// motion.rs, media; docs/recon.md "Heart rate", "GPS", "Motion", "Watch 3 Pro faces"; docs/abi-1.4.md "Music";
+// docs/recon-cinder-stage3.md "Weather"). JX402 1.0.0.73 addresses. ux2sys is read and set from figOS's thread, as
+// notes_poll's do-not-disturb read does; ponytail: the loader did its sets from the UI tick, move them there (the
+// shell's tick) if one ever races the stock -----
+#define UX2SYS_SET 0x100E07B9               // (prop, const u32 *in)
+#define UX2SYS_GET 0x100E082D               // (prop, out): by value, or a pointer as its first u32
+static void prop_set(uint32_t id, uint32_t v) { ((int (*)(uint32_t, const uint32_t *))UX2SYS_SET)(id, &v); }
+static void prop_get(uint32_t id, void *out) { ((uint32_t (*)(uint32_t, void *))UX2SYS_GET)(id, out); }
+static uint32_t prop_u32(uint32_t id) { uint32_t v[2] = { 0, 0 }; prop_get(id, v); return v[0]; }
+static uint8_t peek8(uint32_t a) { return *(volatile const uint8_t *)a; }
+static void peek(uint32_t a, void *out, size_t n) { for (size_t i = 0; i < n; i++) ((uint8_t *)out)[i] = peek8(a + (uint32_t)i); }
+static uint32_t le32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
+
+// Motion: the STK8321's batches the stock takes five times a second from boot (it counts steps with them), read where
+// its driver leaves them; figOS starts and stops nothing. The newest sample, as the stock converts it: 12 bits
+// left-aligned, 4096 a g; the axes Android's (the SDK's motion-probe rolls right on a Watch 3 Pro; not yet checked on a
+// Pro 2: Level's bubble, AGENTS.md "Sensors"). No gyroscope on this model.
+#define MOTION_DESC 0x380110E8              // u32 header 0x00280100, u16 sample size, u16 count, u32 samples, u32, u32 ms
+bool board_imu_present(void) { return true; }
+void board_imu_power(bool on) { (void)on; }
+bool board_imu_read(float a[3], float g[3])
+{
+    for (int tries = 0; tries < 3; tries++) {   // the driver fills the other half meanwhile: a descriptor that moved is read again
+        uint8_t d[20], d2[20], s[6];
+        peek(MOTION_DESC, d, sizeof d);
+        uint32_t ptr = le32(d + 8), size = d[4] | d[5] << 8, count = d[6] | d[7] << 8;
+        if (le32(d) != 0x00280100 || size != 6 || count < 1 || count > 5 || ptr < 0x2FF00000 || ptr >= 0x38800000) return false;
+        peek(ptr + (count - 1) * 6, s, sizeof s);
+        peek(MOTION_DESC, d2, sizeof d2);
+        if (memcmp(d, d2, sizeof d)) continue;
+        float r[3];
+        for (int i = 0; i < 3; i++) r[i] = (float)((int16_t)(s[2 * i] | s[2 * i + 1] << 8) & ~0xF) / 4096.0f;   // g
+        const float screen[3] = { r[1], r[0], -r[2] };
+        extern void fig__imu_chip_from_screen(const float screen[3], float chip[3]);
+        fig__imu_chip_from_screen(screen, a);            // imu.c maps it back to the screen's axes
+        g[0] = g[1] = g[2] = 0;
+        return true;
+    }
+    return false;
+}
+bool board_accel(float *ax, float *ay, float *az)
+{
+    float a[3], g[3];
+    if (!board_imu_read(a, g)) { *ax = *ay = 0; *az = 1; return false; }
+    *ax = a[0]; *ay = a[1]; *az = a[2];
+    return true;
+}
+
+// Heart rate: ux2sys 2 (change_hr_mode) as the stock heart view sets it. The stock counts starts and stops, so one of
+// each per hold; a measurement the stock already runs (its heart view, a workout: the owner byte) is only read.
+#define PROP_HR_MODE 0x02
+#define HR_WEAR 0x3804B30C                  // u8: on the wrist
+#define HR_OWNER 0x3804B30F                 // u8: 0 none, 1 the heart view or an app, 2 a workout
+#define HR_BPM 0x3804B310                   // u8: the latest bpm, 0 none
+static bool hrHeld;
+void board_hr_power(bool on)
+{
+    if (on && !hrHeld && !peek8(HR_OWNER)) { *(volatile uint8_t *)HR_BPM = 0; prop_set(PROP_HR_MODE, 1); hrHeld = true; }
+    else if (!on && hrHeld) { prop_set(PROP_HR_MODE, 0); hrHeld = false; }
+}
+int board_hr_read(bool *worn) { *worn = peek8(HR_WEAR) != 0; return *worn ? peek8(HR_BPM) : 0; }
+
+// GPS: ux2sys 0x63 = 1, the workouts' mode; the stock keeps no count (last writer wins), so one it runs is only read.
+// The NMEA parser's block: f64 lat +0x38, lon +0x40, f32 altitude +0x48, u32 fix quality +0x4C, satellites +0x50,
+// cleared and refilled at each GGA: read until two copies agree. Never logged.
+#define PROP_GPS_MODE 0x63
+#define GPS_STATE 0x380443F4                // u8 [1]: the mode in force (0 off)
+#define GPS_INFO 0x38016C40
+static bool gpsHeld;
+void board_gps_power(bool on)
+{
+    if (on && !gpsHeld && !peek8(GPS_STATE + 1)) { prop_set(PROP_GPS_MODE, 1); gpsHeld = true; }
+    else if (!on && gpsHeld) { prop_set(PROP_GPS_MODE, 0); gpsHeld = false; }
+}
+bool board_gps_read(fig_gps_t *out)
+{
+    uint8_t a[0x58], b[0x58];
+    peek(GPS_INFO, a, sizeof a);
+    for (int i = 0; i < 3; i++) { peek(GPS_INFO, b, sizeof b); if (!memcmp(a, b, sizeof a)) break; memcpy(a, b, sizeof a); }
+    double lat, lon;
+    float alt;
+    memcpy(&lat, a + 0x38, 8); memcpy(&lon, a + 0x40, 8); memcpy(&alt, a + 0x48, 4);
+    uint32_t fix = le32(a + 0x4C), sats = le32(a + 0x50);
+    *out = (fig_gps_t){ .fix = fix != 0 && lat == lat && lon == lon, .lat = lat, .lon = lon, .alt_m = alt == alt ? alt : 0,
+                        .sats = sats > 99 ? 99 : (int)sats };
+    return true;
+}
+
+// The day's records, as the stock's own views and DataPulse's panels read them (wp2-core wfproc.rs): ux2sys 0x15 the
+// day's totals (kcal +0x1A4) and 0x33 the goals (kcal +8), by value; by pointer 0x0D heart rate (4 B an hour from
+// +0x120: two half hours, max then min; the day's max +0x180, min +0x181), 0x17 SpO2 and 0x80 stress (2 B an hour,
+// max then min, from +0x30 and +0x31), 0x16 sleep (valid +0x5E, start and end +0x64, +0x68, stages {u8 kind, u32 s}
+// 8 B each from +0x6C, count +0x1FC). Hour h is h:00 local. ponytail: the step count's offset isn't known yet
+static const uint8_t *history(uint32_t id) { uint32_t p = prop_u32(id); return p >= 0x30000000 && p < 0x38800000 ? (const uint8_t *)p : NULL; }
+static uint8_t lo_of(uint8_t a, uint8_t b) { return !a ? b : !b ? a : a < b ? a : b; }
+bool board_health(fig_health_day_t *day, fig_sleep_t *sleep)
+{
+    if (day) {
+        static uint32_t buf[0x1F4 / 4];   // (figOS's thread only)
+        memset(day, 0, sizeof *day);
+        prop_get(0x33, buf); day->kcal_goal = (int)buf[2];
+        prop_get(0x15, buf); day->kcal = (int)buf[0x1A4 / 4];
+        const uint8_t *h = history(0x0D);
+        if (h) {
+            day->hr_max = h[0x180]; day->hr_min = h[0x181];
+            for (int i = 0; i < FIG_HEALTH_HOURS; i++) {
+                const uint8_t *v = h + 0x120 + 4 * i;
+                day->hr_hi[i] = v[0] > v[2] ? v[0] : v[2];
+                day->hr_lo[i] = lo_of(v[1], v[3]);
+            }
+        }
+        if ((h = history(0x17)))
+            for (int i = 0; i < FIG_HEALTH_HOURS; i++) { day->spo2_hi[i] = h[0x30 + 2 * i]; day->spo2_lo[i] = lo_of(h[0x31 + 2 * i], h[0x30 + 2 * i]); }
+        if ((h = history(0x80)))
+            for (int i = 0; i < FIG_HEALTH_HOURS; i++) { day->stress_hi[i] = h[0x31 + 2 * i]; day->stress_lo[i] = lo_of(h[0x32 + 2 * i], h[0x31 + 2 * i]); }
+    }
+    if (sleep) {
+        memset(sleep, 0, sizeof *sleep);
+        const uint8_t *d = history(0x16);
+        int n = d ? (d[0x1FC] | d[0x1FD] << 8) : 0;
+        if (d && d[0x5E] && n > 0 && n <= FIG_SLEEP_STAGES && le32(d + 0x68) > le32(d + 0x64)) {
+            sleep->valid = true; sleep->start = le32(d + 0x64); sleep->end = le32(d + 0x68); sleep->n = n;
+            for (int i = 0; i < n; i++) { sleep->stage[i].kind = d[0x6C + 8 * i]; sleep->stage[i].seconds = le32(d + 0x70 + 8 * i); }
+        }
+    }
+    return true;
+}
+
+// The phone's music: ux2sys 0x31 linked, 0x4C media available, 0x4D playing, 0x4F title [0..0x40] and artist
+// [0x41..0x81]; 0x4E a command (1 play, 2 pause, 3 previous, 4 next, 5 and 6 the phone's volume), sent only when
+// linked with media, as the stock's music view does.
+bool board_media(fig_media_t *out)
+{
+    if (!wp2_phone_link() || !prop_u32(0x4C)) return false;
+    static char info[0x82];               // (figOS's thread only)
+    memset(info, 0, sizeof info);
+    prop_get(0x4F, info);
+    info[0x40] = info[0x81] = 0;
+    *out = (fig_media_t){ .available = true, .playing = prop_u32(0x4D) != 0 };
+    snprintf(out->title, sizeof out->title, "%s", info);
+    snprintf(out->artist, sizeof out->artist, "%s", info + 0x41);
+    utf8_cut(out->title, sizeof out->title);
+    utf8_cut(out->artist, sizeof out->artist);
+    return true;
+}
+bool board_media_cmd(fig_media_cmd_t cmd)
+{
+    if (!wp2_phone_link() || !prop_u32(0x4C)) return false;
+    prop_set(0x4E, (uint32_t)cmd);        // (fig_media_cmd_t's values are the stock's)
+    return true;
+}
+
+// The phone's forecast: ux2sys 0x14, a 0x1B0 B copy. Per day d (0 today) at 0x14·d: the code +0x0C, now +0x10 and two
+// more temperatures +0x14, +0x18 (i32 °C; which is the high isn't known: the larger is); 24 hours from +0x98 of
+// {i32 °C, u8 code} (0xFF: none), the first one the hour after reception (+2); the city +0x158 (32 B, empty: none);
+// sunrise and sunset +0x178, +0x17C (UTC). Zeroed at midnight until the phone sends again.
+bool board_weather(fig_weather_t *out)
+{
+    static uint8_t d[0x1B0];              // (figOS's thread only)
+    prop_get(0x14, d);
+    if (!d[0x158]) return false;
+    memset(out, 0, sizeof *out);
+    memcpy(out->city, d + 0x158, 32);
+    out->city[32] = 0;
+    utf8_cut(out->city, sizeof out->city);
+    out->temp_c = (int32_t)le32(d + 0x10);
+    out->code = d[0x0C] <= 0x1A ? d[0x0C] : 0;
+    out->first_hour = (d[2] + 1) % 24;
+    for (int i = 0; i < FIG_WEATHER_HOURS; i++) {
+        int32_t t = (int32_t)le32(d + 0x98 + 8 * i);
+        out->hour[i].temp_c = t == 0xFF ? FIG_WEATHER_NONE : t;
+        out->hour[i].code = d[0x9C + 8 * i] <= 0x1A ? d[0x9C + 8 * i] : 0;
+    }
+    for (int k = 0; k < FIG_WEATHER_DAYS; k++) {
+        const uint8_t *r = d + 0x14 * k;
+        int32_t a = (int32_t)le32(r + 0x14), b = (int32_t)le32(r + 0x18);
+        bool none = !r[0x0C];
+        out->day[k].lo_c = none ? FIG_WEATHER_NONE : a < b ? a : b;
+        out->day[k].hi_c = none ? FIG_WEATHER_NONE : a < b ? b : a;
+        out->day[k].code = r[0x0C] <= 0x1A ? r[0x0C] : 0;
+    }
+    out->sunrise = le32(d + 0x178);
+    out->sunset = le32(d + 0x17C);
+    return true;
+}
+
+// The motor: duty at the stock PWM (~31 Hz); wp2_input_poll turns it off at vib_until, figOS paused or not
+void board_vibrate(float strength, int ms)
+{
+    extern uint32_t vib_until;
+    wp2_vibrate((uint16_t)(strength * 1000));
+    vib_until = wp2_millis() + (uint32_t)ms;
+    if (!vib_until) vib_until = 1;
+}
 
 // ----- the panel: view 16's surface. figOS's RGB888 frame goes to the panel as is (the LCDC converts it), so there is
 // no RGB565 path, no band and no copy here. -----
@@ -402,17 +709,149 @@ void pm_sleep_stats(int64_t *us, uint32_t *n) { if (us) *us = 0; if (n) *n = 0; 
 void pm_log(char what, float a, float b) { (void)what; (void)a; (void)b; }
 int64_t pm_log_due(void) { return INT64_MAX; }
 
-// ----- audio: the watch has a motor, no speaker or microphone a figOS app can use (yet) -----
+// ----- audio: the speaker and the mic through the shell (firmware/shell/src/audio.rs). Nothing here blocks: what
+// plays waits in OUT and audio_pump, on figOS's thread in wp2_input_poll, hands it on as the shell's ring takes it;
+// what's recorded is taken from the shell's ring the same way. -----
+#define OUT_MAX (AUDIO_RATE * 2)                // 2 s of sound or speech waiting (PSRAM)
+#define REC_MAX (AUDIO_RATE * 30)               // as the reference board: 30 s (PSRAM, made at the first recording)
+#define OUT_IDLE_MS 1500                         // the track closed this long after the last sound
+static int16_t *out, *rec;
+static size_t outN, outAt, recN;
+static uint32_t outLast, recAt, recRaw;
+static bool trackOpen, speechOn, recOn, micPending;
+static int recStereo = -1;                       // the recorder's channels, found by its rate: −1 not yet
+static float liveLevel = -1;
+
+static float level(const int16_t *s, size_t n)  // (core/audio.c's: speech's −45…−10 dBFS as 0…1)
+{
+    float sum = 0;
+    for (size_t i = 0; i < n; i++) sum += (float)s[i] * s[i];
+    float v = (20 * log10f(sqrtf(sum / (n ? n : 1)) / 32768.0f + 1e-6f) + 45) / 35;
+    return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+static bool out_room(size_t n)                   // OUT taken back when played out; false: no room
+{
+    if (!out && !(out = heap_caps_malloc(OUT_MAX * sizeof *out, MALLOC_CAP_SPIRAM))) return false;
+    if (outAt == outN) outAt = outN = 0;
+    return outN + n <= OUT_MAX;
+}
+
+// core/audio.c's sounds: each note a sine with an 8 ms attack and an exponential decay, 30 ms between notes
+static const struct { float f, d; } NOTES[FIG_SFX_COUNT][3] = {
+    [FIG_SFX_CLICK] = { { 1400, 0.025f } }, [FIG_SFX_START] = { { 660, 0.05f }, { 990, 0.07f } },
+    [FIG_SFX_SUCCESS] = { { 740, 0.06f }, { 1110, 0.10f } }, [FIG_SFX_FAILURE] = { { 300, 0.09f }, { 220, 0.12f } },
+    [FIG_SFX_ARMED] = { { 1800, 0.02f } }, [FIG_SFX_NOTIFY] = { { 880, 0.07f }, { 880, 0.07f } },
+    [FIG_SFX_ALARM] = { { 1046, 0.08f }, { 1319, 0.08f }, { 1568, 0.16f } },
+};
+void wp2_sfx_sound(int kind, float gain)        // (stubs.c fig_sfx: the motor too)
+{
+    if (recOn || speechOn || (unsigned)kind >= FIG_SFX_COUNT || !out_room(0)) return;
+    outAt = outN = 0;                            // a new sound cuts what's left of the last
+    const float peak = 0.12f * 32767 * gain, k = logf(0.0001f / 0.12f);
+    for (int n = 0; n < 3 && NOTES[kind][n].f > 0; n++) {
+        float f = NOTES[kind][n].f, d = NOTES[kind][n].d;
+        int len = (int)(d * AUDIO_RATE), total = (int)((d + 0.03f) * AUDIO_RATE);
+        if (!out_room(total)) break;
+        for (int j = 0; j < total; j++) {
+            float t = (float)j / AUDIO_RATE;
+            float env = t < 0.008f ? expf(k * (1 - t / 0.008f)) : expf(k * (t - 0.008f) / (d - 0.008f));
+            out[outN++] = j < len ? (int16_t)(sinf(2 * FIG_PI * f * t) * peak * env) : 0;
+        }
+    }
+}
+
+static void rec_take(void)
+{
+    if (recN >= REC_MAX) return;
+    int k = wp2_mic_read(rec + recN, (REC_MAX - recN) * 2);
+    if (k < 0) { ESP_LOGW("audio", "the mic could not start"); recOn = false; liveLevel = -1; return; }
+    size_t n = (size_t)k / 2;
+    recRaw += (uint32_t)k;
+    if (recStereo < 0 && wp2_millis() - recAt >= 1000) {
+        // ponytail: mono is 32000 B/s, two channels 64000; the factory test keeps channel 0, so do we
+        recStereo = recRaw * 1000u / (wp2_millis() - recAt) > 48000;
+        if (recStereo) { recN /= 2; for (size_t i = 0; i < recN; i++) rec[i] = rec[2 * i]; }
+    }
+    if (recStereo == 1) { n /= 2; for (size_t i = 0; i < n; i++) rec[recN + i] = rec[recN + 2 * i]; }
+    if (n) liveLevel = level(rec + recN, n);
+    recN += n;
+}
+
+static void audio_pump(void)
+{
+    uint32_t now = wp2_millis();
+    if (micPending && outAt == outN && !wp2_audio_queued()) { micPending = false; wp2_mic(true); recAt = now; }
+    if (recOn && !micPending) rec_take();
+    if (outAt < outN) {
+        int k = wp2_audio_write(out + outAt, (outN - outAt) * 2);
+        if (k < 0) { ESP_LOGW("audio", "the speaker could not start"); outAt = outN; wp2_audio_close(); return; }
+        if (speechOn && k) liveLevel = level(out + outAt, k / 2);
+        outAt += k / 2;
+        trackOpen = true;
+        outLast = now;
+    } else if (trackOpen && !speechOn && !wp2_audio_queued() && now - outLast > OUT_IDLE_MS) {
+        trackOpen = false;
+        wp2_audio_close();
+    }
+}
+static bool audio_busy(void) { return outAt < outN || recOn || (trackOpen && wp2_audio_queued()); }
+
 void audio_init(void) {}
-void audio_volume(int pct) { (void)pct; }
-void audio_rec_start(bool chime) { (void)chime; }
-const int16_t *audio_rec_stop(size_t *n) { *n = 0; return NULL; }
-bool audio_recording(void) { return false; }
-void audio_play(const int16_t *s, size_t n) { (void)s; (void)n; }
-void audio_play_end(void) {}
-float audio_level(void) { return -1; }
-bool audio_speaking(void) { return false; }
-void audio_tone(void) {}
+void audio_volume(int pct) { wp2_audio_volume((uint8_t)(pct < 0 ? 0 : pct > 100 ? 100 : pct)); }
+void audio_rec_start(bool chime)
+{
+    if (recOn) return;
+    if (!rec && !(rec = heap_caps_malloc(REC_MAX * sizeof *rec, MALLOC_CAP_SPIRAM))) {
+        ESP_LOGW("audio", "no memory for a recording");
+        return;
+    }
+    speechOn = false;
+    if (chime) wp2_sfx_sound(FIG_SFX_START, 1);
+    recN = recRaw = 0; recStereo = -1; recOn = true;
+    micPending = true;                           // the mic opens once what plays has played (the start sound)
+    recAt = wp2_millis();
+}
+const int16_t *audio_rec_stop(size_t *n)
+{
+    if (recOn && !micPending) {
+        rec_take();
+        uint32_t ms = wp2_millis() - recAt;
+        if (recStereo < 0 && ms >= 200 && recRaw * 1000u / ms > 48000) {
+            recN /= 2;
+            for (size_t i = 0; i < recN; i++) rec[i] = rec[2 * i];
+        }
+    }
+    if (recOn) wp2_mic(false);
+    recOn = micPending = false;
+    liveLevel = -1;
+    *n = recN;
+    return rec;
+}
+bool audio_recording(void) { return recOn; }
+void audio_play(const int16_t *s, size_t n)
+{
+    if (recOn) return;
+    if (!speechOn) outAt = outN = 0;             // speech cuts a sound
+    speechOn = true;
+    if (!out_room(0)) return;
+    if (n > OUT_MAX - outN) n = OUT_MAX - outN;  // ponytail: past 2 s waiting the rest is dropped; a stream that
+    memcpy(out + outN, s, n * sizeof *s);        // long would need audio_play to wait on audio_pump
+    outN += n;
+}
+void audio_play_end(void) { speechOn = false; liveLevel = -1; }
+float audio_level(void) { return liveLevel; }
+bool audio_speaking(void) { return speechOn || outAt < outN; }
+void audio_tone(void)                            // the speaker check: 660 then 880 Hz, 250 ms each
+{
+    if (recOn || !out_room(0)) return;
+    outAt = outN = 0;
+    for (int k = 0; k < 2 && out_room(AUDIO_RATE / 4); k++)
+        for (int i = 0; i < AUDIO_RATE / 4; i++) {
+            float t = (float)i / AUDIO_RATE, env = fminf(1, t * 50) * fminf(1, (0.25f - t) * 20);
+            out[outN++] = (int16_t)(sinf(2 * FIG_PI * (k ? 880 : 660) * t) * 9000 * env);
+        }
+}
 
 // ----- settings: in memory, kept in figOS's stored blob (wp2_save, 4 KB: "key\0value\0" pairs) -----
 #define NKV 64

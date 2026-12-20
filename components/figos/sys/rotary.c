@@ -40,6 +40,12 @@ bool fig_has(uint32_t hw)
     if (c & BOARD_CAP_BATTERY) have |= FIG_HW_BATTERY;
     if (c & BOARD_CAP_POWER_OFF) have |= FIG_HW_POWER_OFF;
     if (c & BOARD_CAP_LEDS) have |= FIG_HW_LEDS;
+    if (c & BOARD_CAP_HEART) have |= FIG_HW_HEART;
+    if (c & BOARD_CAP_GPS) have |= FIG_HW_GPS;
+    if (c & BOARD_CAP_HEALTH) have |= FIG_HW_HEALTH;
+    if (c & BOARD_CAP_PHONE) have |= FIG_HW_PHONE;
+    if (c & BOARD_CAP_VIBRATE) have |= FIG_HW_VIBRATE;
+    { extern uint32_t fig__watch_injected(void); have |= fig__watch_injected(); }   // played by `watch` (core/watch.c)
     return (have & hw) == hw;
 }
 

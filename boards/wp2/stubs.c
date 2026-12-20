@@ -72,7 +72,8 @@ bool link_host_up(int i) { (void)i; return false; }
 bool link_host_connecting(int i) { (void)i; return false; }
 int link_pair_state_i(void) { return 0; }
 
-// ----- sounds: the watch has no speaker figOS can use; the motor buzzes each one as the stock "Weak" level does:
+// ----- sounds: the speaker plays each (board.c) but the click and the armed tick, which are the motor's alone, as the
+// stock's taps are; the motor buzzes every one as the stock "Weak" level does:
 // 35 % duty at the stock PWM's ~31 Hz (firmwares/fmc firmware.toml weak = 350, docs/recon.md "Stock PWM frequency").
 // board.c stops it once vib_until has passed
 uint32_t vib_until;
@@ -82,6 +83,18 @@ void fig_sfx_gain(fig_sfx_t kind, float gain)
     // ponytail: one buzz a kind, no patterns. The PWM period is 32 ms and the motor an ERM: under ~60 ms nothing is felt
     static const uint16_t MS[FIG_SFX_COUNT] = { 60, 80, 150, 250, 80, 300, 600 };
     if (gain <= 0 || (unsigned)kind >= FIG_SFX_COUNT) return;
+    extern void wp2_sfx_sound(int kind, float gain);
+    if (kind != FIG_SFX_CLICK && kind != FIG_SFX_ARMED) wp2_sfx_sound(kind, gain < 0.25f ? 0.25f : gain > 2.5f ? 2.5f : gain);
+    if (kind == FIG_SFX_NOTIFY || kind == FIG_SFX_ALARM) {
+        // a notification or an alarm buzzes as the stock's do, at the user's Haptic level (property 0x24, the byte at
+        // 0x380077F8 + 0x2C; docs/recon.md "Vibration levels"): Strong 255/255 for 700 ms, Standard 250/255 for
+        // 300 ms, Off nothing. The figOS firmware drops the stock's message popup, and its buzz with it.
+        uint8_t level = *(volatile uint8_t *)(0x380077F8 + 0x2C);
+        if (level == 2) return;
+        wp2_vibrate(level == 0 ? 1000 : 980);
+        vib_until = wp2_millis() + (level == 0 ? 700 : 300) * (kind == FIG_SFX_ALARM ? 2 : 1);
+        return;
+    }
     wp2_vibrate(350);
     vib_until = wp2_millis() + MS[kind];
 }

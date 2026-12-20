@@ -49,6 +49,9 @@ void gfx_over(int x, int y, float r, float g, float b, float a);
 /// A row of coverage in one colour (rgb 0xRRGGBB): pixel x + i gets the colour at cov[i] / 255 × alpha / 256 (alpha
 /// 0…256). Integer blending; clipped to the frame; doesn't mark what it draws (call gfx_touch). For text.c.
 void gfx_cov_row(int x, int y, const uint8_t *cov, int n, uint32_t rgb, int alpha);
+// n pixels of premultiplied R G B A (4 bytes each) over the frame at (x, y), panel px, scaled by alpha (0…256); the same
+// clips as gfx_cov_row (text's colour glyphs)
+void gfx_rgba_row(int x, int y, const uint8_t *px, int n, int alpha);
 /// Rows outside [y0, y1) are skipped by gfx_cov_row (so text can be clipped to a scrolling window); (0, FIG_REF_H) resets.
 /// Reference pixels (gfx_cov_clip_get gives back what was asked for).
 void gfx_cov_clip(int y0, int y1);

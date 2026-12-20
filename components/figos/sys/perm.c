@@ -27,30 +27,45 @@ typedef struct {
     fig_perm_kind_t ask_kind;
     void (*answer)(bool, void *);
     void *ctx;
-    struct { const fig_app_t *app; uint8_t v; } cache[16];   // answers read once (Settings reads them every frame)
+    struct { const fig_app_t *app; uint8_t kind, v; } cache[32];   // answers read once (Settings reads them every frame)
     int ncache;
     bool speech;                         // fig_mic_speech: the last recording stopped had speech in it
 } perm_t;
 static perm_t *P;                        // PSRAM (statics are internal RAM)
 static perm_t *pm(void) { if (!P) P = heap_caps_calloc(1, sizeof *P, MALLOC_CAP_SPIRAM); return P; }
 
+// what each kind is called, asked and shown as (Settings › Apps › the app too: fig__perm_kind)
+static const struct { const char *what, *ask, *text, *label, *allowed; int icon; } KINDS[FIG_PERM_KINDS] = {
+    [FIG_PERM_MIC] = { "microphone", "Allow %s to use the microphone?", "Only while you ask it to, with the mic shown at the top.",
+                       "Microphone", "Allowed while you use it", FIG_ICON_MIC },
+    [FIG_PERM_HEALTH] = { "health data", "Allow %s to read your heart rate and health data?",
+                          "Heart rate, and the day's activity, blood oxygen, stress and sleep.", "Health data", "Allowed",
+                          FIG_ICON_WATCH },
+    [FIG_PERM_LOCATION] = { "location", "Allow %s to use your location?", "From the GPS, while it's open.", "Location",
+                            "Allowed while you use it", FIG_ICON_LOCATION },
+};
+void fig__perm_kind(fig_perm_kind_t kind, const char **label, const char **allowed, int *icon)
+{
+    *label = KINDS[kind].label; *allowed = KINDS[kind].allowed; *icon = KINDS[kind].icon;
+}
+
 static void key_of(const fig_app_t *app, fig_perm_kind_t kind, char k[16])
 {
     uint32_t h = 2166136261u;                                   // FNV-1a of the app id
     for (const char *c = app->id; *c; c++) h = (h ^ (uint8_t)*c) * 16777619u;
-    snprintf(k, 16, "pm%08x%c", (unsigned)h, "m"[kind]);
+    snprintf(k, 16, "pm%08x%c", (unsigned)h, "mhl"[kind]);
 }
 
 fig_perm_t fig_permission(const fig_app_t *app, fig_perm_kind_t kind)
 {
-    if (!app || kind != FIG_PERM_MIC) return FIG_PERM_DENIED;
+    if (!app || kind < 0 || kind >= FIG_PERM_KINDS) return FIG_PERM_DENIED;
     perm_t *p = pm();
-    for (int i = 0; p && i < p->ncache; i++) if (p->cache[i].app == app) return (fig_perm_t)p->cache[i].v;
+    for (int i = 0; p && i < p->ncache; i++) if (p->cache[i].app == app && p->cache[i].kind == kind) return (fig_perm_t)p->cache[i].v;
     char k[16];
     key_of(app, kind, k);
     uint8_t v = 0;
     fig_perm_t r = secret_get(k, &v, 1) == 1 && (v == FIG_PERM_ALLOWED || v == FIG_PERM_DENIED) ? (fig_perm_t)v : FIG_PERM_ASK;
-    if (p && p->ncache < 16) { p->cache[p->ncache].app = app; p->cache[p->ncache].v = (uint8_t)r; p->ncache++; }
+    if (p && p->ncache < 32) { p->cache[p->ncache].app = app; p->cache[p->ncache].kind = (uint8_t)kind; p->cache[p->ncache].v = (uint8_t)r; p->ncache++; }
     return r;
 }
 
@@ -61,10 +76,11 @@ void fig__perm_set(const fig_app_t *app, fig_perm_kind_t kind, fig_perm_t v)
     uint8_t b = (uint8_t)v;
     bool ok = v == FIG_PERM_ASK ? secret_erase(k) : secret_set(k, &b, 1);
     perm_t *p = pm();
-    for (int i = 0; p && i < p->ncache; i++) if (p->cache[i].app == app) p->cache[i].v = (uint8_t)v;
+    for (int i = 0; p && i < p->ncache; i++) if (p->cache[i].app == app && p->cache[i].kind == kind) p->cache[i].v = (uint8_t)v;
     if (!ok) ESP_LOGW(TAG, "couldn't keep %s's answer", app->name);
-    if (v != FIG_PERM_ALLOWED && P && P->owner == app) { audio_rec_stop(&(size_t){ 0 }); P->owner = NULL; }   // revoked: off now
-    ESP_LOGI(TAG, "%s: microphone %s", app->name, v == FIG_PERM_ALLOWED ? "allowed" : v == FIG_PERM_DENIED ? "not allowed" : "will ask");
+    if (kind == FIG_PERM_MIC && v != FIG_PERM_ALLOWED && P && P->owner == app) { audio_rec_stop(&(size_t){ 0 }); P->owner = NULL; }   // revoked: off now
+    // (health and location: core/watch.c drops a revoked app's hold on its next frame)
+    ESP_LOGI(TAG, "%s: %s %s", app->name, KINDS[kind].what, v == FIG_PERM_ALLOWED ? "allowed" : v == FIG_PERM_DENIED ? "not allowed" : "will ask");
 }
 
 static void answered(bool yes)
@@ -92,9 +108,8 @@ void fig_permission_request(const fig_app_t *app, fig_perm_kind_t kind, void (*a
     if (p->asking) { if (answer) answer(false, ctx); return; }
     p->asking = true; p->ask_app = app; p->ask_kind = kind; p->answer = answer; p->ctx = ctx;
     char title[96];
-    snprintf(title, sizeof title, "Allow %s to use the microphone?", app->name);
-    fig_alert_open(&(fig_alert_t){ .app = app, .icon = FIG_ICON_MIC, .title = title,
-                                   .text = "Only while you ask it to, with the mic shown at the top.",
+    snprintf(title, sizeof title, KINDS[kind].ask, app->name);
+    fig_alert_open(&(fig_alert_t){ .app = app, .icon = KINDS[kind].icon, .title = title, .text = KINDS[kind].text,
                                    .on_confirm = ask_yes, .on_dismiss = ask_no, .on_swiped = ask_swiped });
 }
 

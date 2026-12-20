@@ -122,6 +122,44 @@ FIG_IMPORT(store_delete) int fig_store_delete(const char *key, int klen);
 FIG_IMPORT(setting_get) int fig_setting_get(const char *key, int klen, char *out, int cap);   // length, or -1
 FIG_IMPORT(setting_set) int fig_setting_set(const char *key, int klen, const char *v, int vlen); // 1: kept
 
+// ----- the watch: heart rate, GPS, health records, the phone, the motor (fig_health.h, fig_gps.h, fig_phone.h) -----
+// FIG_ERR_UNSUPPORTED on a device without them. Heart rate, the records and the GPS are personal data (never log or
+// send them): their start and read calls ask the user the first time, and answer FIG_ERR_DENIED until allowed. Start a
+// sensor in enter() and stop it when leaving: it costs battery.
+#define FIG_ERR_DENIED (-1)
+#define FIG_ERR_OFFLINE (-2)
+#define FIG_ERR_UNSUPPORTED (-10)
+FIG_IMPORT(hr_start) int fig_hr_start(void);       // FIG_OK: measuring, or asking the user
+FIG_IMPORT(hr_stop) void fig_hr_stop(void);
+FIG_IMPORT(hr_bpm) int fig_hr_bpm(void);           // -1: no reading (not started, not allowed, none yet); 0: off the wrist
+FIG_IMPORT(gps_start) int fig_gps_start(void);     // as hr_start
+FIG_IMPORT(gps_stop) void fig_gps_stop(void);
+/// out: lat, lon (degrees), altitude (m), satellites. 1: a fix, 0: still looking, -1: off or not allowed.
+FIG_IMPORT(gps_get) int fig_gps_get(double *out, int bytes);
+// today's records as ints: FIG_H_KCAL, _GOAL, _HR_MIN, _HR_MAX, then 24 per row from FIG_H_ROW(row) (FIG_H_HR_LO … _STRESS_HI;
+// 0: no record that hour)
+enum { FIG_H_KCAL, FIG_H_GOAL, FIG_H_HR_MIN, FIG_H_HR_MAX, FIG_H_HOURS_AT };
+enum { FIG_H_HR_LO, FIG_H_HR_HI, FIG_H_SPO2_LO, FIG_H_SPO2_HI, FIG_H_STRESS_LO, FIG_H_STRESS_HI };
+#define FIG_H_ROW(row) (FIG_H_HOURS_AT + 24 * (row))
+#define FIG_HEALTH_INTS (FIG_H_HOURS_AT + 6 * 24)
+FIG_IMPORT(health_today) int fig_health_today(int *out, int bytes);   // FIG_OK, FIG_ERR_DENIED …
+/// the last night: valid, start, end (UTC), n, then n × (kind 0…3, seconds) (fig_health.h: kinds aren't named yet)
+#define FIG_SLEEP_INTS (4 + 2 * 50)
+FIG_IMPORT(health_sleep) int fig_health_sleep(int *out, int bytes);
+FIG_IMPORT(phone_linked) int fig_phone_linked(void);
+FIG_IMPORT(media_state) int fig_media_state(void);  // -1: none; bit 0 available, bit 1 playing
+FIG_IMPORT(media_text) int fig_media_text(int artist, char *out, int cap);   // the title (0) or artist (1): length, -1 none
+enum { FIG_MEDIA_PLAY = 1, FIG_MEDIA_PAUSE, FIG_MEDIA_PREVIOUS, FIG_MEDIA_NEXT, FIG_MEDIA_VOLUME_UP, FIG_MEDIA_VOLUME_DOWN };
+FIG_IMPORT(media_cmd) int fig_media_cmd(int cmd);  // FIG_OK, FIG_ERR_OFFLINE …
+// the phone's forecast as ints (°C; a code is the phone app's, 1…26): FIG_W_TEMP … FIG_W_RECEIVED, then 24 × (temp, code)
+// from FIG_W_HOURS_AT (hour i is (first hour + i) % 24; -999: none), then 7 × (lo, hi, code) from FIG_W_DAYS_AT
+enum { FIG_W_TEMP, FIG_W_CODE, FIG_W_FIRST_HOUR, FIG_W_SUNRISE, FIG_W_SUNSET, FIG_W_RECEIVED, FIG_W_HOURS_AT };
+#define FIG_W_DAYS_AT (FIG_W_HOURS_AT + 2 * 24)
+#define FIG_WEATHER_INTS (FIG_W_DAYS_AT + 3 * 7)
+FIG_IMPORT(weather_get) int fig_weather_get(int *out, int bytes);       // FIG_OK, FIG_ERR_NOT_FOUND (none)
+FIG_IMPORT(weather_city) int fig_weather_city(char *out, int cap);      // length, -1 none
+FIG_IMPORT(vibrate) void fig_vibrate(int ms, float strength);           // one buzz (≤ 2000 ms, 0…1); nothing without a motor
+
 // ----- helpers (no libc needed) -----
 static inline int fig_strlen(const char *s) { int n = 0; while (s[n]) n++; return n; }
 /// v in decimal into b (≥ 12 bytes); its length.

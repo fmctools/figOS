@@ -736,7 +736,9 @@ static bool profile_load(const char *path)
                 { "\"touch\"", BOARD_CAP_TOUCH }, { "\"top\"", BOARD_CAP_TOP }, { "\"bottom\"", BOARD_CAP_BOTTOM },
                 { "\"knob\"", BOARD_CAP_KNOB }, { "\"imu\"", BOARD_CAP_IMU }, { "\"speaker\"", BOARD_CAP_SPEAKER },
                 { "\"mic\"", BOARD_CAP_MIC }, { "\"battery\"", BOARD_CAP_BATTERY }, { "\"power_off\"", BOARD_CAP_POWER_OFF },
-                { "\"leds\"", BOARD_CAP_LEDS }, { "\"te\"", BOARD_CAP_TE }, { "\"emissive\"", BOARD_CAP_EMISSIVE } };
+                { "\"leds\"", BOARD_CAP_LEDS }, { "\"te\"", BOARD_CAP_TE }, { "\"emissive\"", BOARD_CAP_EMISSIVE },
+                { "\"heart\"", BOARD_CAP_HEART }, { "\"gps\"", BOARD_CAP_GPS }, { "\"health\"", BOARD_CAP_HEALTH },
+                { "\"phone\"", BOARD_CAP_PHONE }, { "\"vibrate\"", BOARD_CAP_VIBRATE } };
             host_caps = 0;
             for (int i = 0; i < (int)(sizeof CAPS / sizeof CAPS[0]); i++) if (strstr(list, CAPS[i].w)) host_caps |= CAPS[i].bit;
         }

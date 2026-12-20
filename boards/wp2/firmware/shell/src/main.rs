@@ -13,6 +13,7 @@ macro_rules! stock {
     };
 }
 
+mod audio;
 mod motor;
 mod surface;
 
@@ -271,6 +272,7 @@ fn delete() {
         ram.inbox.clear();
     }
     motor::off();
+    audio::stop();
     wake(false);
     hold_face(false);
     // the composer done with figOS's last frame (it runs above the UI thread), then the stock's buffers are its own
@@ -363,6 +365,7 @@ extern "C" fn tick(_timer: *mut c_void) {
     hang_tick();
     surface::tick();
     motor::watchdog();
+    audio::tick(RUNNING.load(Ordering::Acquire) && !motor::PAUSED.load(Ordering::Relaxed));
     wake(KEEP_ON.load(Ordering::Relaxed) && RUNNING.load(Ordering::Acquire) && !motor::PAUSED.load(Ordering::Relaxed));
 }
 
@@ -772,6 +775,15 @@ extern "C" fn wp2_file_io(path: *const core::ffi::c_char, off: u32, buf: *mut u8
         return E_IO;
     }
     done as i32
+}
+
+// the file at path gone: 0, < 0 an error (boards/wp2/board.c, a figOS app taken from W.pkg)
+#[unsafe(no_mangle)]
+extern "C" fn wp2_file_remove(path: *const core::ffi::c_char) -> i32 {
+    if path.is_null() {
+        return -1;
+    }
+    fs::unlink(unsafe { core::ffi::CStr::from_ptr(path) }.to_bytes_with_nul())
 }
 
 #[panic_handler]

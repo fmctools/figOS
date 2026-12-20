@@ -20,10 +20,19 @@ typedef enum {
     FIG_HW_BATTERY = 1 << 7,
     FIG_HW_POWER_OFF = 1 << 8,
     FIG_HW_LEDS = 1 << 9,        // fig_leds_* below shows
+    FIG_HW_HEART = 1 << 10,      // a heart-rate sensor: fig_hr_* (fig_health.h)
+    FIG_HW_GPS = 1 << 11,        // fig_gps.h
+    FIG_HW_HEALTH = 1 << 12,     // the system keeps the day's health records: fig_health_today, _sleep (fig_health.h)
+    FIG_HW_PHONE = 1 << 13,      // a paired phone: its music and weather (fig_phone.h)
+    FIG_HW_VIBRATE = 1 << 14,    // a vibration motor: fig_vibrate (below)
 } fig_hw_t;
 
 /// Whether the device has all of the parts in `hw` (FIG_HW_* or'ed).
 bool fig_has(uint32_t hw);
+
+/// One buzz of the vibration motor: ms long (≤ 2000), at strength 0…1. A pattern is the app's, buzzes timed from its
+/// step. Nothing without a motor. (fig_sfx already buzzes on a board with a motor and no speaker.)
+void fig_vibrate(int ms, float strength);
 
 // ----- the knob (rotary input, as Wear's crown) -----
 //

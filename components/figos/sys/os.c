@@ -191,6 +191,7 @@ static void lock(double tn)
     board_screen(false);
     { extern void fig__leds_lock(bool l); fig__leds_lock(true); }
     fig__imu_screen(false);            // the motion sensor off, whoever started it
+    { extern void fig__watch_screen(bool on); fig__watch_screen(false); }   // and the heart rate and GPS (core/watch.c)
     pm_screen(false);                  // the CPU free to slow down and sleep, Wi-Fi to modem sleep (pm.h)
     pm_log('l', 0, 0);
     ESP_LOGI(TAG, "locked");
@@ -210,6 +211,7 @@ static void wake(double tn)
     board_screen(true);
     { extern void fig__leds_lock(bool l); fig__leds_lock(false); }
     fig__imu_screen(true);
+    { extern void fig__watch_screen(bool on); fig__watch_screen(true); }
     // it wakes on the watch face (as Wear does after the screen locks; 2026-10-24), with the face's wake motion:
     // dialogs and menus put away, the stack down to its root (the face, or the app made the face) at once, no motion
     fig_dialogs_close_now();
@@ -693,6 +695,7 @@ static void frame(float dt, double tn)
     phase = "services";
     { extern void fig__clock_step(void); fig__clock_step(); }   // SNTP's word, the last known time (sys/clock.c)
     fig__imu_frame(fig_now());                     // the IMU's readings for the apps that started it (imu.h)
+    { extern void fig__watch_frame(double now); fig__watch_frame(fig_now()); }   // heart rate, GPS (core/watch.c)
     fig__http_frame();                             // finished HTTPS requests: their callbacks, here on the frame loop (http.h)
     fig__link_frame();                             // figOS Link: its events, the apps' callbacks, which sessions to hold (fig_link.h)
     { extern void fig__wifi_frame(void); fig__wifi_frame(); }   // Wi-Fi: a joined network saved, the hotspot (sys/wifi_ui.c)
@@ -1035,6 +1038,7 @@ void fig_run(void)
     fig_console_add("heap", cmd_heap);
 #endif
     fig__imu_init();
+    { extern void fig__watch_init(void); fig__watch_init(); }
     esp_task_wdt_reset();
     // the manual recovery window: the boot's presses so far, and (after a fault) 2 s for them before any app runs
     recovery_window(uptime_now, NULL);               // (the boot's poll task counts the presses; it runs until the loop)
@@ -1163,6 +1167,8 @@ void fig_run(void)
         double spent = now() - t;
 #ifdef FIG_BOARD_CROWPANEL
         int wait = (int)((1.0 / 50 - spent) * 1000);   // (no refresh edges: 50 a second, the GC9A01's frame is 11.5 ms on the wire)
+#elif defined(FIG_FRAME_HZ)
+        int wait = (int)((1.0 / FIG_FRAME_HZ - spent) * 1000);   // a board with no refresh edges of its own sets its rate (boards/wp2)
 #else
         int wait = (int)((1.0 / 30 - spent) * 1000);
 #endif

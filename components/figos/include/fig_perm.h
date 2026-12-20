@@ -1,6 +1,8 @@
 // Permissions and the microphone. An app asks once; the system asks the user
 // with a dialog in the app's colours, remembers the answer (in the system's secret store, which apps can't write) and
-// lets the user change it in Settings › Apps › the app. figOS 1.x has one permission, the microphone.
+// lets the user change it in Settings › Apps › the app. Three permissions: the microphone, health data (heart rate and
+// the health records: fig_health.h) and location (the GPS: fig_gps.h). Health and location are asked for by their own
+// start calls; the mic by the app (below).
 //
 //   if (fig_permission(&APP, FIG_PERM_MIC) != FIG_PERM_ALLOWED) fig_permission_request(&APP, FIG_PERM_MIC, answered, NULL);
 //   else if (fig_mic_start(&APP)) { … hold to talk … }   pcm = fig_mic_stop(&APP, &n);
@@ -17,7 +19,12 @@ struct fig_app;
 
 #define FIG_MIC_RATE 16000                  // samples a second, mono, 16 bits
 
-typedef enum { FIG_PERM_MIC = 0 } fig_perm_kind_t;
+typedef enum {
+    FIG_PERM_MIC = 0,
+    FIG_PERM_HEALTH,                    // heart rate and the health records (fig_health.h)
+    FIG_PERM_LOCATION,                  // the GPS (fig_gps.h)
+    FIG_PERM_KINDS
+} fig_perm_kind_t;
 typedef enum { FIG_PERM_ASK = 0, FIG_PERM_ALLOWED, FIG_PERM_DENIED } fig_perm_t;
 
 /// What the user said (ASK: not asked yet).

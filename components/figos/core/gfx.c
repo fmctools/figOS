@@ -863,6 +863,31 @@ void gfx_cov_row(int x, int y, const uint8_t *cov, int n, uint32_t rgb, int alph
     }
 }
 
+void gfx_rgba_row(int x, int y, const uint8_t *px, int n, int alpha)
+{
+    if (probing) { hz_dirty = true; return; }     // (text.c hashes the string before it gets here)
+    if (y < cov_y0 || y >= cov_y1 || alpha <= 0 || n <= 0) return;
+    if (alpha > 256) alpha = 256;
+    if (x < 0) { px -= x * 4; n += x; x = 0; }
+    if (x + n > FIG_W) n = FIG_W - x;
+    if (fc_on) {
+        if (y < fc.y0 || y >= fc.y1) return;
+        if (x < fc.x0) { px += (fc.x0 - x) * 4; n -= fc.x0 - x; x = fc.x0; }
+        if (x + n > fc.x1) n = fc.x1 - x;
+    }
+    if (n <= 0) return;
+    if (lsnap_on) lsnap_mark(x, y, x + n, y + 1);
+    uint8_t *p = fb + (y * FIG_W + x) * 3;
+    for (int i = 0; i < n; i++, p += 3, px += 4) {
+        int a = px[3];
+        if (!a) continue;
+        int k = ((a + (a >> 7)) * alpha) >> 8, ik = 256 - k;   // what's under it keeps 1 − a·alpha
+        p[0] = (uint8_t)((p[0] * ik + px[0] * alpha + 128) >> 8);
+        p[1] = (uint8_t)((p[1] * ik + px[1] * alpha + 128) >> 8);
+        p[2] = (uint8_t)((p[2] * ik + px[2] * alpha + 128) >> 8);
+    }
+}
+
 void gfx_scale_row(int y, int x0, int x1, int k)
 {
     if ((unsigned)y >= FIG_H || k >= 256) return;

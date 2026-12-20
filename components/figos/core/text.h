@@ -18,3 +18,13 @@ void text_flush(void);
 /// A layer drawn in panel px (gfx.h), its top-left at (x, y), scaled k; hashed as fig_text_layer_draw_scaled hashes, so a
 /// probe draws nothing. For the icons, which rasterise at the panel's size themselves.
 void text__layer_draw_px(const fig_text_layer_t *l, float x, float y, float k, fig_color_t c, float a);
+
+/// Colour glyphs (emoji) a board supplies for what no font has: has() says whether it has cp; pixels() writes its
+/// side × side pixels, 0xAARRGGBB (not premultiplied). Laid out a little larger than the text's em, resampled to it.
+/// Set it before text is laid out (widths depend on it); setting it drops what was cached.
+typedef struct {
+    int side;
+    bool (*has)(uint32_t cp);
+    bool (*pixels)(uint32_t cp, uint32_t *argb);
+} text_emoji_t;
+void text_emoji_source(const text_emoji_t *src);

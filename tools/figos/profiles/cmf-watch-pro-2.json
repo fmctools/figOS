@@ -1,0 +1,86 @@
+{
+  "id": "cmf-watch-pro-2",
+  "name": "CMF Watch Pro 2 (figOS firmware over the stock JX402 core)",
+  "supported": false,
+  "status": "its firmware is boards/wp2 (not ESP-IDF: bin/figos-board doesn't flash it); this profile is the simulator's model of it: --profile cmf-watch-pro-2",
+  "display": {
+    "width": 466,
+    "height": 466,
+    "shape": "round",
+    "corner_px": 0,
+    "panel": "AMOLED, the stock's view 16 surface",
+    "dp_per_px": 0.5
+  },
+  "caps": [
+    "touch",
+    "knob",
+    "top",
+    "battery",
+    "emissive",
+    "imu",
+    "heart",
+    "gps",
+    "health",
+    "phone",
+    "vibrate",
+    "speaker",
+    "mic"
+  ],
+  "inputs": {
+    "touch": "CST820 (through the stock)",
+    "buttons": [
+      "crown-press"
+    ],
+    "crown": {
+      "note": "3 stock steps a figOS detent (boards/wp2/board.c KNOB_DIV)"
+    }
+  },
+  "sensors": [
+    "accelerometer STK8321 (the stock's batches, 25 a second; no gyroscope)",
+    "heart rate (PPG, the stock's measurement)",
+    "GPS AG3352",
+    "the stock's health records (heart rate, SpO2, stress by hour; sleep; calories)"
+  ],
+  "phone": "the stock's Bluetooth link to its phone app: notifications, music control, weather",
+  "imu": {
+    "axes": "the stock's (Android's: x to 3 o'clock, y to 12, z out of the glass)",
+    "verified": "not verified on a Watch Pro 2: the SDK's motion-probe rolled right on a Watch 3 Pro; check with Level (AGENTS.md, Sensors)"
+  },
+  "cost": {
+    "width": 466,
+    "height": 466,
+    "shape": "round",
+    "send_ns_per_px": 117,
+    "send_note": "measured on the board (design/os/performance.md, 2026-10-17): a full send 15.8 ms, 117 ns/px on the face (115-117), QSPI at 80 MHz; 17-20 ms while another screen is drawn (PSRAM shared)",
+    "draw_scale": 210,
+    "draw_note": "board ms per ms of the reference Mac's thread CPU time drawing a frame, fitted to four board measurements (design/os/performance.md, \"The cost model\"): quick settings' pull-down measured twice, Timer's presets and Sample UI's list",
+    "glyph_ms": 0.3,
+    "glyph_note": "a glyph rasterised the first time a size and a letter are drawn: ~0.3 ms on the board (performance.md); the Mac's own rasterising time is left out of the draw term",
+    "refresh_ms": 16.825,
+    "refresh_note": "the CO5300's tearing-effect period (59.4 Hz, GPIO 13): frames start on every k-th edge, k 1-3 (os.c pace)",
+    "motion_fps": 25,
+    "motion_note": "a motion (5 frames or more drawn in a row) slower than this on average fails the smooth budget, however short",
+    "overhead_ms": 0.5,
+    "frame_budget_ms": 33.3,
+    "stall_ms": 100,
+    "slow_share": 0.1,
+    "alpha_screen_share": 0.5,
+    "alpha_frames": 15,
+    "idle_px_per_s": 360000,
+    "idle_note": "a screen standing still (a second after the last input, transition or dialog; frames of a declared moving part excepted) sends at most this many px a second: nothing when nothing on it changes, about two frames a second when it shows seconds (a frame sends the box of everything drawn, ~172k px on the round glass, and a change goes out in two frames, one for each buffer)",
+    "app_internal_heap_kb": 16,
+    "app_psram_heap_kb": 2048,
+    "app_static_kb": 8,
+    "internal_free_kb": 30,
+    "psram_free_kb": 4270,
+    "dma_largest_kb": 28,
+    "memory_note": "measured: the free memory at the end of boot with the apps registered and Wi-Fi up, the simulator's pools from its first frame: internal ~30 KB (design/os/performance.md: free ~32.7 KB, lowest 28.7-31.5 KB; an earlier board log: lowest 33.5 KB), PSRAM 4,270 KB (the log's 'up: 4270 KB PSRAM free', 9 and 15 apps), the largest DMA-capable block 28 KB (the log's lowest 'DMA largest' with Wi-Fi up)",
+    "calibrated": false,
+    "cost_note": "the Waveshare 1.75C's numbers, not measured on the watch: figOS draws on its 128 MHz core into RGB888 frames the LCDC converts (boards/wp2/firmware/README.md)"
+  },
+  "differences": [
+    "the speaker and the mic through the stock's audio_track and audio_record (firmware/shell/src/audio.rs): sounds play, but a tap's click and the armed tick are the motor's alone; not yet heard or recorded on a watch",
+    "no Wi-Fi: no HTTPS client, no figOS Link",
+    "a vibration motor: fig_vibrate, and fig_sfx buzzes"
+  ]
+}

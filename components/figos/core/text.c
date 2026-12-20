@@ -97,6 +97,23 @@ static void init(void)
     layers_init();
 }
 
+// ----- colour glyphs (emoji): from a board's source (text_emoji_source), for what no font has -----
+
+#define TF_EMOJI 255                  // a placed glyph's font id when it is one (its gi: the codepoint)
+static const text_emoji_t *emo;
+struct fig__text_emoji { uint32_t cp; int16_t x, y; uint16_t q; };   // in a layer: its top-left from the box's, raster px
+
+// its side and advance at a size in ¼ px, and its top from the baseline (it sits a little below, as text's descenders)
+static inline int emoji_side(int q) { int s = (int)lroundf(q / 4.0f * 1.12f); return s < 1 ? 1 : s; }
+static inline float emoji_adv(int q) { return emoji_side(q) + q / 4.0f * 0.12f; }
+static inline int emoji_top(int q) { return -(int)lroundf(emoji_side(q) * 0.84f); }
+
+// characters that only shape what's around them (variation selectors, the joiner, skin tones, tags): no room, no ink
+static inline bool invisible(uint32_t cp)
+{
+    return cp == 0x200D || (cp >= 0xFE00 && cp <= 0xFE0F) || (cp >= 0x1F3FB && cp <= 0x1F3FF) || (cp >= 0xE0000 && cp <= 0xE007F);
+}
+
 static inline font_t *font_of(int id) { return (unsigned)id < TF_COUNT && fonts && fonts[id].ok ? &fonts[id] : NULL; }
 
 static int glyph_index(font_t *f, uint32_t cp)
@@ -242,8 +259,9 @@ static const gslot_t *glyph(int fid, int gi, int q, int phase)
     if (s && s->key == key) {
         st_counts.glyph_hits++;
         if (s->half != newer && s->w > 0) {   // in use again: into the newer half, if there's room without a flip
-            uint8_t *p = arena_alloc((size_t)s->w * s->h, false);
-            if (p) { memcpy(p, s->bm, (size_t)s->w * s->h); s->bm = p; s->half = newer; }
+            size_t n = (size_t)s->w * s->h * (s->key >> 62 & 1 ? 4 : 1);
+            uint8_t *p = arena_alloc(n, false);
+            if (p) { memcpy(p, s->bm, n); s->bm = p; s->half = newer; }
         }
         return s;
     }
@@ -284,6 +302,117 @@ static const gslot_t *glyph(int fid, int gi, int q, int phase)
     return s;
 }
 
+/// An emoji at a size in ¼ px: side × side premultiplied R G B A, resampled from the source (supersampled bilinear).
+static const gslot_t *emoji_glyph(uint32_t cp, int q)
+{
+    static gslot_t none;
+    if (!emo || !gtab || !arena[0] || !arena[1]) return &none;
+    uint64_t key = 1ULL << 63 | 1ULL << 62 | (uint64_t)q << 32 | cp;
+    gslot_t *s = slot_for(gtab, key);
+    if (s && s->key == key) {
+        st_counts.glyph_hits++;
+        if (s->half != newer && s->w > 0) {
+            size_t n = (size_t)s->w * s->h * 4;
+            uint8_t *p = arena_alloc(n, false);
+            if (p) { memcpy(p, s->bm, n); s->bm = p; s->half = newer; }
+        }
+        return s;
+    }
+    st_counts.glyph_misses++;
+    int S = emo->side, D = emoji_side(q);
+    if (S <= 0 || S > 128 || D > 256) return &none;
+    scratch_used = 0;
+    uint32_t *src = scratch_alloc((size_t)S * S * 4);
+    if (!src) return &none;
+    bool got = emo->pixels(cp, src);
+    if (gcount >= GSLOTS * 3 / 4) flip();
+    uint8_t *bm = got ? arena_alloc((size_t)D * D * 4, true) : NULL;
+    s = slot_for(gtab, key);
+    if (!s) { flip(); s = slot_for(gtab, key); }
+    if (!s) { scratch_free(src); return &none; }
+    if (bm) {
+        for (int i = 0; i < S * S; i++) {            // premultiplied, so the edges don't fringe when resampled
+            uint32_t v = src[i], a = v >> 24;
+            src[i] = a << 24 | ((v >> 16 & 255) * a + 127) / 255 << 16 | ((v >> 8 & 255) * a + 127) / 255 << 8 |
+                     ((v & 255) * a + 127) / 255;
+        }
+        int n = (S + D - 1) / D;                      // taps a side: 1 when enlarged, more when shrunk
+        float step = (float)S / D;
+        for (int y = 0; y < D; y++)
+            for (int x = 0; x < D; x++) {
+                uint32_t acc[4] = { 0, 0, 0, 0 };
+                for (int j = 0; j < n; j++)
+                    for (int i = 0; i < n; i++) {
+                        float sx = (x + (i + 0.5f) / n) * step - 0.5f, sy = (y + (j + 0.5f) / n) * step - 0.5f;
+                        int x0 = (int)floorf(sx), y0 = (int)floorf(sy);
+                        int fx = (int)((sx - x0) * 256), fy = (int)((sy - y0) * 256);
+                        for (int c = 0; c < 4; c++) {
+                            int sh = c == 3 ? 24 : 16 - 8 * c;
+                            #define PX(xx, yy) ((xx) < 0 || (yy) < 0 || (xx) >= S || (yy) >= S ? 0 : (int)(src[(yy) * S + (xx)] >> sh & 255))
+                            int top = PX(x0, y0) * (256 - fx) + PX(x0 + 1, y0) * fx;
+                            int bot = PX(x0, y0 + 1) * (256 - fx) + PX(x0 + 1, y0 + 1) * fx;
+                            #undef PX
+                            acc[c] += (uint32_t)((top * (256 - fy) + bot * fy + (1 << 15)) >> 16);
+                        }
+                    }
+                uint8_t *o = bm + (y * D + x) * 4;
+                for (int c = 0; c < 4; c++) o[c] = (uint8_t)((acc[c] + n * n / 2) / (n * n));
+            }
+    }
+    scratch_free(src);
+    if (!s->key) gcount++;
+    int half = bm ? (bm >= arena[1] && bm < arena[1] + ARENA_HALF) : newer;
+    int16_t side = bm ? (int16_t)D : 0;
+    *s = (gslot_t){ key, bm, side, side, 0, (int16_t)emoji_top(q), (uint8_t)half };
+    return s;
+}
+
+static uint8_t *emoji_row;            // one scaled row of an emoji (FIG_W × 4)
+
+/// An emoji's glyph with its top-left at (x, y) panel px, scaled k (nearest: a layer while it moves).
+static void emoji_draw_px(const gslot_t *g, float x, float y, float k, int al)
+{
+    if (g->w <= 0 || g->h <= 0 || al <= 0) return;
+    if (fabsf(k - 1) < 1e-4f) {
+        int gx = (int)floorf(x + 0.5f), gy = (int)floorf(y + 0.5f);
+        gfx_touch(gx, gy, gx + g->w, gy + g->h);
+        for (int j = 0; j < g->h; j++) gfx_rgba_row(gx, gy + j, g->bm + j * g->w * 4, g->w, al);
+        return;
+    }
+    if (!emoji_row || !(k > 0.01f)) return;
+    int x0 = (int)floorf(x), y0 = (int)floorf(y), x1 = (int)ceilf(x + g->w * k), y1 = (int)ceilf(y + g->h * k);
+    if (x0 < 0) x0 = 0;
+    if (x1 > FIG_W) x1 = FIG_W;
+    if (x0 >= x1) return;
+    gfx_touch(x0, y0, x1, y1);
+    for (int dy = y0; dy < y1; dy++) {
+        int sy = (int)((dy + 0.5f - y) / k);
+        if (sy < 0 || sy >= g->h) continue;
+        for (int dx = x0; dx < x1; dx++) {
+            int sx = (int)((dx + 0.5f - x) / k);
+            const uint8_t *s = sx >= 0 && sx < g->w ? g->bm + (sy * g->w + sx) * 4 : NULL;
+            uint8_t *o = emoji_row + (dx - x0) * 4;
+            if (s) memcpy(o, s, 4); else memset(o, 0, 4);
+        }
+        gfx_rgba_row(x0, dy, emoji_row, x1 - x0, al);
+    }
+}
+
+/// A layer's emoji, the layer's box top-left at (x, y) panel px, scaled k.
+static void emoji_layer_px(const fig_text_layer_t *l, float x, float y, float k, int al)
+{
+    for (int i = 0; i < l->nemoji; i++) {
+        const struct fig__text_emoji *e = &l->emoji[i];
+        emoji_draw_px(emoji_glyph(e->cp, e->q), x + e->x * k, y + e->y * k, k, al);
+    }
+}
+
+void text_emoji_source(const text_emoji_t *src)
+{
+    emo = src;
+    text_flush();
+}
+
 // ----- runs: a line's glyphs, one after another -----
 
 typedef struct {
@@ -306,13 +435,22 @@ static float run(const fig_text_style_t *st, const char *s, int n, place_fn plac
     while (s < e) {
         uint32_t cp;
         s = utf8_next(s, e, &cp);
-        if (cp < 0x20 || (cp >= 0x7F && cp < 0xA0)) continue;   // control characters take no room
+        if (cp < 0x20 || (cp >= 0x7F && cp < 0xA0) || invisible(cp)) continue;   // control characters take no room
         int fid = st->font, gi = glyph_index(f, cp);
         font_t *gf = f;
         float gsc = sc;
         if (!gi && fb && f != fb) {
             int g2 = glyph_index(fb, cp);
             if (g2) { fid = TF_MONO; gi = g2; gf = fb; gsc = scb; }
+        }
+        if (!gi && emo && cp >= 0x80 && emo->has(cp)) {
+            if (place) {
+                placed_t g = { TF_EMOJI, (int)cp, pen + tr / 2 };
+                place(ctx, &g, q);
+            }
+            pen += emoji_adv(q) + tr;
+            prev = -1;
+            continue;
         }
         if (prev >= 0 && gf == f && fid == st->font) pen += kern(f, prev, gi) * sc;
         int adv, lsb;
@@ -354,6 +492,11 @@ static void place_frame(void *vctx, const placed_t *p, int q)
     draw_ctx *d = vctx;
     int ix, ph;
     snap(d->x + p->x, &ix, &ph);
+    if (p->fid == TF_EMOJI) {
+        const gslot_t *g = emoji_glyph((uint32_t)p->gi, q);
+        emoji_draw_px(g, (float)ix, (float)(d->y + g->oy), 1, d->a);
+        return;
+    }
     const gslot_t *g = glyph(p->fid, p->gi, q, ph);
     if (g->w <= 0 || g->h <= 0) return;
     int gx = ix + g->ox, gy = d->y + g->oy;
@@ -574,6 +717,7 @@ static bool layers_init(void)
     row_buf = heap_caps_malloc(FIG_W, PSRAM);
     col_x0 = heap_caps_malloc(FIG_W * sizeof(int16_t), PSRAM);
     col_fx = heap_caps_malloc(FIG_W, PSRAM);
+    emoji_row = heap_caps_malloc(FIG_W * 4, PSRAM);
     return layers && row_buf && col_x0 && col_fx;
 }
 
@@ -594,15 +738,20 @@ static void layer_free_in(layer_t *l, size_t *bytes)
 static void layer_free(layer_t *l) { layer_free_in(l, &layer_bytes); }
 
 // rendering a layer: first the ink's bounds, then the glyphs into the bitmap
-typedef struct { float x; int y; int x0, y0, x1, y1; uint8_t *bm; int w, h, bx, by; } layer_ctx;
+typedef struct { float x; int y; int x0, y0, x1, y1; uint8_t *bm; int w, h, bx, by; struct fig__text_emoji *emo; int nemo, emo_cap; } layer_ctx;
 
 static void place_bounds(void *vctx, const placed_t *p, int q)
 {
     layer_ctx *d = vctx;
-    font_t *f = font_of(p->fid);
     int ix, ph, a, b, c, e;
     snap(d->x + p->x, &ix, &ph);
-    stbtt_GetGlyphBitmapBoxSubpixel(&f->info, p->gi, em_scale(f, q), em_scale(f, q), ph / 4.0f, 0, &a, &b, &c, &e);
+    if (p->fid == TF_EMOJI) {
+        d->nemo++;
+        a = 0; b = emoji_top(q); c = emoji_side(q); e = b + c;
+    } else {
+        font_t *f = font_of(p->fid);
+        stbtt_GetGlyphBitmapBoxSubpixel(&f->info, p->gi, em_scale(f, q), em_scale(f, q), ph / 4.0f, 0, &a, &b, &c, &e);
+    }
     if (c <= a || e <= b) return;
     if (ix + a < d->x0) d->x0 = ix + a;
     if (d->y + b < d->y0) d->y0 = d->y + b;
@@ -615,6 +764,11 @@ static void place_layer(void *vctx, const placed_t *p, int q)
     layer_ctx *d = vctx;
     int ix, ph;
     snap(d->x + p->x, &ix, &ph);
+    if (p->fid == TF_EMOJI) {                         // kept beside the coverage, drawn in colour over it
+        if (d->nemo < d->emo_cap)
+            d->emo[d->nemo++] = (struct fig__text_emoji){ (uint32_t)p->gi, (int16_t)ix, (int16_t)(d->y + emoji_top(q)), (uint16_t)q };
+        return;
+    }
     const gslot_t *g = glyph(p->fid, p->gi, q, ph);
     for (int j = 0; j < g->h; j++) {
         int y = d->y + g->oy + j - d->by;
@@ -674,14 +828,16 @@ static const fig_text_layer_t *layer_make(layer_t *pool, size_t *pool_bytes, uin
         box_w = lines[0].width;
     }
     float base = fig_text_baseline(st);
-    layer_ctx d = { 0, 0, 1 << 30, 1 << 30, -(1 << 30), -(1 << 30), NULL, 0, 0, 0, 0 };
+    layer_ctx d = { 0, 0, 1 << 30, 1 << 30, -(1 << 30), -(1 << 30), NULL, 0, 0, 0, 0, NULL, 0, 0 };
     for (int i = 0; i < n; i++) {
         d.x = align_x(&lines[i], align) * rk; d.y = (int)floorf((i * st->line + base) * rk + 0.5f);
         float w = run(rs, lines[i].s, lines[i].n, place_bounds, &d);
         if (lines[i].ellipsis) { float x = d.x; d.x += w; run(rs, ELLIPSIS, -1, place_bounds, &d); d.x = x; }
     }
     int w = d.x1 > d.x0 ? d.x1 - d.x0 : 0, hgt = d.y1 > d.y0 ? d.y1 - d.y0 : 0;
-    size_t bytes = slen + 1 + (size_t)w * hgt;
+    int nemo = d.nemo;
+    size_t ebytes = (size_t)nemo * sizeof(struct fig__text_emoji);
+    size_t bytes = ((slen + 1 + 3) & ~(size_t)3) + ebytes + (size_t)w * hgt;
     if (bytes > TEXT_LAYER_BUDGET) return NULL;
 
     // room: the least recently used go
@@ -697,9 +853,11 @@ static const fig_text_layer_t *layer_make(layer_t *pool, size_t *pool_bytes, uin
     char *blk = heap_caps_malloc(bytes, PSRAM);
     if (!blk) return NULL;
     memcpy(blk, s, slen + 1);
-    uint8_t *bm = (uint8_t *)blk + slen + 1;
+    struct fig__text_emoji *ev = (struct fig__text_emoji *)(blk + ((slen + 1 + 3) & ~(size_t)3));
+    uint8_t *bm = (uint8_t *)ev + ebytes;
     memset(bm, 0, (size_t)w * hgt);
     d.bm = bm; d.w = w; d.h = hgt; d.bx = d.x0; d.by = d.y0;
+    d.emo = ev; d.nemo = 0; d.emo_cap = nemo;
     for (int i = 0; i < n && w > 0 && hgt > 0; i++) {
         d.x = align_x(&lines[i], align) * rk; d.y = (int)floorf((i * st->line + base) * rk + 0.5f);
         float lw = run(rs, lines[i].s, lines[i].n, place_layer, &d);
@@ -708,7 +866,7 @@ static const fig_text_layer_t *layer_make(layer_t *pool, size_t *pool_bytes, uin
     layer_t *l = free_slot;
     *l = (layer_t){ true, h, ++*tick, bytes, k.font, k.size, k.line, k.tracking, k.wrap_w, rk, k.max_lines, k.align,
                     blk, { (int16_t)w, (int16_t)hgt, (int16_t)(w ? d.x0 : 0), (int16_t)(hgt ? d.y0 : 0), box_w * rk,
-                           n * st->line * rk, (int16_t)n, n > 0 && lines[n - 1].ellipsis, bm } };
+                           n * st->line * rk, (int16_t)n, n > 0 && lines[n - 1].ellipsis, bm, ev, (int16_t)d.nemo } };
     *pool_bytes += bytes;
     return &l->pub;
 }
@@ -805,6 +963,7 @@ static void layer_scaled_px(const fig_text_layer_t *l, float x, float y, float k
         }
         if (any) gfx_cov_row(dx0, dy, row_buf, n, col, al);
     }
+    emoji_layer_px(l, x, y, k, al);
 }
 
 
@@ -828,6 +987,7 @@ static void layer_out_px(const fig_text_layer_t *l, float x, float y, float k, f
         gfx_touch(gx, gy, gx + pl->w, gy + pl->h);
         uint32_t col = rgb8(c);
         for (int j = 0; j < pl->h; j++) gfx_cov_row(gx, gy + j, pl->cov + j * pl->w, pl->w, col, al);
+        emoji_layer_px(pl, gx - pl->ox, gy - pl->oy, 1, al);
         return;
     }
     layer_scaled_px(pl, x, y, k, c, al);
@@ -848,6 +1008,7 @@ void fig_text_layer_draw(const fig_text_layer_t *l, float x, float y, fig_color_
     gfx_touch(gx, gy, gx + l->w, gy + l->h);
     uint32_t col = rgb8(c);
     for (int j = 0; j < l->h; j++) gfx_cov_row(gx, gy + j, l->cov + j * l->w, l->w, col, al);
+    emoji_layer_px(l, gx - l->ox, gy - l->oy, 1, al);
 }
 
 void fig_text_layer_draw_scaled(const fig_text_layer_t *l, float x, float y, float k, fig_color_t c, float a)
@@ -878,6 +1039,7 @@ void text__layer_draw_px(const fig_text_layer_t *l, float x, float y, float k, f
         gfx_touch(gx, gy, gx + l->w, gy + l->h);
         uint32_t col = rgb8(c);
         for (int j = 0; j < l->h; j++) gfx_cov_row(gx, gy + j, l->cov + j * l->w, l->w, col, al);
+        emoji_layer_px(l, (float)(gx - l->ox), (float)(gy - l->oy), 1, al);
         return;
     }
     layer_scaled_px(l, x, y, k, c, al);

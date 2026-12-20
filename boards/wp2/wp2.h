@@ -37,6 +37,7 @@ int wp2_save(const char *data, int n);
 // n bytes at off of the file at path (NUL-terminated), read into buf or written from it in place: bytes done, < 0 an
 // error (no such file); the file is closed again before it returns (boards/wp2/part_wp2.c)
 int wp2_file_io(const char *path, uint32_t off, void *buf, uint32_t n, bool write);
+int wp2_file_remove(const char *path);
 // the host channel (the stub's MSG and EVENT over BLE): the oldest message from the host (its length, 0 none, < 0 buf
 // too small), and one to it (1..128 bytes: 0 queued, < 0 no host listening or the outbox full)
 int wp2_link_recv(void *buf, uint32_t cap);
@@ -48,3 +49,15 @@ bool wp2_phone_link(void);
 bool wp2_note(uint8_t entry[252]);
 // the stock's message list entry of this recency (1 the newest … 10), false when none
 bool wp2_message(int rank, uint8_t entry[252]);
+// the speaker (firmware/shell/src/audio.rs): 16 kHz mono 16-bit PCM; bytes taken (fewer when its ring is full), or
+// −12: no track could be made (until wp2_audio_close)
+int wp2_audio_write(const void *pcm, uint32_t bytes);
+// bytes not yet sent to the track
+uint32_t wp2_audio_queued(void);
+// the track goes, what waits is dropped
+void wp2_audio_close(void);
+void wp2_audio_volume(uint8_t percent);
+// the mic on or off; wp2_mic_read: bytes of 16 kHz 16-bit PCM as the recorder makes it (mono, or two channels
+// interleaved: told apart by the rate), or −12: the recorder could not be made
+void wp2_mic(bool on);
+int wp2_mic_read(void *buf, uint32_t cap);

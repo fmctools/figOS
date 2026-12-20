@@ -241,6 +241,95 @@ static void h_leds_arc(wasm_exec_env_t e, float a, float h, int rgb, float level
     if (s && a == a && h == h && level == level) fig_leds_arc(&s->app, a, h, (uint32_t)rgb & 0xFFFFFF, level);
 }
 static void h_leds_release(wasm_exec_env_t e) { slot_t *s = slot_of(e); if (s) fig_leds_set(&s->app, NULL, 0); }
+// ----- imports: the watch's sensors, records and phone (fig_health.h, fig_gps.h, fig_phone.h): FIG_ERR_UNSUPPORTED
+// without them; heart rate, the records and the GPS ask the user the first time (as natively) -----
+static int h_hr_start(wasm_exec_env_t e) { slot_t *s = slot_of(e); return s ? fig_hr_start(&s->app) : FIG_ERR_ARG; }
+static void h_hr_stop(wasm_exec_env_t e) { slot_t *s = slot_of(e); if (s) fig_hr_stop(&s->app); }
+static int h_hr_bpm(wasm_exec_env_t e)
+{
+    slot_t *s = slot_of(e);
+    fig_hr_t h;
+    return s && fig_hr_get(&s->app, &h) ? h.bpm : -1;
+}
+static int h_gps_start(wasm_exec_env_t e) { slot_t *s = slot_of(e); return s ? fig_gps_start(&s->app) : FIG_ERR_ARG; }
+static void h_gps_stop(wasm_exec_env_t e) { slot_t *s = slot_of(e); if (s) fig_gps_stop(&s->app); }
+static int h_gps_get(wasm_exec_env_t e, double *out, int cap)
+{
+    slot_t *s = slot_of(e);
+    fig_gps_t g;
+    if (!s || cap < 4 * (int)sizeof(double)) return FIG_ERR_ARG;
+    if (!fig_gps_get(&s->app, &g)) return -1;
+    double v[4] = { g.lat, g.lon, g.alt_m, g.sats };
+    memcpy(out, v, sizeof v);
+    return g.fix ? 1 : 0;
+}
+// the records as ints (figos_app.h FIG_HEALTH_*): kcal, goal, hr min, max, then 24 each of hr lo, hi, SpO2 lo, hi,
+// stress lo, hi; the sleep: valid, start, end, n, then n × (kind, seconds)
+static int h_health_today(wasm_exec_env_t e, int32_t *out, int cap)
+{
+    slot_t *s = slot_of(e);
+    fig_health_day_t d;
+    if (!s || cap < (4 + 6 * FIG_HEALTH_HOURS) * 4) return FIG_ERR_ARG;
+    int r = fig_health_today(&s->app, &d);
+    if (r != FIG_OK) return r;
+    int32_t *o = out;
+    *o++ = d.kcal; *o++ = d.kcal_goal; *o++ = d.hr_min; *o++ = d.hr_max;
+    const uint8_t *rows[6] = { d.hr_lo, d.hr_hi, d.spo2_lo, d.spo2_hi, d.stress_lo, d.stress_hi };
+    for (int k = 0; k < 6; k++) for (int h = 0; h < FIG_HEALTH_HOURS; h++) *o++ = rows[k][h];
+    return FIG_OK;
+}
+static int h_health_sleep(wasm_exec_env_t e, int32_t *out, int cap)
+{
+    slot_t *s = slot_of(e);
+    fig_sleep_t sl;
+    if (!s || cap < (4 + 2 * FIG_SLEEP_STAGES) * 4) return FIG_ERR_ARG;
+    int r = fig_health_sleep(&s->app, &sl);
+    if (r != FIG_OK) return r;
+    out[0] = sl.valid; out[1] = (int32_t)sl.start; out[2] = (int32_t)sl.end; out[3] = sl.n;   // ponytail: UTC in 32 bits, till 2038
+    for (int i = 0; i < sl.n && i < FIG_SLEEP_STAGES; i++) { out[4 + 2 * i] = sl.stage[i].kind; out[5 + 2 * i] = (int32_t)sl.stage[i].seconds; }
+    return FIG_OK;
+}
+static int h_phone_linked(wasm_exec_env_t e) { return !late(e) && fig_phone_linked(); }
+// -1: no media; else bit 0 available, bit 1 playing
+static int h_media_state(wasm_exec_env_t e)
+{
+    fig_media_t m;
+    if (late(e) || !fig_media_get(&m)) return -1;
+    return m.available | m.playing << 1;
+}
+// which 0: the title, 1: the artist; its length (cut to cap), -1 none
+static int h_media_text(wasm_exec_env_t e, int which, char *out, int cap)
+{
+    fig_media_t m;
+    if (late(e) || cap < 0 || !fig_media_get(&m)) return -1;
+    const char *t = which ? m.artist : m.title;
+    int n = (int)strlen(t);
+    memcpy(out, t, (size_t)(n < cap ? n : cap));
+    return n;
+}
+static int h_media_cmd(wasm_exec_env_t e, int cmd) { return late(e) ? FIG_ERR_ARG : fig_media_cmd((fig_media_cmd_t)cmd); }
+// as ints (figos_app.h FIG_WEATHER_*): temp, code, first hour, sunrise, sunset, received, 24 × (temp, code), 7 × (lo, hi, code)
+static int h_weather_get(wasm_exec_env_t e, int32_t *out, int cap)
+{
+    fig_weather_t w;
+    if (late(e) || cap < (6 + 2 * FIG_WEATHER_HOURS + 3 * FIG_WEATHER_DAYS) * 4) return FIG_ERR_ARG;
+    if (!fig_weather_get(&w)) return FIG_ERR_NOT_FOUND;
+    int32_t *o = out;
+    *o++ = w.temp_c; *o++ = w.code; *o++ = w.first_hour;
+    *o++ = (int32_t)w.sunrise; *o++ = (int32_t)w.sunset; *o++ = (int32_t)w.received;
+    for (int i = 0; i < FIG_WEATHER_HOURS; i++) { *o++ = w.hour[i].temp_c; *o++ = w.hour[i].code; }
+    for (int d = 0; d < FIG_WEATHER_DAYS; d++) { *o++ = w.day[d].lo_c; *o++ = w.day[d].hi_c; *o++ = w.day[d].code; }
+    return FIG_OK;
+}
+static int h_weather_city(wasm_exec_env_t e, char *out, int cap)
+{
+    fig_weather_t w;
+    if (late(e) || cap < 0 || !fig_weather_get(&w)) return -1;
+    int n = (int)strlen(w.city);
+    memcpy(out, w.city, (size_t)(n < cap ? n : cap));
+    return n;
+}
+static void h_vibrate(wasm_exec_env_t e, int ms, float strength) { if (!late(e) && strength == strength) fig_vibrate(ms, strength); }
 // ----- imports: its data -----
 static bool key_from(char k[FSTORE_KEY], const char *s, int n)
 {
@@ -322,6 +411,21 @@ static const NativeSymbol NATIVES[] = {
     { "store_delete", (void *)h_store_delete, "(*~)i", NULL },
     { "setting_get", (void *)h_setting_get, "(*~*~)i", NULL },
     { "setting_set", (void *)h_setting_set, "(*~*~)i", NULL },
+    { "hr_start", (void *)h_hr_start, "()i", NULL },
+    { "hr_stop", (void *)h_hr_stop, "()", NULL },
+    { "hr_bpm", (void *)h_hr_bpm, "()i", NULL },
+    { "gps_start", (void *)h_gps_start, "()i", NULL },
+    { "gps_stop", (void *)h_gps_stop, "()", NULL },
+    { "gps_get", (void *)h_gps_get, "(*~)i", NULL },
+    { "health_today", (void *)h_health_today, "(*~)i", NULL },
+    { "health_sleep", (void *)h_health_sleep, "(*~)i", NULL },
+    { "phone_linked", (void *)h_phone_linked, "()i", NULL },
+    { "media_state", (void *)h_media_state, "()i", NULL },
+    { "media_text", (void *)h_media_text, "(i*~)i", NULL },
+    { "media_cmd", (void *)h_media_cmd, "(i)i", NULL },
+    { "weather_get", (void *)h_weather_get, "(*~)i", NULL },
+    { "weather_city", (void *)h_weather_city, "(*~)i", NULL },
+    { "vibrate", (void *)h_vibrate, "(if)", NULL },
 };
 #define NNATIVES ((int)(sizeof NATIVES / sizeof NATIVES[0]))
 
@@ -580,6 +684,7 @@ static uint8_t *module_read(const manifest_t *m)
 static void unload(slot_t *s)
 {
     if (s->env) wasm_runtime_destroy_exec_env(s->env);
+    fig_hr_stop(&s->app); fig_gps_stop(&s->app);   // (its holds go with it: the slot is reused)
     if (s->inst) wasm_runtime_deinstantiate(s->inst);
     if (s->mod) wasm_runtime_unload(s->mod);
     heap_caps_free(s->code);
@@ -914,6 +1019,14 @@ static int req;                            // 1 install rx, 2 remove reqId, 3 li
 static char reqId[FIG_WASM_ID_MAX + 2];
 static int b64v(int c) { return c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26 : c >= '0' && c <= '9' ? c - '0' + 52 : c == '+' ? 62 : c == '/' ? 63 : -1; }
 static void rx_drop(void) { heap_caps_free(rx); rx = NULL; rxSize = rxGot = 0; }
+bool fig__wasm_take(uint8_t *bytes, uint32_t size)
+{
+    if (REQ_GET()) return false;
+    rx_drop();
+    rx = bytes; rxSize = rxGot = size;
+    REQ_SET(1);
+    return true;
+}
 void fig__wasm_console(const char *a, const char *rest)
 {
     // (the board passes the first word and the rest; the simulator the whole line in a)

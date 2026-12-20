@@ -469,24 +469,30 @@ const fig_screen_t FIG_SCREEN_APPS = { .name = "apps", .time = true, .enter = ap
                                        .press = apps_press, .tap = apps_tap, .drag = apps_drag };
 
 static rows_t *Pp;                        // an app's page
-static int rowFace = -1, rowOpen = -1, rowMic = -1;
+static int rowFace = -1, rowOpen = -1;
+static int8_t rowPerm[FIG_PERM_KINDS];
 static void app_fill(void)
 {
     const fig_app_t *a = appShown;
     memset(Pp->kind, 0, sizeof Pp->kind);
     Pp->head = a->name;
     int n = 1;
-    rowFace = rowOpen = rowMic = -1;
+    rowFace = rowOpen = -1;
     if (a->face_screen) {
         bool on = fig_face_app() == a;
         rowFace = n;
         Pp->b[n++] = (fig_button_t){ .icon = -1, .label = "Use as face", .sub = on ? "Home opens it" : NULL, .trailing = on ? FIG_TRAIL_SWITCH_ON : FIG_TRAIL_SWITCH_OFF };
     }
-    fig_perm_t mic = fig_permission(a, FIG_PERM_MIC);
-    if (mic != FIG_PERM_ASK) {           // it asked: the answer, and the switch to change it
-        rowMic = n;
-        Pp->b[n++] = (fig_button_t){ .icon = FIG_ICON_MIC, .label = "Microphone", .sub = mic == FIG_PERM_ALLOWED ? "Allowed while you use it" : "Not allowed",
-                                     .trailing = mic == FIG_PERM_ALLOWED ? FIG_TRAIL_SWITCH_ON : FIG_TRAIL_SWITCH_OFF };
+    for (int k = 0; k < FIG_PERM_KINDS; k++) {
+        rowPerm[k] = -1;
+        fig_perm_t v = fig_permission(a, (fig_perm_kind_t)k);
+        if (v == FIG_PERM_ASK) continue;  // it asked: the answer, and the switch to change it
+        const char *label, *allowed;
+        int icon;
+        fig__perm_kind((fig_perm_kind_t)k, &label, &allowed, &icon);
+        rowPerm[k] = n;
+        Pp->b[n++] = (fig_button_t){ .icon = icon, .label = label, .sub = v == FIG_PERM_ALLOWED ? allowed : "Not allowed",
+                                     .trailing = v == FIG_PERM_ALLOWED ? FIG_TRAIL_SWITCH_ON : FIG_TRAIL_SWITCH_OFF };
     }
     if (a->on_open) { rowOpen = n; Pp->b[n++] = (fig_button_t){ .icon = FIG_ICON_PLAY, .label = "Open" }; }
     Pp->L.n = n;
@@ -507,8 +513,9 @@ static void app_tap(float x, float y)
     if (i < 1) return;
     fig_sfx(FIG_SFX_CLICK);
     if (i == rowFace) fig_face_app_set(appShown, fig_face_app() != appShown);   // the user's choice: no question asked
-    else if (i == rowMic) fig__perm_set(appShown, FIG_PERM_MIC, fig_permission(appShown, FIG_PERM_MIC) == FIG_PERM_ALLOWED ? FIG_PERM_DENIED : FIG_PERM_ALLOWED);
     else if (i == rowOpen) { fig_nav_jump(NULL); if (fig_nav_root() != appShown->face_screen) appShown->on_open(); }
+    else for (int k = 0; k < FIG_PERM_KINDS; k++) if (i == rowPerm[k])
+        fig__perm_set(appShown, (fig_perm_kind_t)k, fig_permission(appShown, (fig_perm_kind_t)k) == FIG_PERM_ALLOWED ? FIG_PERM_DENIED : FIG_PERM_ALLOWED);
 }
 static bool app_drag(int p, int axis, float dx, float dy, float v) { return Pp ? fig_list_drag(&Pp->L, p, axis, dy) : false; }
 const fig_screen_t FIG_SCREEN_APP = { .name = "app settings", .time = true, .enter = app_enter, .step = app_step, .draw = app_draw,

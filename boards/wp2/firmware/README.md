@@ -11,7 +11,8 @@ stock app.bin (JX402 1.0.0.73)
        │  messages; installs S.pkg from res_e after a flash; refuses the pull-downs and side cards; the AOD hook
        └─ S.pkg       the figOS image (shell/): one relocatable package
             ├─ shell/src      the stock bridge (Rust): view 16's surface and RGB888 posts, touch / crown / button,
-            │                 pause under stock popups and screen-off, the motor, the settings blob, time, battery,
+            │                 pause under stock popups and screen-off, the motor, the speaker and mic, the settings
+            │                 blob, time, battery,
             │                 the memory arena, figOS's thread
             └─ ../ (boards/wp2) and the rest of this repository: figOS (C), its board layer
 ```
@@ -79,6 +80,13 @@ repository is Apache-2.0 (NOTICE).
   `0x380484E1`, set at "ota app start" and kept until the reboot), pauses it: the motor off, queued input dropped, PAUSE
   then RESUME (figOS repaints everything); paused, its thread waits in `wp2_event` and draws nothing. Screen-off pauses frames; with the AOD setting on the stub keeps SUSPEND
   from the image and figOS draws its ambient face.
+- **Sound.** The speaker and the mic are the stock's audio_track and audio_record at 16 kHz (`shell/src/audio.rs`, ported
+  from cmf-watch-sdk's loader): every stock audio call runs on the UI tick, figOS's thread only copies samples into a
+  6 KiB ring (out) and from an 8 KiB one (in), in `wp2_input_poll`, which waits 10 ms at most while sound plays or the
+  mic records. A track or recorder holds a wake lock while it lives; a stock popup (a call, an alarm) closes both and
+  drops what waits; the track closes 1.5 s after the last sound. Sounds play but the click and the armed tick, which
+  stay the motor's. Whether the recorder gives one channel or two is told by its rate (one second in); channel 0 is
+  kept. Not yet heard or recorded on a watch.
 - **Idle.** A frame that sent nothing, with no finger down, no button held and the motor off, lets figOS's thread wait
   up to 1 s for input (`host_pace` in boards/wp2 board.c), so a still screen leaves the CPU to the stock (BLE, flash).
   Something that changes with time alone shows up to 1 s late. `FIGOS_LOG=1` builds log the thread's busy share every

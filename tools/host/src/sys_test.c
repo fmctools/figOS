@@ -713,8 +713,63 @@ static void test_leds(void)
     CHECK(fabsf(fig_leds_glide(0, 1, 1) - 1) < 1e-4f, "the glide arrives");
 }
 
+// ----- the watch's services (core/watch.c): held per app, behind the user's answer, paused with the screen, played
+// by `watch` -----
+static void test_watch(void)
+{
+    extern void fig__watch_init(void), fig__watch_frame(double now), fig__watch_screen(bool on);
+    extern void host_console(const char *cmd, const char *a);
+    extern void fig__perm_set(const fig_app_t *app, fig_perm_kind_t kind, fig_perm_t v);
+    static const fig_app_t A = { .id = "watch-unit", .name = "W" };
+    fig__watch_init();
+    fig_hr_t h;
+    fig_gps_t g;
+    CHECK(fig_hr_start(&A) == FIG_ERR_UNSUPPORTED && fig_gps_start(&A) == FIG_ERR_UNSUPPORTED, "no sensors on this board");
+    host_console("watch", "hr 72");
+    host_console("watch", "gps 52.52 13.405 34");
+    fig__perm_set(&A, FIG_PERM_HEALTH, FIG_PERM_DENIED);
+    CHECK(fig_hr_start(&A) == FIG_ERR_DENIED, "heart rate: not allowed");
+    fig__perm_set(&A, FIG_PERM_HEALTH, FIG_PERM_ALLOWED);
+    CHECK(fig_hr_start(&A) == FIG_OK && fig_hr_start(&A) == FIG_OK, "heart rate: held (twice is once)");
+    CHECK(!fig_hr_get(&A, &h), "no reading before the first frame");
+    fig__watch_frame(100);
+    CHECK(fig_hr_get(&A, &h) && h.bpm == 72 && h.worn, "72 bpm on the wrist (%d)", h.bpm);
+    host_console("watch", "hr off-wrist");
+    fig__watch_frame(101.5);
+    CHECK(fig_hr_get(&A, &h) && h.bpm == 0 && !h.worn, "off the wrist: no bpm (%d)", h.bpm);
+    fig__watch_screen(false); fig__watch_frame(103);
+    CHECK(!fig_hr_get(&A, &h), "paused with the screen off");
+    fig__watch_screen(true); fig__watch_frame(104);
+    CHECK(fig_hr_get(&A, &h), "back with the screen");
+    fig_hr_stop(&A); fig__watch_frame(105);
+    CHECK(!fig_hr_get(&A, &h), "stopped");
+    fig__perm_set(&A, FIG_PERM_LOCATION, FIG_PERM_ALLOWED);
+    CHECK(fig_gps_start(&A) == FIG_OK, "GPS: held");
+    fig__watch_frame(106);
+    CHECK(fig_gps_get(&A, &g) && g.fix && fabs(g.lat - 52.52) < 1e-9 && fabs(g.lon - 13.405) < 1e-9, "a fix (%f %f)", g.lat, g.lon);
+    fig__perm_set(&A, FIG_PERM_LOCATION, FIG_PERM_DENIED); fig__watch_frame(107);
+    CHECK(!fig_gps_get(&A, &g) && fig_gps_start(&A) == FIG_ERR_DENIED, "revoked in Settings: off, and the hold dropped");
+    fig_health_day_t d;
+    CHECK(fig_health_today(&A, &d) == FIG_ERR_UNSUPPORTED, "no records on this board");
+    host_console("watch", "health 300 500 55 120");
+    CHECK(fig_health_today(&A, &d) == FIG_OK && d.kcal == 300 && d.kcal_goal == 500 && d.hr_max == 120, "today's records");
+    fig_media_t m;
+    CHECK(!fig_media_get(&m) || !m.available, "no media yet");
+    host_console("watch", "media playing Song Two|The Artist");
+    CHECK(fig_media_get(&m) && m.playing && !strcmp(m.title, "Song Two") && !strcmp(m.artist, "The Artist"), "media (%s / %s)", m.title, m.artist);
+    CHECK(fig_media_cmd(FIG_MEDIA_PAUSE) == FIG_OK && fig_media_get(&m) && !m.playing, "paused from the watch");
+    host_console("watch", "phone off");
+    CHECK(fig_media_cmd(FIG_MEDIA_PLAY) == FIG_ERR_OFFLINE && !fig_phone_linked(), "no phone: offline");
+    host_console("watch", "weather 21 3 Berlin");
+    fig_weather_t w;
+    CHECK(fig_weather_get(&w) && w.temp_c == 21 && !strcmp(w.city, "Berlin") && w.day[0].lo_c <= w.day[0].hi_c, "the forecast (%s)", w.city);
+    for (int k = 0; k < FIG_PERM_KINDS; k++) fig__perm_set(&A, (fig_perm_kind_t)k, FIG_PERM_ASK);
+    for (const char *off[] = { "hr off", "gps off", "health off", "media off", "weather off" }, **o = off; o < off + 5; o++) host_console("watch", *o);
+}
+
 int sys_test(void)
 {
+    test_watch();
     test_leds();
     test_policy();
     test_recstore();

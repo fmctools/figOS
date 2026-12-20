@@ -111,6 +111,8 @@ typedef struct {
     int16_t lines;
     bool ellipsis;
     const uint8_t *cov;     // w × h bytes, row after row
+    const struct fig__text_emoji *emoji;   // its colour glyphs (the OS's), drawn over the coverage
+    int16_t nemoji;
 } fig_text_layer_t;
 
 /// A string as a layer: one line (wrap_w 0), or wrapped to wrap_w px in at most max_lines lines (the last ending in …
