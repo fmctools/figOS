@@ -774,6 +774,15 @@ extern "C" fn wp2_file_io(path: *const core::ffi::c_char, off: u32, buf: *mut u8
     done as i32
 }
 
+// the file at path gone: 0, < 0 an error (boards/wp2/board.c, a figOS app taken from W.pkg)
+#[unsafe(no_mangle)]
+extern "C" fn wp2_file_remove(path: *const core::ffi::c_char) -> i32 {
+    if path.is_null() {
+        return -1;
+    }
+    fs::unlink(unsafe { core::ffi::CStr::from_ptr(path) }.to_bytes_with_nul())
+}
+
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     // a fault goes through the Zephyr fatal handler and reboots the watch

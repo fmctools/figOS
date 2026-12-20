@@ -125,6 +125,21 @@ uv run --project boards/wp2/firmware/cmf-watch-sdk python boards/wp2/firmware/wa
 The module goes into the store (FSTORE.bin), so it stays through a restart. Tested in the emulator: Tally installed,
 listed after a machine reset and running, Crash installed, Tally removed.
 
+**As a package, from the store.** An app also travels as a WP2A package of kind 3 (`KIND_WASM`, cmf-watch-sdk
+docs/figos-apps.md), the way the store installs every app:
+
+```bash
+… wp2apps pack APP.wasm --kind wasm --version 1 --output APP.wp2app
+… wp2apps install APP.wp2app --address ADDR     # only onto a figOS watch; figOS takes figOS apps only
+```
+
+The stub, built with wp2-stub's `figos` feature (stub/Cargo.toml), keeps it in `/NAND:/wp2apps/W.pkg` (slot `0xFB`) and
+puts `pkg` in figOS's inbox. figOS installs the module from it, as `app end` does, and deletes the file (board.c
+`pkg_poll`; also at start, for a package that came while it didn't run). The same feature makes the stub refuse
+native apps and the App Loader. A stub without it, the released ones included, refuses kind 3. Tested in the
+emulator: Tally installed by `wp2apps install` and listed; a native app refused by the CLI and, sent straight to slot 0
+or `0xFB`, by the stub.
+
 ## Not yet
 
 - Notifications from a real phone (the emulator has none: its test writes an entry into the stock's list, Cyrillic
