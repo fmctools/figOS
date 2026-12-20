@@ -117,8 +117,11 @@ static bool notes_poll(void)
     static uint32_t woke;                               // when the wake lock was taken (| 1), 0: none held
     static uint8_t e[252];
     // the lock goes once the card is up, or after WAKE_MS whatever happened (a stock view on top): never held for good
-    if (woke && (!in.paused || wp2_millis() - woke > WAKE_MS)) { woke = 0; ((void (*)(uint32_t))0x100C1859)(0x105); }
-    if (pending && !in.paused) { pending = false; post(e, true); return true; }   // the screen is back: the card
+    // From the AOD figOS isn't paused: it waits for the wake as well (late-resume clears the AOD flag). Posted before
+    // it, the lock went at once and the buzz went to a motor the sleeping system didn't run.
+    bool awake = !in.paused && !wp2_ambient();
+    if (woke && (awake || wp2_millis() - woke > WAKE_MS)) { woke = 0; ((void (*)(uint32_t))0x100C1859)(0x105); }
+    if (pending && !in.paused && (awake || !woke)) { pending = false; post(e, true); return true; }   // the card
     if (wp2_millis() - at < NOTE_POLL_MS) return false;
     at = wp2_millis();
     if (!started) {                                     // what came before figOS: in the list, oldest first, quietly
