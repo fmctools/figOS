@@ -128,7 +128,11 @@ void wp2_input_poll(uint32_t timeout_ms)
         if (vib_until && (int32_t)(wp2_millis() - vib_until) >= 0) { vib_until = 0; wp2_vibrate(0); }
         if (notes_poll()) break;
         int32_t left = (int32_t)(until - wp2_millis());
-        if (!wp2_event(in.paused || left > NOTE_POLL_MS ? NOTE_POLL_MS : left < 0 ? 0 : (uint32_t)left, &ev)) {
+        extern int64_t wp2_waited_us;
+        int64_t t0 = esp_timer_get_time();
+        bool got = wp2_event(in.paused || left > NOTE_POLL_MS ? NOTE_POLL_MS : left < 0 ? 0 : (uint32_t)left, &ev);
+        wp2_waited_us += esp_timer_get_time() - t0;
+        if (!got) {
             if (in.paused || left > NOTE_POLL_MS) continue;
             break;
         }
@@ -160,6 +164,25 @@ void wp2_input_poll(uint32_t timeout_ms)
     }
 }
 
+// The frame loop's wait between passes (os.c calls it where the simulator paces). A pass that sent nothing (its probe
+// matched the panel: a still screen) waits for the next input event or notification, IDLE_MS at most, instead of the
+// 33 ms to the next pass: figOS's thread asleep, the stock's threads (BLE, the UI, an OTA) get the CPU. It answers
+// false: os.c's own wait follows (1 ms, the pass took longer than a frame), so figOS's other tasks get their turn.
+// ponytail: what changes with time alone (a minute, a timer on screen) shows up to IDLE_MS late; os.c's next due
+// time handed down here would make it exact
+#define IDLE_MS 1000
+bool host_pace(double t_start)
+{
+    (void)t_start;
+    extern uint32_t wp2_frames, vib_until;
+    static uint32_t seen;
+    bool still = wp2_frames == seen;
+    seen = wp2_frames;
+    if (!still || in.down || in.up_pending || board_top() || vib_until) return false;
+    wp2_input_poll(IDLE_MS);
+    return false;
+}
+
 bool board_touch(int *x, int *y)
 {
     if (!in.down && !in.up_pending) return false;
@@ -182,7 +205,18 @@ void board_init(void) { boost(true); }
 int board_led_count(void) { return 0; }
 void board_leds(const uint8_t *rgb, int n) { (void)rgb; (void)n; }
 void *board_i2c(void) { return NULL; }
-void board_brightness(int pct) { (void)pct; }
+// The stock's brightness: its five levels 0…4 (setting 0x1A; bit 0x100 is auto) through ux2sys_set_brightness
+// (0x100E0C24: the level's panel value to the display driver, 0x101017D4). With save (0x101B9A84, the setting's
+// handler, as the stock's brightness screen sets it) the level is the stock's setting too (its power-on level, the
+// AOD's). figOS's own level (1…8) is saved; its dim before the screen goes off (40 % of it) only shown.
+void board_brightness(int pct)
+{
+    extern int fig_brightness(void);
+    int level = ((pct * 8 + 50) / 100 - 1) * 4 / 7;    // figOS 1…8 → 0 0 1 1 2 2 3 4 (rounded down: 8 alone is the brightest)
+    uint32_t v = (uint32_t)(level < 0 ? 0 : level > 4 ? 4 : level);
+    bool save = pct == fig_brightness() * 100 / 8;
+    ((int (*)(uint32_t *))(save ? 0x101B9A85 : 0x101B9A8B))(&v);
+}
 void board_screen(bool on) { wp2_keep_screen_on(on); }
 uint32_t board_te_count(int64_t *t_rise) { if (t_rise) *t_rise = 0; return 0; }
 bool board_te_wait(int waiter, uint32_t n, int timeout_ms) { (void)waiter; (void)n; (void)timeout_ms; return false; }
@@ -231,6 +265,8 @@ esp_err_t esp_lcd_panel_io_tx_param(esp_lcd_panel_io_handle_t io, int cmd, const
 // returns once the frame may be written again; paused, it is dropped (the resume repaints)
 bool board_lcd_frame(const uint8_t *f, int x0, int y0, int x1, int y1)
 {
+    extern uint32_t wp2_frames;
+    wp2_frames++;
     drew_at = wp2_millis() | 1;
     if (!in.paused) boost(true);
     int rc;

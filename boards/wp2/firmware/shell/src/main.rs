@@ -49,6 +49,13 @@ const ARENA_MIN: u32 = 2560 * 1024;
 const ARENA_MAX: u32 = 3584 * 1024;
 const TASK_STACK: u32 = 16 * 1024;
 const NONE: u8 = 0xFF;
+// JX402 1.0.0.73: set to 1 at "ota app start" (0x10058294), never cleared (the OTA ends in a reboot): the stock is
+// updating, figOS stays paused till then
+const OTA_STARTED: usize = 0x3804_84E1;
+// sys_reboot(type) (0x100EEFF4, the console's AT REBOOT)
+const SYS_REBOOT: usize = 0x100E_EFF5;
+// how long DELETE waits for figOS's thread to stop where it holds no stock lock (wp2_event)
+const STOP_MS: u32 = 500;
 
 // LVGL
 const FLAG_CLICKABLE: u32 = 2;
@@ -83,6 +90,9 @@ static WAKE_HELD: AtomicBool = AtomicBool::new(false);
 // UI thread: figOS was started (or failed to: once)
 static STARTED: AtomicBool = AtomicBool::new(false);
 static RUNNING: AtomicBool = AtomicBool::new(false);
+// DELETE asks figOS's thread to stop; it says it has, in wp2_event
+static STOP: AtomicBool = AtomicBool::new(false);
+static STOPPED: AtomicBool = AtomicBool::new(false);
 static ARENA: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
 // UI thread only
 static mut HIT: Obj = null_mut();
@@ -136,6 +146,9 @@ pub extern "C" fn figos_view(view_id: u32, msg: u32, data: *mut c_void) -> i32 {
             if !fonts_match() {
                 return REFUSE; // another firmware's NOR: figOS would draw text from whatever lies there
             }
+            if heap_offer() < ARENA_MIN {
+                return REFUSE; // no room for figOS's heap: the stub shows the stock clock, not a black face
+            }
             stock!(VIEW_LAYOUT, fn(u32) -> i32)(view_id)
         }
         LAYOUT => {
@@ -183,6 +196,7 @@ fn layout(view_id: u32, data: *mut c_void) {
     surface::VIEW_ID.store(view_id, Ordering::Relaxed);
     surface::SURFACE.store(unsafe { *(data as *const u32).add(1) }, Ordering::Relaxed);
     surface::VIEW_CTX.store(data as u32 - 0x1C, Ordering::Relaxed);
+    surface::DISP.store(disp as u32, Ordering::Relaxed);
     // a full-size image without a source draws nothing and takes touch and crown (a KNOB callback makes it the
     // display's knob object)
     let hit = stock!(LV_IMG_CREATE, fn(Obj) -> Obj)(scr);
@@ -220,6 +234,8 @@ fn start() {
         return log(c"[figos] no thread (%d)\n", 0);
     }
     log(c"[figos] started, arena %u bytes\n", n);
+    STOP.store(false, Ordering::Relaxed);
+    STOPPED.store(false, Ordering::Relaxed);
     RUNNING.store(true, Ordering::Release);
     // the BLE installer refuses to replace S.pkg while it runs
     stub_ram().running_slot = SHELL_SLOT;
@@ -229,12 +245,24 @@ fn start() {
 // The image block is freed right after this returns: no thread, timer or LVGL object may point into it.
 fn delete() {
     if RUNNING.swap(false, Ordering::AcqRel) {
+        // aborted inside a stock call (a frame posted, a file, a lock held) it left the UI thread stuck: the OTA's
+        // launcher exit timed out. figOS (the lowest priority) gets the CPU while this waits, and stops in wp2_event.
+        STOP.store(true, Ordering::Release);
+        let at = millis();
+        while !STOPPED.load(Ordering::Acquire) && millis().wrapping_sub(at) < STOP_MS {
+            sleep(2);
+        }
         stock!(K_THREAD_ABORT, fn(*mut u8))(addr_of_mut!(THREAD) as *mut u8);
         stub_ram().running_slot = NONE;
     }
     motor::off();
     wake(false);
     hold_face(false);
+    // the composer done with figOS's last frame (it runs above the UI thread), then the stock's buffers are its own
+    let at = millis();
+    while surface::posting() && millis().wrapping_sub(at) < STOP_MS {
+        sleep(2);
+    }
     surface::stop();
     let (hit, timer) = unsafe { (HIT, TIMER) };
     if !timer.is_null() {
@@ -329,7 +357,8 @@ fn pause_tick() {
         let p = POPUP_FLAGS as *const u8;
         (p.read_volatile(), [(p.add(2) as *const u16).read_volatile(), (p.add(4) as *const u16).read_volatile()])
     };
-    let covered = DEFOCUSED.load(Ordering::Acquire) || popup_covers(flags, ids);
+    let ota = unsafe { (OTA_STARTED as *const u8).read_volatile() } != 0;
+    let covered = DEFOCUSED.load(Ordering::Acquire) || popup_covers(flags, ids) || ota;
     motor::PAUSED.store(covered, Ordering::Release);
     let paused = covered || SUSPENDED.load(Ordering::Acquire);
     if paused == EVENT_PAUSED.swap(paused, Ordering::AcqRel) || !RUNNING.load(Ordering::Acquire) {
@@ -418,6 +447,11 @@ extern "C" fn wp2_millis() -> u32 {
 extern "C" fn wp2_event(timeout_ms: u32, out: &mut Event) -> bool {
     let start = millis();
     loop {
+        // the one place figOS's thread holds no stock lock: it stops here for DELETE
+        if STOP.load(Ordering::Acquire) {
+            STOPPED.store(true, Ordering::Release);
+            park();
+        }
         if let Some(mut e) = QUEUE.pop() {
             if e.kind == TOUCH_MOVE {
                 MOVE_QUEUED.store(false, Ordering::Release);
@@ -558,6 +592,8 @@ extern "C" fn wp2_arena(bytes: &mut usize) -> *mut u8 {
 
 #[unsafe(no_mangle)]
 extern "C" fn wp2_exit(_code: i32) -> ! {
+    // figOS's Restart (esp_restart): the watch restarts; a parked figOS would leave a frozen face
+    stock!(SYS_REBOOT, fn(u32))(0);
     park()
 }
 

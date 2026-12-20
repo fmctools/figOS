@@ -90,6 +90,5 @@ void fig_sfx_gain(fig_sfx_t kind, float gain)
 int host_realtime = 1;                                              // (os.c: the screen-off timer's default)
 int host_frame_ms;
 bool host_on_driver(void) { return false; }
-bool host_pace(double t_start) { (void)t_start; return false; }
 void host_wdt_where(const char *(*where)(void)) { (void)where; }
 void (host_sem_time)(bool in) { (void)in; }                         // (text.c declares it itself, past sem.h)

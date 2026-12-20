@@ -13,6 +13,7 @@ pub const FRAME_READY_MSG: u32 = 0xFA;
 pub static SURFACE: AtomicU32 = AtomicU32::new(0);
 pub static VIEW_CTX: AtomicU32 = AtomicU32::new(0);
 pub static VIEW_ID: AtomicU32 = AtomicU32::new(0);
+pub static DISP: AtomicU32 = AtomicU32::new(0);
 // the view got the focus back: the stock resumed LVGL's refresh, the next tick pauses it again
 pub static REPAUSE: AtomicBool = AtomicBool::new(false);
 // a frame queued by figOS: its pixels (0: none) and its area packed x0, y0 | x1, y1 (i16 each)
@@ -102,12 +103,14 @@ pub fn tick() {
     RGB_PX.store(0, Ordering::Release);
 }
 
-/// UI thread, the view going away: nothing queued, LVGL draws the view again.
+/// UI thread, the view going away: nothing queued, the stock's buffers all free again, LVGL draws the view again.
 pub fn stop() {
     RGB_PX.store(0, Ordering::Release);
     restore();
+    free_buffers();
     lvgl(true);
     SURFACE.store(0, Ordering::Relaxed);
+    DISP.store(0, Ordering::Relaxed);
     VIEW_CTX.store(0, Ordering::Relaxed);
 }
 
@@ -115,6 +118,23 @@ pub fn stop() {
 // nothing to restore); the surface's own format, valid while either is
 static SAVED: [[AtomicU32; 4]; 2] = [const { [const { AtomicU32::new(0) }; 4] }; 2];
 static SURF_FORMAT: AtomicU32 = AtomicU32::new(0);
+
+/// The display driver's draw buffers (driver +0x18: +0x10 u8 how many, +0x1C free, +0x20 held elsewhere) count one
+/// more free each time the composer is done with a frame, and only LVGL's flush takes one: figOS's frames push the
+/// count past all free, and the view's destroy waits for exactly all free (0x1018F760), forever: the OTA's app
+/// switch timed out. LVGL draws nothing while figOS runs (paused), so all are free.
+fn free_buffers() {
+    let disp = DISP.load(Ordering::Relaxed);
+    if disp == 0 {
+        return;
+    }
+    unsafe {
+        let q = (*(disp as *const u32) as *const u32).add(6).read_volatile();
+        let n = ((q + 0x10) as *const u8).read_volatile() as u32;
+        let held = ((q + 0x20) as *const u32).read_volatile();
+        ((q + 0x1C) as *mut u32).write_volatile(n + held);
+    }
+}
 
 fn pending() -> bool {
     SAVED.iter().any(|b| b[0].load(Ordering::Relaxed) != 0)

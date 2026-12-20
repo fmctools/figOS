@@ -67,13 +67,25 @@ repository is Apache-2.0 (NOTICE).
   (2.5-3.5 MiB) and a thread at priority 14 that runs figOS's coroutine scheduler.
 - **Display.** figOS's RGB888 frame is posted to the surface as is; the LCDC converts it (cmf-watch-sdk docs/recon.md,
   "figOS firmware, RGB888 frames"). figOS's thread queues the frame and posts the view a message; the UI thread posts
-  it and gives the buffers their stock fields back once the composer is done.
+  it and gives the buffers their stock fields back once the composer is done. The display driver's draw buffers count
+  one more free for each frame the composer is done with, and only LVGL's flush takes one back, so figOS's frames push
+  that count past "all free"; the view's destroy (`0x1018F760`) waits for exactly "all free" and hung the UI thread for
+  good: the stock OTA's app switch timed out ("app launcher exit timout", the OTA failed). DELETE waits for the
+  composer, sets the count to all free (LVGL draws nothing while figOS runs) and only then lets the stock destroy it.
 - **Input.** Touch down and move with their points, the lift with the last down/move point (the stock's lift point is
   off by up to 80 px); the stock back key (`0x71`, its right swipe) is swallowed, figOS reads its own swipes; the
   crown and the button go to figOS. A key that woke the panel goes nowhere.
-- **Pause.** A stock popup over figOS (or another view focused) pauses it: the motor off, queued input dropped, PAUSE
-  then RESUME (figOS repaints everything). Screen-off pauses frames; with the AOD setting on the stub keeps SUSPEND
+- **Pause.** A stock popup over figOS (or another view focused), or a stock OTA under way (its "started" byte
+  `0x380484E1`, set at "ota app start" and kept until the reboot), pauses it: the motor off, queued input dropped, PAUSE
+  then RESUME (figOS repaints everything); paused, its thread waits in `wp2_event` and draws nothing. Screen-off pauses frames; with the AOD setting on the stub keeps SUSPEND
   from the image and figOS draws its ambient face.
+- **Idle.** A frame that sent nothing, with no finger down, no button held and the motor off, lets figOS's thread wait
+  up to 1 s for input (`host_pace` in boards/wp2 board.c), so a still screen leaves the CPU to the stock (BLE, flash).
+  Something that changes with time alone shows up to 1 s late. `FIGOS_LOG=1` builds log the thread's busy share every
+  2 s (`cpu busy N% … frames N`).
+- **Stop.** DELETE asks figOS's thread to stop at its next `wp2_event` (500 ms at most) before it aborts it, so it never
+  dies inside a stock call. figOS exiting reboots the watch (no dark view 16 without figOS); no memory for the arena
+  refuses PRELOAD, so the stock face shows (Fallback).
 - **Motor**: the stock PWM at ~31 Hz, capped at 2 s of continuous run. **Settings**: figOS's key/value blob in
   `/NAND:/wp2apps/S.dat` (12-byte header with CRC, written to `S.new` and renamed), the file the App Loader kept for
   the shell slot, so settings carry over. **Time** and **battery** from the stock; the screen wake lock while figOS asks
