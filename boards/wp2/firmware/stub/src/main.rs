@@ -39,6 +39,16 @@ const TOP_VIEW: usize = 0x1018_94A8;
 const PANEL_AOD: usize = 0x100F_0A80;
 const LAUNCHER_AOD: usize = 0x3801_92C0 + 0x1D;
 const FACE_VIEW: u32 = 16;
+// the stock's own view table, left in app.bin as it was (the firmware's literals point at the stub's copy): its clock
+// record {name, proc 0, presenter 0x1006E3F5, 0, u16 id, …} (cmf-watch-sdk docs/recon.md, "Clock record")
+const STOCK_VIEWS: usize = 0x1000_04B8;
+const STOCK_VIEWS_END: usize = 0x1000_13E8;
+const VIEW_RECORD: usize = 0x18;
+// The face's view cache (`view_cache_init2` 0x1018A4E0, its state at 0x3804398C): +0xB, signed, the index of the view
+// it is loading, < 0 none. It loads one view at a time and clears it once that view is up; a view refused at PRELOAD
+// (the pull-downs and side cards above) never comes up, so it stayed set and every later load was "serial load in
+// progress" (0x1018A918).
+const VIEW_CACHE_LOADING: usize = 0x3804_398C + 0xB;
 
 type Proc = extern "C" fn(u32, u32, *mut c_void) -> i32;
 
@@ -49,17 +59,19 @@ static HEADER: StubHeader = StubHeader {
     // the face's neighbours the view cache would build behind figOS (~3.2 MiB): 1 and 22 are the pull-downs,
     // 208..211 the face's side cards
     refused: &[1, 22, 208, 209, 210, 211, 0, 0],
+    refuse_proc: refuse,
     aod: Some(aod),
     ..wp2_stub::HEADER
 };
 
 // In place of the stock AOD enter (the AOD setting is on). figOS on top: the stock AOD without its overlay (msgbox
 // 0x113, drawn through VG-Lite): the launcher's AOD bit and the panel's AOD mode; figOS draws its own always-on face
-// (StubRam aod, set by `face` at SUSPEND already, cleared at late-resume). Any other view on top: dark.
+// (StubRam aod, set by `face` at SUSPEND already, cleared at late-resume). Any other view on top, or the stock clock in
+// figOS's place: dark.
 extern "C" fn aod() {
     let top: extern "C" fn() -> u32 = unsafe { core::mem::transmute(TOP_VIEW | 1) };
     let panel: extern "C" fn(u32) = unsafe { core::mem::transmute(PANEL_AOD | 1) };
-    if top() == FACE_VIEW {
+    if top() == FACE_VIEW && stub_ram().loader_state == 1 {
         stub_ram().aod = 1;
         unsafe {
             let bits = LAUNCHER_AOD as *mut u8;
@@ -69,6 +81,36 @@ extern "C" fn aod() {
     } else {
         panel(0);
     }
+}
+
+// No usable figOS (no S.pkg, a bad one, no memory, its PRELOAD refused): view 16 becomes the stock clock. This
+// instance's record (view + 4, the view manager reads proc, presenter and id from it at every message) is pointed at
+// the stock table's clock record, so from now on the manager calls the clock's presenter itself; this PRELOAD is the
+// one message the stub passes on, in the presenter's form (id, view + 0x1C, msg, arg). The next PRELOAD of view 16
+// comes back to the stub (the copy's record) and tries figOS again.
+fn stock_clock(view_id: u32, data: *mut c_void) -> i32 {
+    let Some(rec) = (STOCK_VIEWS..STOCK_VIEWS_END)
+        .step_by(VIEW_RECORD)
+        .find(|&r| unsafe { ((r + 0x10) as *const u16).read() } == FACE_VIEW as u16)
+    else {
+        return REFUSE;
+    };
+    let presenter = unsafe { ((rec + 8) as *const usize).read() };
+    if presenter == 0 {
+        return REFUSE;
+    }
+    unsafe { ((data as usize - 0x1C + 4) as *mut usize).write_volatile(rec) };
+    let presenter: extern "C" fn(u32, *mut c_void, u32, u32) -> i32 = unsafe { core::mem::transmute(presenter) };
+    presenter(view_id, data, PRELOAD, 0)
+}
+
+// The refused views' proc: no PRELOAD, and the face's view cache free to load the next view (VIEW_CACHE_LOADING).
+extern "C" fn refuse(_view_id: u32, msg: u32, _data: *mut c_void) -> i32 {
+    if msg != PRELOAD {
+        return 0;
+    }
+    unsafe { (VIEW_CACHE_LOADING as *mut i8).write_volatile(-1) };
+    REFUSE
 }
 
 fn lock(on: bool) {
@@ -146,8 +188,6 @@ extern "C" fn face(view_id: u32, msg: u32, data: *mut c_void) -> i32 {
             release(ram);
         }
         ram.loader_view = view_id as u16;
-        // ponytail: no S.pkg (or no memory) refuses the face, the boot splash stays; the stock clock's presenter
-        // (0x1006E3F5) as a fallback is not tried yet (cmf-watch-sdk docs/specs/2026-12-19-figos-firmware-design.md)
         match load(SHELL_SLOT, &mut ram.load_file, &mut ram.load_scratch) {
             Ok((block, h)) => {
                 ram.loader_block = block as u32;
@@ -159,7 +199,7 @@ extern "C" fn face(view_id: u32, msg: u32, data: *mut c_void) -> i32 {
         }
     }
     if ram.loader_state != 1 {
-        return REFUSE;
+        return if msg == PRELOAD { stock_clock(view_id, data) } else { REFUSE };
     }
     if u32::from(ram.loader_view) != view_id {
         return 0; // a view whose instance another view took over
@@ -192,7 +232,7 @@ extern "C" fn face(view_id: u32, msg: u32, data: *mut c_void) -> i32 {
     if msg == PRELOAD && rc < 0 {
         release(ram);
         ram.loader_state = 3;
-        return REFUSE;
+        return stock_clock(view_id, data);
     }
     if msg == DELETE {
         release(ram);

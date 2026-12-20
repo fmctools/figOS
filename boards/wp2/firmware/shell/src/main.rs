@@ -320,7 +320,6 @@ extern "C" fn tick(_timer: *mut c_void) {
     surface::tick();
     motor::watchdog();
     wake(KEEP_ON.load(Ordering::Relaxed) && RUNNING.load(Ordering::Acquire) && !motor::PAUSED.load(Ordering::Relaxed));
-    // seam: phone notifications and BLE state (cmf-watch-sdk PR #81) go here, as events for figOS
 }
 
 // A stock popup over figOS (or another view focused) pauses it: the motor off, no events, no frames. The screen asleep
@@ -486,6 +485,59 @@ extern "C" fn wp2_keep_screen_on(on: bool) {
 #[unsafe(no_mangle)]
 extern "C" fn wp2_ambient() -> bool {
     unsafe { core::ptr::read_volatile(&stub_ram().aod) != 0 }
+}
+
+// The phone, read from the stock's RAM (JX402 1.0.0.73; cmf-watch-sdk docs/recon.md "figOS firmware, phone link and
+// messages"). linkFlag: SetLinkFlg 0x100D0990 sets it once the phone app synced the time, ClearLinkFlg 0x100D0948 clears it
+const LINK_FLAG: usize = 0x3804_AE43;
+// the message list FUN_100C45A4 fills (ANCS and the phone app): 10 entries, +0 recency (1 newest, 0 empty), +4 time
+const MESSAGES: usize = 0x3800_BFD4;
+const MESSAGE_LEN: usize = 0xFC;
+// figOS thread only: the newest entry's (slot, time) last posted (None before the first call), and the newest entry
+// at the last call
+static mut NOTE_SEEN: Option<Option<(usize, u32)>> = None;
+static mut NOTE_LAST: [u8; MESSAGE_LEN] = [0; MESSAGE_LEN];
+
+fn message_byte(slot: usize, k: usize) -> u8 {
+    unsafe { ((MESSAGES + slot * MESSAGE_LEN + k) as *const u8).read_volatile() }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn wp2_phone_link() -> bool {
+    unsafe { (LINK_FLAG as *const u8).read_volatile() != 0 }
+}
+
+// a new entry is posted once it read the same at two calls: the stock writes it in place, so this one call later
+#[unsafe(no_mangle)]
+extern "C" fn wp2_note(out: &mut [u8; MESSAGE_LEN]) -> bool {
+    let newest = (0..10).find(|&slot| message_byte(slot, 0) == 1);
+    let e: [u8; MESSAGE_LEN] = core::array::from_fn(|k| newest.map_or(0, |slot| message_byte(slot, k)));
+    let key = newest.map(|slot| (slot, u32::from_le_bytes([e[4], e[5], e[6], e[7]])));
+    let (seen, last) = unsafe { (&mut *addr_of_mut!(NOTE_SEEN), &mut *addr_of_mut!(NOTE_LAST)) };
+    let stable = e == *last;
+    *last = e;
+    if seen.is_none() {
+        *seen = Some(key);
+    }
+    if !stable || *seen == Some(key) {
+        return false;
+    }
+    *seen = Some(key);
+    *out = e;
+    key.is_some()
+}
+
+// the entry of this recency (1 newest … 10), read the same twice
+#[unsafe(no_mangle)]
+extern "C" fn wp2_message(rank: i32, out: &mut [u8; MESSAGE_LEN]) -> bool {
+    let Some(slot) = (0..10).find(|&slot| i32::from(message_byte(slot, 0)) == rank) else { return false };
+    let read = || core::array::from_fn::<u8, MESSAGE_LEN, _>(|k| message_byte(slot, k));
+    let e = read();
+    if e != read() || i32::from(e[0]) != rank {
+        return false;
+    }
+    *out = e;
+    true
 }
 
 #[unsafe(no_mangle)]

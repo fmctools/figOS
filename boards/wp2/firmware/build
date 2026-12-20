@@ -2,8 +2,10 @@
 # The figOS firmware for the CMF Watch Pro 2 in one command (README.md):
 #   boards/wp2/firmware/build          target/app-wp2.bin (the patched stock app.bin) and target/S.pkg
 #   boards/wp2/firmware/build --ota    also target/fw-wp2.bin, the image the stock OTA installs
-# Needs Rust (target thumbv7em-none-eabi), uv, arm-none-eabi-gcc and llvm-objcopy (re-run inside
-# `nix-shell -p gcc-arm-embedded llvm` when missing), and a cmf-watch-utils checkout with the stock firmware
+#   [--version-code N]                 its ota.xml version_code (default 0x10000 + wp2-core's STUB_VERSION)
+# Needs Rust (target thumbv7em-none-eabi), uv, arm-none-eabi-gcc with newlib and llvm-objcopy on PATH (CI: apt
+# gcc-arm-none-eabi libnewlib-arm-none-eabi, llvm-objcopy from rustup's llvm-tools); only when one is missing it
+# re-runs inside `nix-shell -p gcc-arm-embedded llvm`. Also a cmf-watch-utils checkout with the stock firmware
 # (CMF_WATCH_UTILS, default ../cmf-watch-utils next to cmf-watch-sdk). FIGOS_LOG=1: figOS's info log too.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)

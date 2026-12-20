@@ -21,17 +21,20 @@ stock app.bin (JX402 1.0.0.73)
 ```bash
 boards/wp2/firmware/build          # target/app-wp2.bin and target/S.pkg
 boards/wp2/firmware/build --ota    # also target/fw-wp2.bin: the image the stock OTA (or FMC Companion) installs
+boards/wp2/firmware/build --ota --version-code N   # its ota.xml version_code (default 0x10000 + STUB_VERSION)
 ```
 
-Needs Rust with `thumbv7em-none-eabi`, uv, `arm-none-eabi-gcc` and `llvm-objcopy` (the script re-runs itself inside
-`nix-shell -p gcc-arm-embedded llvm` when they are missing) and a cmf-watch-utils checkout with the stock firmware
+Needs Rust with `thumbv7em-none-eabi`, uv, `arm-none-eabi-gcc` with newlib and `llvm-objcopy` on `PATH` (CI: apt
+`gcc-arm-none-eabi libnewlib-arm-none-eabi`, `llvm-objcopy` from rustup's `llvm-tools`; only when one is missing the
+script re-runs itself inside `nix-shell -p gcc-arm-embedded llvm`) and a cmf-watch-utils checkout with the stock firmware
 image (`CMF_WATCH_UTILS`, default `../cmf-watch-utils` next to this repository). `FIGOS_LOG=1` adds figOS's info log
 to the UART.
 
 What it does: `stub/` → `target/wp2-stub.bin`; `shell/` (its build.rs runs `make -C boards/wp2` and packs the fonts
 into `target/figos-fonts.bin`) → `target/figos.bin`; `pack.py`, in cmf-watch-sdk's Python environment, packs
 `S.pkg` (`KIND_SHELL`, slot `0xFC`) and patches the stock app.bin: the stub, `quiet_hog` (no printk from PendSV for a
-thread busy over 10 ms), the fonts on NOR at `0x10270000` (read in place), res_e holding `S.pkg` with its own version
+thread busy over 10 ms), `no_message_popup` (the stock stores phone messages without its popup), the "Paired" popup's close left
+without its clock entry, the fonts on NOR at `0x10270000` (read in place), res_e holding `S.pkg` with its own version
 (and app.bin's table expecting it), About showing `1.0.0.73-figos`.
 
 ## cmf-watch-sdk
@@ -50,8 +53,14 @@ repository is Apache-2.0 (NOTICE).
 
 - **Loading.** At view 16's PRELOAD the stub copies `/NAND:E/S.pkg` over `/NAND:/wp2apps/S.pkg` when its header
   differs (once after a flash), loads it with `wp2_core::load` (CRC, relocations, PSRAM sync) and calls its entry,
-  `figos_view`, with every message of the view. DELETE frees it. No S.pkg, a bad one or no memory: the view is refused
-  and the boot splash stays (a fallback to the stock clock's presenter is not tried yet).
+  `figos_view`, with every message of the view. DELETE frees it.
+- **Fallback.** No S.pkg, a bad one (its CRC), no memory or the image refusing PRELOAD (another firmware's fonts): the
+  stub points this view instance at the stock table's clock record (left in app.bin as it was) and passes PRELOAD to
+  the clock's presenter, so the stock watch face shows; the next PRELOAD of view 16 tries figOS again.
+- **Popups.** Closing the stock "Paired" popup (msgbox 267, events 26 and 27) entered the stock clock: over view 16
+  that tears the face's view cache down and "jumps 16 -> 16", which creates nothing, and the watch stayed dark until a
+  reboot. `pack.py` NOPs that one call (`0x100680C4`), so the popup closes onto figOS as other popups do. The refused
+  views' proc (`refuse`) clears the cache's "loading" index, which a refused PRELOAD left set.
 - **The image** checks the fonts on NOR (another firmware's NOR refuses the view), lays the view out at PRELOAD, and at
   LAYOUT takes the view's surface (LVGL stops refreshing it), a sourceless full-screen `lv_img` for touch and crown (its
   KNOB callback makes it the knob object), a 10 ms LVGL timer, the RES heap above the stock's floor as figOS's C heap
@@ -70,13 +79,16 @@ repository is Apache-2.0 (NOTICE).
   the shell slot, so settings carry over. **Time** and **battery** from the stock; the screen wake lock while figOS asks
   for it; the launcher's "return to watch face" off while figOS runs; DVFS level 60 only while drawing (boards/wp2
   board.c).
+- **The phone.** The stock's link flag (quick settings, Settings) and its message list (ANCS and the phone app) are read
+  from its RAM (`wp2_phone_link`, `wp2_note`, `wp2_message`); boards/wp2 board.c polls every 250 ms and posts a new
+  message as figOS's notification: it lights the panel with a full wake lock, the card and figOS's buzz follow, only
+  into the list under do-not-disturb (cmf-watch-sdk docs/recon.md, "figOS firmware, phone link and messages").
 - **Companion.** The stub answers BLE INFO as every FMC stub does: `StubVersion` (19) on slot `0xFE`, so FMC Companion
   reads a patched watch, not stock. The App Loader slot (`0xFF`) is empty.
 
 ## Not yet
 
-- Phone notifications and the BLE link state in figOS (cmf-watch-sdk PR #81, figOS branch `wp2-bluetooth`): the seam
-  is the image's UI tick (`shell/src/main.rs` `tick`), which turns stock state into events for figOS, and `wp2.h`.
+- Notifications from a real phone (the emulator has none: its test writes an entry into the stock's list).
 - `.wasm` apps installed over BLE.
 - A hung figOS is not detected (the App Loader's escape after a missed BUTTON is gone with it); a fault reboots.
 - The stock's time zone is not handed to figOS: `wp2_unix_time` gives UTC, and figOS shows it in its own `tz` setting
