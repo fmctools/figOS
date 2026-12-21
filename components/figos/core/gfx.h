@@ -104,6 +104,8 @@ void gfx_frame_clip_end_clean(void);
 /// only outside the disc (dcx, dcy, dr; dr 0: none), inside the glass. tx, ty and the disc in reference pixels.
 bool gfx_snap_begin(void);
 void gfx_snap_end(void);
+/// The picture's frame back to the heap (a transition over); the next gfx_snap_begin makes it again.
+void gfx_snap_release(void);
 void gfx_snap_blit(float k, float tx, float ty, float a, float dcx, float dcy, float dr);
 /// The frame clip now, in reference pixels; false when there is none.
 bool gfx_frame_clip_get(int *x0, int *y0, int *x1, int *y1);

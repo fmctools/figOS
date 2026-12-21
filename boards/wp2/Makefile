@@ -29,6 +29,8 @@ CFLAGS += $(if $(FIGOS_LOG),-DWP2_LOG_INFO)
 # changing it again
 FRAME_HZ ?= 30
 CFLAGS += -DFIG_FRAME_HZ=$(FRAME_HZ)
+# the text layers' cache: 512 KB is an ESP32-S3's with 8 MB of PSRAM; figOS's whole heap here is 3.5 MB
+CFLAGS += -D'TEXT_LAYER_BUDGET=(256 * 1024)'
 
 # figOS: drawing, toolkit and system UI (tools/host/Makefile OS_SRCS) without Wi-Fi, figOS Link and QR, which
 # the watch does not have (docs/specs/2026-12-19-figos-firmware-design.md, "Non-goals")
