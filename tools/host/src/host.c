@@ -149,8 +149,12 @@ static uint8_t *leds_image(const uint8_t *rgb, int *h)
 
 static int still;                             // frames skipped in a row, nothing moving
 // main.c is compiled with gfx_begin/gfx_end renamed to these: the real ones, plus the checks.
+extern int fig__retained_frames;
+static bool invalMid;                         // `invalidate mid`: with the next retained frame half made
+static int retained0;
 void host_gfx_begin(void)
 {
+    retained0 = fig__retained_frames;
     gfx_begin();
     uint8_t *fb = gfx_rgb();
     if (opt.fresh) { memset(fb, 0, NPX * 3); gfx_invalidate(); }
@@ -191,6 +195,7 @@ void host_gfx_end(void)
     int px0 = host_panel_px;
     host_sem_frame_end();
     layoutDue = true; still = 0;
+    if (invalMid && fig__retained_frames != retained0) { invalMid = false; gfx_invalidate(); }
     gfx_end();                                    // the sender (priority 6) runs right here and fills host_panel
     sentPx += host_panel_px - px0;
     frame++;
@@ -316,7 +321,7 @@ static void run_line(char *line)
     else if (!strcmp(cmd, "voice")) host_level = (float)atof(args);
     else if (!strcmp(cmd, "finger")) host_in.finger = !strcmp(args, "on");   // finger on|off: a fingertip, not a mouse point
     else if (!strcmp(cmd, "seed")) host_seed(strtoull(args, NULL, 10));
-    else if (!strcmp(cmd, "invalidate")) gfx_invalidate();
+    else if (!strcmp(cmd, "invalidate")) { if (!strcmp(args, "mid")) invalMid = true; else gfx_invalidate(); }
     else if (!strcmp(cmd, "down") || !strcmp(cmd, "move")) {
         if (sscanf(args, "%f %f", &f[0], &f[1]) != 2) bad(line);
         host_in.down = true; host_in.x0 = host_in.x1 = f[0]; host_in.y0 = host_in.y1 = f[1]; host_in.t0 = host_in.t1 = host_now();

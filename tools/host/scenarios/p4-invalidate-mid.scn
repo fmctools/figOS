@@ -1,0 +1,16 @@
+# The whole screen asked for again while a partial frame is being drawn (the CMF Watch Pro 2's screen waking). The buffer
+# was then taken to hold only that part, and the screen drawn into it next showed pieces of this one.
+wait 1.0
+open stopwatch
+wait 0.8
+tap 233 400
+wait 0.5
+invalidate mid
+wait 0.5
+invalidate mid
+wait 0.3
+home
+wait 1.0
+open timer
+wait 1.0
+shot timer-after

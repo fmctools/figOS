@@ -77,7 +77,7 @@ the fake clock.
 | `voice L` | `audio_level()` (0–1; −1 none) |
 | `finger on\|off` | a fingertip instead of a mouse point: the touch reports a contact's centroid, which can't come within 16 px of the glass's edge, with ±1.5 px of jitter; a drag lifts while still moving (its release velocity, no 50 ms rest); `swipe back` starts 22 px in, where a fingertip first reports at the edge. Touch is read once a frame: with `--pace` at the board's 59.4, 29.7 or 19.8 Hz, else 30 Hz |
 | `tilt G`, `accel AX AY AZ`, `shake` | the accelerometer, in g |
-| `invalidate` | `gfx_invalidate()` |
+| `invalidate [mid]` | `gfx_invalidate()`; mid: while the next partial frame is being drawn, as a watch waking does |
 | `alloc fail internal\|psram\|any N` | the next N allocations from that pool return NULL (allocation-failure injection) |
 | `seed N`, `log TEXT` | reseed `esp_random`; print a line with the time and frame number |
 | `film NAME N [EVERY]` | the next N frames (every EVERYth) on one strip: `NAME.film.png` |

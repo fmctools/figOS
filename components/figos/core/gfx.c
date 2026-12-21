@@ -885,8 +885,9 @@ void gfx_end(void)
     if (now.x0 >= now.x1) now = (rect_t){ 0, 0, 0, 0 };
     // what changed on the panel: this frame's drawing and the last one's (now cleared)
     rect_t prev = drawn[cur ^ 1], r;
-    bool inval = all;
-    if (retain && !all && nreg) {                    // several regions: their union is what this frame touched
+    // (asked for while a retained frame was drawn, as a watch waking does: it drew its clip alone, so the next frame's)
+    bool inval = all && !retain;
+    if (retain && nreg) {                    // several regions: their union is what this frame touched
         fc = regs[0];
         for (int k = 1; k < nreg; k++) {
             if (regs[k].x0 < fc.x0) fc.x0 = regs[k].x0;
@@ -895,7 +896,7 @@ void gfx_end(void)
             if (regs[k].y1 > fc.y1) fc.y1 = regs[k].y1;
         }
     }
-    if (retain && !all) {
+    if (retain) {
         // a retained frame (gfx_retain): it redrew its clip alone; that is what's sent, and the panel keeps the rest. A
         // writer that can't clip (a bitmap blit) may have drawn past it: those pixels are cleared here, unsent (the
         // panel already shows them as they are)
