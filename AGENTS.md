@@ -199,6 +199,8 @@ Reference apps:
 | `apps/playground` (Sample UI) | every component figOS ships, each live on its own page, in the Timer's colours (`.seed = 0xFACD35`, no fields): Circular (the eight controls), Sliders (the pill family, the rim slider, the split card), Layers (the EdgeButton and its stacked form, list rows, sections with a footer, the top bar and its blind with a submenu and a fact, a tool blind, the slide-up sheet, the AlertDialog and its own-buttons form, the confirmation, a notification, the talk bar, Link's status), Basics (colour, type, motion, curved text, app icons, the text view read and edited, the indicators, the stepper, the small controls); `console playground PAGE` opens any page |
 | `apps/lamp` | the CrowPanel's own (`.needs = FIG_HW_LEDS`): the knob as the main input (`.rotary`: round a ring of hues on the rim, a level, an effect), the knob's hold for the next mode, `fig_leds_lamp` (a light the OS keeps and animates with the screen off), state in the settings |
 | `apps/orbit` | a game for a dial and a tap: a paddle turned round the rim by the knob (`.rotary`, `fig_rotary_raw`); without a knob and with an IMU the board is the dial (the paddle fixed at the bottom, the playfield turned by gravity's angle and the gyro); else a finger dragged round the rim, a tap to slow time, the balls as the screen's moving part (`.draw_moving`: only their boxes sent), an attract mode that plays itself before a round, the paddle on the LEDs as an arc of light (`fig_leds_arc`), a gem's pulse and a lost ball's red one (`fig_leds_flash`) |
+| `apps/heart` | the live heart rate (`fig_hr_*`), held only while its screen shows; the day's range by hour; every answer of the health permission as a state |
+| `apps/activity` | the day's records (`fig_health_today`): Steps and Calories as two pages, each its goal's gauge round the rim and the day by hour; the knob pages |
 | `apps/weather` | the HTTPS client and the place: a JSON API, refresh and backoff, stale data shown as "--" (`valid_until`), a scenario that plays the network (`http reply`), a tile, a complication; one reading and a forecast row (calm, no ring); the top bar: the place as its one button, no clock; its blind: the places, then Settings (a switch, an action, a fact) |
 
 ## The API
@@ -625,11 +627,12 @@ fig_vibrate(40, 0.5f);                    // one buzz (≤ 2 s); a pattern is th
   user saying so. Settings › Apps › the app shows each answer with its switch; a revoked one stops the sensor.
 - A reading comes about once a second; bpm 0 is "none yet or off the wrist". Each read is cheap (cached a second).
 - Weather `code`s are the phone app's own (1…26), not mapped yet: an icon of your own or nothing, never as text. Sleep
-  stages are `kind` 0…3, not yet named. The step count isn't read yet.
+  stages are `kind` 0…3, not yet named. Steps, their goal,
+  metres and each hour's steps and calories are there too (`d.steps`, `d.steps_h[h]`), not yet for installed apps.
 - Installed apps: the same as imports (`hr_start`, `hr_bpm`, `gps_get`, `health_today`, `media_*`, `weather_*`,
   `vibrate`: `tools/wasm/figos_app.h`).
 - Scenarios, the simulator and a board on a desk play them with the console's `watch` (`console watch …` in a
-  scenario): `watch hr 72|off-wrist|off`, `watch gps LAT LON [ALT]|nofix|off`, `watch health KCAL GOAL LO HI|off`,
+  scenario): `watch hr 72|off-wrist|off`, `watch gps LAT LON [ALT]|nofix|off`, `watch health KCAL GOAL LO HI [STEPS GOAL]|off`,
   `watch phone on|off`, `watch media playing|paused TITLE|ARTIST|off`, `watch weather TEMP CODE CITY|off`,
   `watch vibrate on|off`. Played, a part exists for `fig_has` on any profile; `bin/figos sim --profile
   cmf-watch-pro-2` is the watch itself. A permission dialog comes on the first start: tap its ✓ at `305 357`.
@@ -870,7 +873,7 @@ the weather set `SUNNY CLEAR_NIGHT PARTLY_CLOUDY_DAY PARTLY_CLOUDY_NIGHT CLOUD F
 THUNDERSTORM` and `GRID STRAIGHTEN TARGET TIMELAPSE COFFEE LOCATION REFRESH LOCK TROPHY CENTER_FOCUS`, and `SKIP_NEXT
 SKIP_PREVIOUS VOLUME_UP VOLUME_DOWN KEYBOARD TERMINAL DEVICES OPEN_IN_NEW MUSIC_NOTE SCREENSHOT_MONITOR`, and
 `LAPTOP_OFF`, and `CHEVRON_LEFT` and `UNDO BACKSPACE`, and
-`WATCH`, and `LIGHTBULB`, and `BLUETOOTH DO_NOT_DISTURB`.
+`WATCH`, and `LIGHTBULB`, and `BLUETOOTH DO_NOT_DISTURB`, and `HEART STEPS FIRE`.
 New ones are generated from Material Symbols by the maintainers' icon generator (an OS change: ask in an issue first).
 
 A list item's draw callback gets its own coordinates `(0, 0)…(w, h)` through `f` (which carries the item's chord

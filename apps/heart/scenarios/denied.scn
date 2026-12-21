@@ -1,0 +1,9 @@
+# Heart rate: the permission refused
+console watch hr 72
+open heart
+wait 0.8
+expect dialog
+tap 160 357
+wait 1
+expect text Health data is off
+shot 01-denied

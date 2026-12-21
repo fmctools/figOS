@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+<!-- figOS heart, flat, every panel; the glyphs: Material Symbols Rounded (Apache-2.0) -->
+<circle id="disc" cx="96" cy="96" r="96" fill="#5C1220"/>
+<path fill="#FF8A8F" transform="translate(21.0 173.0) scale(0.15625)" d="M480-147q-14 0-28.5-5T426-168l-69-63q-106-97-191.5-192.5T80-634q0-94 63-157t157-63q53 0 100 22.5t80 61.5q33-39 80-61.5T660-854q94 0 157 63t63 157q0 115-85 211T602-230l-68 62q-11 11-25.5 16t-28.5 5Z"/>
+<path fill="none" stroke="#5C1220" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" d="M 42 94 L 74 94 L 86 72 L 102 118 L 114 94 L 150 94"/>
+</svg>

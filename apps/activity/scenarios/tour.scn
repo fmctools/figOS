@@ -1,0 +1,39 @@
+# Activity: the permission; Steps, Calories (a swipe, the knob); both goals met; an empty day; back
+console watch health 320 500 52 148 8432 10000
+open activity
+wait 0.8
+expect dialog
+shot 01-permission
+tap 305 357
+wait 1.5
+expect text 8,432
+expect text of 10,000 steps
+expect text 5.9 km
+shot 02-steps
+swipe left
+film 03-paging 12
+wait 1
+expect text 320
+expect text of 500 kcal
+shot 04-calories
+knob -1
+wait 1
+expect text of 10,000 steps
+knob +1
+wait 1
+expect text of 500 kcal
+console watch health 1240 500 52 148 23456 10000
+wait 6
+expect text 1,240
+shot 05-calories-over
+swipe right
+wait 1
+expect text 23,456
+shot 06-steps-over
+console watch health 0 0 0 0 0 0
+wait 6
+expect no-text of 10,000
+shot 07-empty-day
+swipe right
+wait 1
+expect screen face

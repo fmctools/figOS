@@ -42,6 +42,8 @@ typedef struct {
     uint8_t hr_lo[FIG_HEALTH_HOURS], hr_hi[FIG_HEALTH_HOURS];         // each hour's lowest and highest bpm
     uint8_t spo2_lo[FIG_HEALTH_HOURS], spo2_hi[FIG_HEALTH_HOURS];     // blood oxygen, %
     uint8_t stress_lo[FIG_HEALTH_HOURS], stress_hi[FIG_HEALTH_HOURS]; // stress, 1…100
+    int steps, steps_goal, dist_m;       // steps today, the daily goal, metres walked (-1: unknown)
+    uint16_t steps_h[FIG_HEALTH_HOURS], kcal_h[FIG_HEALTH_HOURS];     // each hour's steps and active calories
 } fig_health_day_t;
 
 #define FIG_SLEEP_STAGES 50

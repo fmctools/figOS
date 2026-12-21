@@ -39,7 +39,7 @@
     "accelerometer STK8321 (the stock's batches, 25 a second; no gyroscope)",
     "heart rate (PPG, the stock's measurement)",
     "GPS AG3352",
-    "the stock's health records (heart rate, SpO2, stress by hour; sleep; calories)"
+    "the stock's health records (heart rate, SpO2, stress by hour; sleep; steps; calories)"
   ],
   "phone": "the stock's Bluetooth link to its phone app: notifications, music control, weather",
   "imu": {

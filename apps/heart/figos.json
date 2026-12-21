@@ -1,0 +1,1 @@
+{ "id": "heart", "name": "Heart rate", "symbol": "HEART_APP", "seed": "0xE52B3F", "needs": ["heart", "health"] }

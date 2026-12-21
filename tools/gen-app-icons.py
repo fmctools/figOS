@@ -38,6 +38,8 @@ OWN = {
     'pomodoro': ('apps/pomodoro/pomodoro_icon.c', 'POMODORO_ICON'),
     'tiles': ('apps/tiles/tiles_icon.c', 'TILES_ICON'),
     'level': ('apps/level/level_icon.c', 'LEVEL_ICON'),
+    'heart': ('apps/heart/heart_icon.c', 'HEART_ICON'),
+    'activity': ('apps/activity/activity_icon.c', 'ACTIVITY_ICON'),
     'weather': ('apps/weather/weather_icon.c', 'WEATHER_ICON'),
     'settings': ('components/figos/sys/settings_icon.c', 'FIG_SETTINGS_ICON'),
     'controller': ('apps/controller/controller_icon.c', 'CONTROLLER_ICON'),

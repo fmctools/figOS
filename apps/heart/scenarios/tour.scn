@@ -1,0 +1,35 @@
+# Heart rate: the permission, put away and asked again; measuring; a reading; off the wrist; refused
+console watch hr 0
+console watch health 320 500 52 148
+open heart
+wait 0.8
+expect dialog
+shot 01-permission
+swipe back
+wait 1
+expect no-dialog
+expect text Tap to allow
+shot 02-asks-again
+tap 233 270
+wait 0.8
+expect dialog
+tap 305 357
+wait 1.5
+expect text Measuring
+shot 03-measuring
+console watch hr 72
+wait 2
+expect text 72
+expect text 52–148 today
+shot 04-reading
+console watch hr off-wrist
+wait 2
+expect text Not on your wrist
+shot 05-off-wrist
+console watch health 0 500 0 0
+wait 6
+expect text No readings today
+shot 06-empty-day
+swipe back
+wait 1
+expect screen face

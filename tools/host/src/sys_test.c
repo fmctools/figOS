@@ -751,8 +751,9 @@ static void test_watch(void)
     CHECK(!fig_gps_get(&A, &g) && fig_gps_start(&A) == FIG_ERR_DENIED, "revoked in Settings: off, and the hold dropped");
     fig_health_day_t d;
     CHECK(fig_health_today(&A, &d) == FIG_ERR_UNSUPPORTED, "no records on this board");
-    host_console("watch", "health 300 500 55 120");
+    host_console("watch", "health 300 500 55 120 8000 10000");
     CHECK(fig_health_today(&A, &d) == FIG_OK && d.kcal == 300 && d.kcal_goal == 500 && d.hr_max == 120, "today's records");
+    CHECK(d.steps == 8000 && d.steps_goal == 10000 && d.steps_h[8] == 1120 && d.kcal_h[8] == 42, "steps, by hour too");
     fig_media_t m;
     CHECK(!fig_media_get(&m) || !m.available, "no media yet");
     host_console("watch", "media playing Song Two|The Artist");

@@ -140,7 +140,7 @@ static int health_gate(const fig_app_t *app)
         memset(&W->day, 0, sizeof W->day);
         memset(&W->sleep, 0, sizeof W->sleep);
         if (played(FIG_HW_HEALTH)) { W->day = W->inj.day; W->sleep = W->inj.sleep; }
-        else if (!board_health(&W->day, &W->sleep)) { memset(&W->day, 0, sizeof W->day); memset(&W->sleep, 0, sizeof W->sleep); W->day.kcal = W->day.kcal_goal = -1; }
+        else if (!board_health(&W->day, &W->sleep)) { memset(&W->day, 0, sizeof W->day); memset(&W->sleep, 0, sizeof W->sleep); W->day.kcal = W->day.kcal_goal = W->day.steps = W->day.steps_goal = W->day.dist_m = -1; }
     }
     return FIG_OK;
 }
@@ -254,15 +254,18 @@ void fig__watch_frame(double now)
 //   watch                                       what's played
 //   watch hr BPM | off-wrist | off               watch gps LAT LON [ALT] | nofix | off
 //   watch phone on | off                         watch media playing|paused TITLE|ARTIST | off
-//   watch weather TEMP CODE CITY | off           watch health KCAL GOAL BPM_LO BPM_HI | off
+//   watch weather TEMP CODE CITY | off           watch health KCAL GOAL BPM_LO BPM_HI [STEPS GOAL] | off
 //   watch vibrate on | off                       (fig_vibrate logged instead of buzzing)
-static void day_fill(fig_health_day_t *d, int kcal, int goal, int lo, int hi)
+static void day_fill(fig_health_day_t *d, int kcal, int goal, int lo, int hi, int steps, int steps_goal)
 {
     memset(d, 0, sizeof *d);
     d->kcal = kcal; d->kcal_goal = goal; d->hr_min = lo; d->hr_max = hi;
+    d->steps = steps; d->steps_goal = steps_goal; d->dist_m = steps * 7 / 10;
+    static const uint8_t PART[FIG_HEALTH_HOURS] = { [7] = 6, 14, 9, 3, 4, 12, 8, 2, 3, 5, 10, 16, 8 };   // % of the day by hour (7:00 … 19:00)
     for (int h = 0; h < FIG_HEALTH_HOURS; h++) {
         d->hr_lo[h] = (uint8_t)lo; d->hr_hi[h] = (uint8_t)(lo + (hi - lo) * (h % 6 + 1) / 6);
         d->spo2_lo[h] = 95; d->spo2_hi[h] = 98;
+        d->steps_h[h] = (uint16_t)(steps * PART[h] / 100); d->kcal_h[h] = (uint16_t)(kcal * PART[h] / 100);
         d->stress_lo[h] = (uint8_t)(15 + h % 4 * 5); d->stress_hi[h] = (uint8_t)(35 + h % 5 * 8);
     }
 }
@@ -343,13 +346,13 @@ static void cmd_watch(const char *a0, const char *rest0)
         } else { printf("@ERR watch weather TEMP CODE CITY | off\n"); return; }
         W->weatherAt = 0;
     } else if (!strcmp(what, "health")) {
-        int kcal, goal, lo, hi;
+        int kcal, goal, lo, hi, steps = 0, steps_goal = 0;
         if (off) W->inj.hw &= ~FIG_HW_HEALTH;
-        else if (sscanf(line, " %*s %d %d %d %d", &kcal, &goal, &lo, &hi) == 4) {
+        else if (sscanf(line, " %*s %d %d %d %d %d %d", &kcal, &goal, &lo, &hi, &steps, &steps_goal) >= 4) {
             W->inj.hw |= FIG_HW_HEALTH;
-            day_fill(&W->inj.day, kcal, goal, lo, hi);
+            day_fill(&W->inj.day, kcal, goal, lo, hi, steps, steps_goal);
             sleep_fill(&W->inj.sleep);
-        } else { printf("@ERR watch health KCAL GOAL BPM_LO BPM_HI | off\n"); return; }
+        } else { printf("@ERR watch health KCAL GOAL BPM_LO BPM_HI [STEPS GOAL] | off\n"); return; }
         W->health_ok = false;
     } else if (!strcmp(what, "vibrate")) {
         if (off) W->inj.hw &= ~FIG_HW_VIBRATE; else W->inj.hw |= FIG_HW_VIBRATE;

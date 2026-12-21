@@ -38,8 +38,8 @@ static perm_t *pm(void) { if (!P) P = heap_caps_calloc(1, sizeof *P, MALLOC_CAP_
 static const struct { const char *what, *ask, *text, *label, *allowed; int icon; } KINDS[FIG_PERM_KINDS] = {
     [FIG_PERM_MIC] = { "microphone", "Allow %s to use the microphone?", "Only while you ask it to, with the mic shown at the top.",
                        "Microphone", "Allowed while you use it", FIG_ICON_MIC },
-    [FIG_PERM_HEALTH] = { "health data", "Allow %s to read your heart rate and health data?",
-                          "Heart rate, and the day's activity, blood oxygen, stress and sleep.", "Health data", "Allowed",
+    [FIG_PERM_HEALTH] = { "health data", "Allow %s to read health data?",
+                          "Heart rate, activity, oxygen, stress and sleep.", "Health data", "Allowed",
                           FIG_ICON_WATCH },
     [FIG_PERM_LOCATION] = { "location", "Allow %s to use your location?", "From the GPS, while it's open.", "Location",
                             "Allowed while you use it", FIG_ICON_LOCATION },

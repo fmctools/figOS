@@ -1,7 +1,9 @@
 // figOS's main on the Watch Pro 2: the reference apps that need nothing the watch lacks (Makefile APPS), then the OS.
 // The entry (shell/src/main.rs) runs it as figOS's first task.
 #include "figos.h"
+#include "activity.h"
 #include "flashlight.h"
+#include "heart.h"
 #include "level.h"
 #include "notes.h"
 #include "orbit.h"
@@ -21,5 +23,7 @@ void wp2_figos_main(void *arg)
     fig_app_register(&TILTMAZE_APP);
     fig_app_register(&NOTES_APP);
     fig_app_register(&FLASHLIGHT_APP);
+    fig_app_register(&HEART_APP);
+    fig_app_register(&ACTIVITY_APP);
     fig_run();
 }
