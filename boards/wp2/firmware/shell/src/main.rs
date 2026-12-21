@@ -43,6 +43,8 @@ const WAKE: u32 = 0x83;
 const REFUSE: i32 = -2;
 // a key this soon after WAKE is the one that woke the panel
 const WAKE_KEY_MS: u32 = 1500;
+// a shell-only event kind (wp2_core::events has 1…13): a palm covered the glass, figOS locks
+const COVER: u8 = 0x40;
 // lowest preemptible priority (idle is 15): every stock thread but standby, actlog and shell_uart runs first, so figOS
 // cannot stall BLE, sensors or the UI (cmf-watch-sdk docs/recon.md)
 const PRIO: i32 = 14;
@@ -296,11 +298,41 @@ fn delete() {
 
 // data: u32 key code, byte +4 = handled. The stock's back key (its right swipe) is swallowed: figOS reads its own
 // swipes. The button and the crown go to figOS; nothing reaches the stock's handlers (app list, face).
+// The last keys view 16 got (console `rtw`): the wrist gestures' codes are not all known yet
+static KEYS: [AtomicU32; 8] = [const { AtomicU32::new(0) }; 8];
+static KEYS_AT: AtomicU32 = AtomicU32::new(0);
+
+#[unsafe(no_mangle)]
+extern "C" fn wp2_keys(out: *mut u32, n: u32) -> u32 {
+    let at = KEYS_AT.load(Ordering::Acquire);
+    let k = n.min(8).min(at);
+    for i in 0..k {
+        unsafe { *out.add(i as usize) = KEYS[((at - 1 - i) % 8) as usize].load(Ordering::Relaxed) };
+    }
+    k
+}
+
+// a palm over the glass (the touch controller's big palm event, KEY_TP_COVER): the stock launcher's fast standby
+// (0x1005DB08 → 0x100C1738) refuses while a wake lock it doesn't expect is held, and figOS's is (wake()); so figOS's
+// lock goes first, figOS locks (it wakes on the face) and the panel sleeps now
+const KEY_TP_COVER: u32 = 0xFFFF;
+const FAST_STANDBY: u32 = 0x100C_1739;
+
 fn key(data: *mut c_void) {
     let code = unsafe { *(data as *const u32) };
     let handled = || unsafe { *(data as *mut u8).add(4) = 1 };
+    let at = KEYS_AT.fetch_add(1, Ordering::AcqRel);
+    KEYS[(at % 8) as usize].store(code, Ordering::Relaxed);
     if code & 0xFFFF == KEY_BACK {
         return handled();
+    }
+    if code & 0xFFFF == KEY_TP_COVER && !ASLEEP.load(Ordering::Relaxed) && RUNNING.load(Ordering::Acquire) {
+        handled();
+        KEEP_ON.store(false, Ordering::Relaxed);
+        wake(false);
+        to_figos(Event { kind: COVER, ..Event::default() });
+        stock!(FAST_STANDBY, fn())();
+        return;
     }
     let Some(e) = map_key(code) else { return };
     handled();

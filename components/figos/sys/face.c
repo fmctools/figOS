@@ -950,9 +950,8 @@ static void draw_face(int fi, const fig_xf_t *f, float a, bool live, float outli
         break;
     }
     }
-    if (ambient) return;
-    // the slots
-    for (int si = 0; si < F->n; si++) {
+    // the slots (none on the ambient face)
+    for (int si = 0; !ambient && si < F->n; si++) {
         const slot_t *s = &F->s[si];
         slotc_t *c = &SC[fi * 3 + si];
         fig_comp_data_t D;
@@ -984,6 +983,7 @@ static void draw_face(int fi, const fig_xf_t *f, float a, bool live, float outli
         const fig_text_layer_t *dl = ds[0] ? fig_text_layer(&st, ds, 0, 1, FIG_TEXT_LEFT) : NULL;
         fig_comp_data_t D;
         effective(&SC[fi * 3].d, &D);
+        if (ambient) D.type = FIG_COMP_EMPTY;                     // the ambient face: the date row alone
         float sw = render_inline(f, a, 0, 227, 150, &D, 28, false), dw = dl ? dl->box_w : 0;
         float w = dw + (sw > 0 && dw > 0 ? 22 : 0) + sw, x = C - w / 2;
         if (dl) {
@@ -996,6 +996,7 @@ static void draw_face(int fi, const fig_xf_t *f, float a, bool live, float outli
         fig_xf_t g = about(f, sk, x + w - sw / 2, 227);
         if (sw > 0) render_inline(&g, sa, x + w - sw, 227, 150, &D, 28, true);
     }
+    if (ambient) return;
     if (F->hero) {
         float hk = live ? wake_k(4, 0.9f) : 1;
         fig_xf_t g = about(f, hk, HERO_X + HERO_W / 2, HERO_Y + HERO_H / 2);

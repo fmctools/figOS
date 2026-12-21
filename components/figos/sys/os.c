@@ -166,6 +166,12 @@ static void setup_on_core1(void *done)
 // ----- the lock: the screen off, any button press or a touch turns it back on (on the same screen) -----
 
 static bool locked;
+// a glance: the board woke the screen on its own (a watch's raise to wake). The screen stays the board's (no
+// board_screen(true): its own sleep, a wrist turned down) and goes off after GLANCE_S as the watch's does, unless it
+// is touched or pressed first (then the screen-off timer, as after any input)
+#define GLANCE_S 5
+static bool glance;
+void fig__wake_glance(void) { if (locked) glance = true; }
 static double wokeAt = -1;            // a second full repaint 150 ms after waking (the panel's sleep-out settles)
 static bool swallowTouch;             // the touch that woke it is used up until the finger lifts
 
@@ -210,7 +216,7 @@ static void wake(double tn)
     double since = tn - lockedAt;
     if (since < 0.12) vTaskDelay(pdMS_TO_TICKS((int)((0.12 - since) * 1000) + 1));
     locked = false;
-    board_screen(true);
+    board_screen(!glance);             // a glance leaves the screen to the board (its own sleep, a wrist turned down)
     { extern void fig__leds_lock(bool l); fig__leds_lock(false); }
     fig__imu_screen(true);
     { extern void fig__watch_screen(bool on); fig__watch_screen(true); }
@@ -371,9 +377,13 @@ void fig__screen_timer_reset(double tn) { idleFrom = lastInput = tn; capSaid = f
 
 static void screen_timer(double tn, bool input)
 {
-    if (locked) return;
-    if (input) { idleFrom = lastInput = tn; capSaid = false; }
+    if (locked) { glance = false; return; }
+    if (input) {
+        idleFrom = lastInput = tn; capSaid = false;
+        if (glance) { glance = false; board_screen(true); }   // touched: the screen is figOS's to keep on
+    }
     int after = fig_screen_off_after();
+    if (glance && after > GLANCE_S) after = GLANCE_S;
     extern int link_pair_state_i(void);
     extern bool fig__wifi_keep_on(void);
     bool exempt = after <= 0 || fig_tour_on() || fig_mic_live() || audio_recording() || audio_speaking()   // (speaking: a spoken reply playing)

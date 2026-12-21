@@ -53,8 +53,10 @@ void fig_volume_set(int v)
     snprintf(b, sizeof b, "%d", volume);
     settings_set("vol", b);
 }
-bool fig_dnd(void) { return dnd; }
-void fig_dnd_set(bool on) { dnd = on; settings_set("dnd", on ? "1" : "0"); }
+// the board's own do-not-disturb when it has one (the watch's: the phone sets it too), else figOS's
+extern int board_dnd(int set);
+bool fig_dnd(void) { int b = board_dnd(-1); return b >= 0 ? b : dnd; }
+void fig_dnd_set(bool on) { if (board_dnd(on) < 0) { dnd = on; settings_set("dnd", on ? "1" : "0"); } }
 int fig__vib(void) { return vib; }
 void fig__vib_set(int v) { char b[2] = { (char)('0' + v), 0 }; vib = v; settings_set("vib", b); }
 void fig__vib_buzz(int times) { fig_vibrate(VIB[vib].ms * times, VIB[vib].k); }
@@ -281,7 +283,8 @@ static void display_fill(void)
                                      .trailing = on ? FIG_TRAIL_RADIO_ON : FIG_TRAIL_RADIO_OFF };
     }
     if (raiseOn >= 0)
-        Dsp.b[ROW_RAISE] = (fig_button_t){ .icon = -1, .label = "Raise to wake", .sub = "Lift your wrist to turn the screen on",
+        Dsp.b[ROW_RAISE] = (fig_button_t){ .icon = -1, .label = "Raise to wake",
+                                           .sub = fig_dnd() ? "Off while Do not disturb is on" : "Lift your wrist to turn the screen on",
                                            .trailing = raiseOn ? FIG_TRAIL_SWITCH_ON : FIG_TRAIL_SWITCH_OFF };
 }
 static void display_enter(void)

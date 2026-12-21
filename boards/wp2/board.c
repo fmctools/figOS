@@ -345,6 +345,7 @@ static void zone_poll(void)
 
 static void audio_pump(void);
 static bool audio_busy(void);
+static uint32_t rtw_pauses, rtw_resumes, rtw_resumed_at;   // console rtw
 void wp2_input_poll(uint32_t timeout_ms)
 {
     struct wp2_event ev;
@@ -394,11 +395,14 @@ void wp2_input_poll(uint32_t timeout_ms)
         // ponytail: the crown sends several steps a notch; KNOB_DIV of them make one figOS detent (watch-tuned guess)
         case WP2_CROWN: in.crown += ev.delta; in.knob += in.crown / KNOB_DIV; in.crown %= KNOB_DIV; break;
         case WP2_BUTTON: in.button_until = wp2_millis() + BUTTON_HOLD_MS; break;
-        case WP2_PAUSE: in.paused = true; boost(false); break;
+        case WP2_COVER: { extern void fig__lock_now(void); fig__lock_now(); } break;
+        case WP2_PAUSE: in.paused = true; boost(false); rtw_pauses++; break;
         // the stock drew over the panel meanwhile (or LVGL refreshed the view): every pixel again, nothing kept
         // the panel on again: a raise of the wrist (with the AOD on, figOS wakes as the AOD ends), a tap or the button
         // the stock read, a popup gone; figOS's own lock ends with it, or the stock's lit panel shows its black
-        case WP2_RESUME: in.paused = false; boost(true); gfx_invalidate(); { extern void fig__wake_now(void); fig__wake_now(); } break;
+        // (unlocked, the stock asleep without the AOD: the screen-off timer counts from now, not from before it slept)
+        case WP2_RESUME: { extern void fig__wake_glance(void); extern void fig__screen_timer_reset(double);
+                           fig__wake_glance(); fig__screen_timer_reset(fig_now()); } rtw_resumes++; rtw_resumed_at = wp2_millis(); in.paused = false; boost(true); gfx_invalidate(); { extern void fig__wake_now(void); fig__wake_now(); } break;
         }
     }
 }
@@ -525,6 +529,7 @@ void board_init(void)
     fig_console_add("pkg", pkg_cmd);
     fig_console_add("sramtest", sramtest_cmd);
     fig_console_add("fps", fps_cmd);
+    { extern void rtw_cmd(const char *, const char *); fig_console_add("rtw", rtw_cmd); }
 }
 int board_led_count(void) { return 0; }
 void board_leds(const uint8_t *rgb, int n) { (void)rgb; (void)n; }
@@ -550,6 +555,9 @@ void board_pmu_longpress(bool on) { (void)on; }
 bool board_ambient(void)
 {
     bool a = wp2_ambient();
+    static bool was;
+    if (was && !a) { extern void fig__wake_glance(void); fig__wake_glance(); }   // the AOD ended: a raise, or a touch (its input ends the glance)
+    was = a;
     if (a || in.paused) boost(false);   // (the next frame takes it again: board_lcd_frame)
     return a;
 }
@@ -584,11 +592,42 @@ int board_raise_wake(int set)
     if (set >= 0) prop_set(0x77, set ? 1 : 0);
     return prop_u32(0x77) ? 1 : 0;
 }
+// the stock's do-not-disturb all day: ux2sys 0x1C (setter 0x100E13FC: user block 0 + 0xEC; on, it turns raise to
+// wake's algorithm off; off, it applies raise to wake's setting again), read where it is kept
+int board_dnd(int set)
+{
+    if (set >= 0) prop_set(0x1C, set ? 1 : 0);
+    return *(volatile const uint32_t *)(0x380077F8 + 0xEC) ? 1 : 0;
+}
 static void prop_get(uint32_t id, void *out) { ((uint32_t (*)(uint32_t, void *))UX2SYS_GET)(id, out); }
 static uint32_t prop_u32(uint32_t id) { uint32_t v[2] = { 0, 0 }; prop_get(id, v); return v[0]; }
 static uint8_t peek8(uint32_t a) { return *(volatile const uint8_t *)a; }
 static void peek(uint32_t a, void *out, size_t n) { for (size_t i = 0; i < n; i++) ((uint8_t *)out)[i] = peek8(a + (uint32_t)i); }
 static uint32_t le32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
+// console `rtw [on|off]`: raise to wake's state as the stock holds it. User block 0 (0x380077F8): +0x35 the setting,
+// +0x34 what 0x100C7550 last applied (algorithm 9 on/off), +0x1C a flag that forces it off; i8 0x38048D16 + 9 the
+// algorithm's request count (docs/recon.md "Heart rate": per-id counts); PAUSE/RESUME as figOS saw them
+void rtw_cmd(const char *a, const char *rest)
+{
+    (void)rest;
+    if (a && (!strcmp(a, "on") || !strcmp(a, "off"))) board_raise_wake(!strcmp(a, "on"));
+    printf("@RTW prop77=%lu set35=%u applied34=%u force1c=%u algo9=%d ambient=%d paused=%d pauses=%lu resumes=%lu last_resume=%lums ago\n",
+           (unsigned long)prop_u32(0x77), peek8(0x380077F8 + 0x35), peek8(0x380077F8 + 0x34), peek8(0x380077F8 + 0x1C),
+           (int)(int8_t)peek8(0x38048D16 + 9), wp2_ambient(), in.paused, (unsigned long)rtw_pauses,
+           (unsigned long)rtw_resumes, (unsigned long)(rtw_resumes ? wp2_millis() - rtw_resumed_at : 0));
+    // do-not-disturb, which forces it off (setter 0x100E1838, the window check 0x100E0FF0): all day at +0xEC, the
+    // timer at +0xF0, its window +0xF4:+0xF8 to +0xFC:+0x100 (u32 hours, minutes); ux2sys 9 the stock's "DND now"
+    extern uint32_t wp2_keys(uint32_t *out, uint32_t n);
+    uint32_t k[8]; uint32_t nk = wp2_keys(k, 8);
+    printf("@RTW keys (newest first):");
+    for (uint32_t i = 0; i < nk; i++) printf(" %08lx", (unsigned long)k[i]);
+    printf("\n");
+    uint8_t b[0x18]; peek(0x380077F8 + 0xEC, b, sizeof b);
+    uint32_t dnd = 0; ((int (*)(uint32_t *))0x100E16A1)(&dnd);
+    printf("@RTW dnd_now=%lu all_day=%lu timer=%lu window=%02lu:%02lu-%02lu:%02lu\n", (unsigned long)dnd,
+           (unsigned long)le32(b), (unsigned long)le32(b + 4), (unsigned long)le32(b + 8), (unsigned long)le32(b + 12),
+           (unsigned long)le32(b + 16), (unsigned long)le32(b + 20));
+}
 
 // Motion: the STK8321's batches the stock takes five times a second from boot (it counts steps with them), read where
 // its driver leaves them; figOS starts and stops nothing. The newest sample, as the stock converts it: 12 bits

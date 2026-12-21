@@ -133,3 +133,6 @@ void board_vibrate(float strength, int ms);
 /// The system's raise to wake (a watch's own: the panel lights when the wrist turns up, and figOS wakes with it): set
 /// < 0 reads it, 0 or 1 sets it; −1 when the board has none. Weak default −1.
 int board_raise_wake(int set);
+/// The system's own do-not-disturb, all day (a watch's: it also turns raise to wake off while on): set < 0 reads it,
+/// 0 or 1 sets it; −1 when the board has none, and figOS keeps its own. Weak default −1.
+int board_dnd(int set);
