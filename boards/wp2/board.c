@@ -478,28 +478,14 @@ static void threads_cmd(const char *a, const char *rest)
     else thr_report(thr_cmd_last, &now, a ? atoi(a) : 12, true);
     *thr_cmd_last = now;
 }
-// `mem`: the heap's totals; `mem top [N]`: the N callers holding the most (their addresses: subtract `at`'s and add
-// mem_cmd's address in the shell's ELF for addr2line)
+// `mem`: the heap's totals
 static void mem_cmd(const char *a, const char *rest)
 {
+    (void)a; (void)rest;
     extern size_t wp2_heap_free(void);
-    extern int wp2_mem_top(uint32_t *at, uint32_t *bytes, uint32_t *count, int max, uint32_t *lost);
     struct mallinfo mi = mallinfo();
     printf("@MEM heap %lu KB: in use %lu KB, free inside %lu KB; never claimed %lu KB\n", (unsigned long)mi.arena / 1024,
            (unsigned long)mi.uordblks / 1024, (unsigned long)mi.fordblks / 1024, (unsigned long)wp2_heap_free() / 1024);
-    if (!a || strcmp(a, "top")) return;
-    enum { M = 40 };
-    static uint32_t at[M], bytes[M], count[M];
-    int max = rest && atoi(rest) > 0 && atoi(rest) <= M ? atoi(rest) : 25;
-    uint32_t lost, sum = 0;
-    int n = wp2_mem_top(at, bytes, count, max, &lost);
-    if (n < 0) { printf("@ERR mem top: no memory\n"); return; }
-    printf("@MEM at %08lx (mem_cmd), %lu blocks untracked\n", (unsigned long)(uintptr_t)mem_cmd & ~1ul, (unsigned long)lost);
-    for (int i = 0; i < n; i++) {
-        printf("@MEM %08lx %lu KB in %lu\n", (unsigned long)at[i], (unsigned long)bytes[i] / 1024, (unsigned long)count[i]);
-        sum += bytes[i];
-    }
-    printf("@MEM top %d: %lu KB\n", n, (unsigned long)sum / 1024);
 }
 // every loop round: a gap over STALL_MS with the screen on at both ends is a stall; log it and who ran
 static void stall_check(void)
