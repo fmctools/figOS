@@ -230,6 +230,8 @@ static const char *entry_name(int e) { return e < NFACES ? FACES[e].name : fig_a
 
 typedef struct {
     int prov;                      // reg index, −1: empty
+    bool chosen;                   // the user's choice, not a default: an idle provider still shows (query)
+    bool idle;                     // shows that idle text now: not its app's running activity (face_shows)
     fig_comp_data_t d;             // the last data (as the provider gave it)
     bool have, expiredAsked;       // (asked again once at its expiry)
     fig_spring_t arc, pop;             // a ranged value springs from its old value; a count pops
@@ -263,13 +265,15 @@ static void resolve(void)
             char k[16], v[32] = "";
             slot_key(k, sizeof k, fi, s->id);
             int p = -1;
-            if (settings_get(k, v, sizeof v)) p = strcmp(v, "none") ? reg_find(v) : -1;   // an app that went: empty
+            bool chosen = settings_get(k, v, sizeof v);
+            if (chosen) p = strcmp(v, "none") ? reg_find(v) : -1;   // an app that went: empty
             else {
                 const char *pd = fig__face_product_default(FACES[fi].code, s->id);
                 if (pd) p = reg_find(pd);
                 for (int j = 0; j < 3 && s->def[j] && p < 0; j++) p = reg_find(s->def[j]);
             }
             SC[fi * 3 + si].prov = p;
+            SC[fi * 3 + si].chosen = chosen;
         }
         if (FACES[fi].hero) {
             char k[16], v[32] = "";
@@ -291,6 +295,7 @@ static void query(int fi, int si)
     fig_comp_data_t d;
     memset(&d, 0, sizeof d);
     d.icon = -1;
+    c->idle = false;
     if (c->prov < 0) d.type = FIG_COMP_EMPTY;
     else {
         const fig_comp_provider_t *p = reg[c->prov].p;
@@ -301,6 +306,8 @@ static void query(int fi, int si)
             d.type = (fig_comp_type_t)type;
             bool ok = p->get && p->get((fig_comp_type_t)type, &d);
             if (!ok) d.type = FIG_COMP_NO_DATA;
+            // picked by the user and idle: its idle text ("0:00"). Gone, its neighbour would move into its place
+            else if (d.type == FIG_COMP_EMPTY && c->chosen && d.text[0]) { d.type = (fig_comp_type_t)type; c->idle = true; }
             else if (d.type != type && d.type != FIG_COMP_EMPTY && d.type != FIG_COMP_NO_DATA) d.type = (fig_comp_type_t)type;
             d.text[sizeof d.text - 1] = d.title[sizeof d.title - 1] = d.long_text[sizeof d.long_text - 1] = d.desc[sizeof d.desc - 1] = 0;
         }
@@ -446,7 +453,7 @@ static bool face_shows(int fi, const og_t *e)
 {
     for (int si = 0; si < FACES[fi].n; si++) {
         const slotc_t *c = &SC[fi * 3 + si];
-        if (c->prov < 0 || c->d.type == FIG_COMP_EMPTY) continue;
+        if (c->prov < 0 || c->idle || c->d.type == FIG_COMP_EMPTY) continue;
         if (e->same[0] ? !strcmp(reg[c->prov].p->id, e->same) : reg[c->prov].app == e->app) return true;
     }
     return FACES[fi].hero && heroId[fi][0] && e->app && !strcmp(heroId[fi], e->app->id);

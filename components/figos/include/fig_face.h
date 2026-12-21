@@ -20,7 +20,8 @@
 struct fig_app;
 
 typedef enum {
-    FIG_COMP_EMPTY,          // nothing: the slot disappears (the layout doesn't move)
+    FIG_COMP_EMPTY,          // nothing: the slot disappears and the row closes up. With text (and an icon) set, a slot
+                             //   the user chose shows them ("0:00"); only a default slot disappears
     FIG_COMP_NO_DATA,        // the provider can't say now: "--" (its icon or image, dimmed, as a placeholder)
     FIG_COMP_SHORT_TEXT,     // ≤ 7 visible characters, an optional icon or image, an optional title
     FIG_COMP_RANGED_VALUE,   // a value between min and max, its text, an icon

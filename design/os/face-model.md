@@ -65,7 +65,7 @@ share none, the slot is empty.
 | `FIG_COMP_SMALL_IMAGE` | the image full-bleed in the disc | the image |
 | `FIG_COMP_LONG_TEXT` | its text, shortened, as SHORT_TEXT | the image and one line, ellipsized |
 | `FIG_COMP_NO_DATA` | the disc with the icon or image dimmed at 50 % as a placeholder, and "--" | "--" |
-| `FIG_COMP_EMPTY` | nothing; the layout does not move | nothing |
+| `FIG_COMP_EMPTY` | nothing; the row closes up | nothing |
 
 - Text in circles is `FIG_TYPE_NUMERAL_SMALL` scaled to the sizes above. Inline text is `FIG_TYPE_TITLE_SMALL` from 28 px
   (Bold) or 24 px (Card's chip) down in 2 px steps.
@@ -83,7 +83,8 @@ share none, the slot is empty.
 - `name`: what the provider list shows, with the app's name under it.
 - `types`: `FIG_COMP_T(type) | …`, what it can give.
 - `get(type, out)`: fill `out` for that type. `out` arrives zeroed with `icon` −1. Return false for NO_DATA. Set
-  `out->type = FIG_COMP_EMPTY` to hide the slot.
+  `out->type = FIG_COMP_EMPTY` to hide the slot. With `text` (and an icon) set too, a slot the user chose shows them
+  ("0:00") and only a default slot hides, so a neighbour never moves into the place of what was picked.
 - `on_tap`: a tap on the slot when the data carries no `on_tap`. NULL: the app's `on_open`, grown out of the slot.
 - List the providers in `fig_app_t.complications`, NULL-terminated. The OS keeps at most 32 providers in all and logs a
   warning past that.
@@ -118,7 +119,7 @@ share none, the slot is empty.
 - The OS, for every app with icon artwork (`fig_app_t.icon_image`): `<app>.app`, a SMALL_IMAGE of its icon whose tap
   opens the app (up to 8 apps).
 - Timer (`apps/timer`): `timer.left` (RANGED_VALUE with `count_to`, SHORT_TEXT; EMPTY with no timer set) and
-  `stopwatch.time` (SHORT_TEXT).
+  `stopwatch.time` (SHORT_TEXT; EMPTY at zero). Both set "0:00" with EMPTY, for a slot the user chose.
 - Pomodoro (`apps/pomodoro`): `pomodoro.left` and `pomodoro.today` (RANGED_VALUE, SHORT_TEXT).
 - Weather (`apps/weather`): `weather.now` (SHORT_TEXT, LONG_TEXT; `valid_until` set from the last fetch, so stale data
   shows "--").

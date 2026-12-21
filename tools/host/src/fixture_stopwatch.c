@@ -64,7 +64,7 @@ static float sw_progress(void) { return running ? (float)(shown() - 60 * (int)(s
 static bool comp_get(fig_comp_type_t type, fig_comp_data_t *d)
 {
     double t = shown();
-    if (!running && t <= 0) { d->type = FIG_COMP_EMPTY; return true; }   // never started, or reset
+    if (!running && t <= 0) d->type = FIG_COMP_EMPTY;   // never started, or reset ("0:00" in a slot the user chose)
     d->icon = FIG_ICON_STOPWATCH;
     if (running) d->count_from = startedAt - elapsed;
     else {

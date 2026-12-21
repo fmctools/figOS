@@ -105,12 +105,12 @@ static void set_phase(phase_t p, bool go)
 static bool left_get(fig_comp_type_t type, fig_comp_data_t *d)
 {
     (void)type;
-    if (!armed()) { d->type = FIG_COMP_EMPTY; return true; }
+    if (!armed()) d->type = FIG_COMP_EMPTY;                  // (the phase's length shows in a slot the user chose)
     d->icon = st.phase == PH_FOCUS ? FIG_ICON_TIMELAPSE : FIG_ICON_COFFEE;
     d->min = 0; d->max = total(); d->value = remaining();
     if (st.running) d->count_to = st.endsAt;
     else fig_comp_time(d->text, remaining_s());
-    snprintf(d->desc, sizeof d->desc, "%s%s", PH_NAME[st.phase], st.running ? ", running" : ", paused");
+    snprintf(d->desc, sizeof d->desc, "%s%s", PH_NAME[st.phase], st.running ? ", running" : armed() ? ", paused" : "");
     return true;
 }
 static bool today_get(fig_comp_type_t type, fig_comp_data_t *d)

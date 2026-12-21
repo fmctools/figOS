@@ -152,12 +152,13 @@ static void open_main(void *ctx);
 
 // ===== on the watch face (API 1.3) =====
 
-/// timer.left: a ranged value that empties (the face counts it down from endsAt), or short text; EMPTY with no timer set.
+/// timer.left: a ranged value that empties (the face counts it down from endsAt), or short text; EMPTY with no timer set
+/// ("0:00" in a slot the user chose).
 static bool comp_get(fig_comp_type_t type, fig_comp_data_t *d)
 {
     float r = remaining();
-    if (!armed) { d->type = FIG_COMP_EMPTY; return true; }
     d->icon = FIG_ICON_HOURGLASS;
+    if (!armed) { d->type = FIG_COMP_EMPTY; fig_comp_time(d->text, 0); d->tint = FIG_TINT_QUIET; snprintf(d->desc, sizeof d->desc, "Timer"); return true; }
     d->min = 0; d->max = total; d->value = r;
     if (running) d->count_to = endsAt;
     else fig_comp_time(d->text, (int)(r + 0.999f));
@@ -169,8 +170,8 @@ static bool comp_get(fig_comp_type_t type, fig_comp_data_t *d)
 static bool sw_comp_get(fig_comp_type_t type, fig_comp_data_t *d)
 {
     double t = sw_shown();
-    if (!swRunning && t <= 0) { d->type = FIG_COMP_EMPTY; return true; }
     d->icon = FIG_ICON_STOPWATCH;
+    if (!swRunning && t <= 0) d->type = FIG_COMP_EMPTY;      // (its "0:00" shows in a slot the user chose)
     if (swRunning) d->count_from = swStart - swElapsed;
     else { fig_comp_time(d->text, (int)t); d->tint = FIG_TINT_QUIET; }
     snprintf(d->desc, sizeof d->desc, "Stopwatch%s", swRunning ? ", running" : "");

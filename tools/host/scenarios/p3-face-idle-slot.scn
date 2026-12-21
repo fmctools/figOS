@@ -1,0 +1,11 @@
+# A provider with nothing to show (a stopwatch at zero): a default slot disappears and the row closes up; a slot the user
+# chose shows "0:00", so its neighbour (the battery) doesn't move into its place.
+battery 82
+face md
+wait 1
+expect no-text 0:00
+set fc.md.b stopwatch.time
+face reload
+wait 1
+expect text 0:00
+shot idle-chosen

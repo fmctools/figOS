@@ -300,6 +300,7 @@ slots; a slot: its provider list). An app *provides* typed data; it never draws 
 static bool left_get(fig_comp_type_t type, fig_comp_data_t *d)   // d arrives zeroed (icon −1); false: NO_DATA ("--")
 {
     if (!set) { d->type = FIG_COMP_EMPTY; return true; }         // nothing to show: the slot disappears
+                                         // (with d->text and d->icon set too: "0:00" in a slot the user chose)
     d->icon = FIG_ICON_HOURGLASS; d->min = 0; d->max = total; d->value = left;
     d->count_to = endsAt;                // a countdown: the face writes "4:32" / "1h15" and the value each second
     // or d->text (≤ 7 visible characters: shorten numbers yourself: 99+, 12.3k, 1h15; fig_comp_time(d->text, s));

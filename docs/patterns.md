@@ -167,7 +167,8 @@ Reference: the template ("Clear today?", "End this session?"), `apps/tiles`, `ap
   and the fix as the EdgeButton (`apps/controller/controller.c`, `apps/notes/notes.c`).
 - **A list with no records keeps its other rows.** Notes shows its empty message as a row, so the Settings row and the
   top bar's Quick note stay where they are.
-- **A complication with nothing to show returns `FIG_COMP_EMPTY`**, and the slot disappears.
+- **A complication with nothing to show returns `FIG_COMP_EMPTY`**, and the slot disappears. It also sets its idle
+  text and icon ("0:00"): a slot the user chose shows them.
 
 **Don't:** sample data, placeholder rows, or a blank screen.
 
