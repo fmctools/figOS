@@ -68,7 +68,7 @@ The sections of this file:
 - [What the simulator doesn't do yet](#what-the-simulator-doesnt-do-yet), [The board](#the-board),
   [figOS inside another project](#figos-inside-another-project)
 
-No workflows run in this repository. Test on your own computer (`make test`, `bin/figos check`) before you push, as
+No test workflows run in this repository (the one workflow, `fmc-release.yml`, drafts the wp2 firmware in FMC). Test on your own computer (`make test`, `bin/figos check`) before you push, as
 [CONTRIBUTING.md](CONTRIBUTING.md) describes. There are no published releases yet: `tools/board/make-release.py` builds
 one from your own build.
 

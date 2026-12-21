@@ -88,7 +88,7 @@ static void enter(const fig_screen_t *s, fig_enter_t how)
 }
 
 static const fig_screen_t *snapS;
-static void finish(void) { T.k = T_NONE; T.interactive = false; snapS = NULL; }
+static void finish(void) { T.k = T_NONE; T.interactive = false; snapS = NULL; gfx_snap_release(); }
 static void touch_drop(void);         // (gestures, below) a finger's gesture ends where it is: the stack is changing
 
 // ----- screens change only on the frame loop -----

@@ -3,7 +3,9 @@
 #include "fig_text.h"
 #include "text_fonts.h"
 
+#ifndef TEXT_LAYER_BUDGET              // (a board with less memory sets its own: boards/wp2/Makefile)
 #define TEXT_LAYER_BUDGET (512 * 1024)   // bytes of PSRAM the layers may hold (least recently used go first)
+#endif
 
 typedef struct {
     int glyph_hits, glyph_misses, glyphs, glyph_flips;   // flips: times the arena's older half was dropped

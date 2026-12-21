@@ -36,7 +36,6 @@ static int cur;                          // the frame being drawn
 static bool board_frames;               // (set by the first send: known from the third frame on, see gfx_retain_ok)
 static bool keep_next, keep;
 static rect_t last_r;                   // what the last frame changed on the panel
-static rect_t redone;                   // what gfx_begin changed of this frame: posted too
 static int begun;                       // frames, to 2
 static rect_t drawn[2];                  // what each frame has drawn on it (cleared before it's drawn again)
 static rect_t now;
@@ -108,7 +107,7 @@ static void burst_read(int k, uint16_t *out)
 }
 
 #define GFX_REGIONS 12
-typedef struct { int which; rect_t r; int64_t mark; int8_t nr; rect_t rs[GFX_REGIONS]; } send_t;   // nr > 0: send rs, not r
+typedef struct { int which; rect_t r; int64_t mark; int8_t nr; bool full; rect_t rs[GFX_REGIONS]; } send_t;   // nr > 0: send rs, not r; full: every pixel again
 static rect_t *regs;                     // gfx_frame_region: this retained frame's regions, [GFX_REGIONS] (PSRAM)
 static int nreg;
 volatile int64_t gfx_mark_t0;            // set by the frame loop when a touch begins: that frame's send is logged
@@ -205,16 +204,58 @@ __attribute__((weak)) uint16_t *board_lcd_row(int x0, int x1, int y) { (void)x0;
 __attribute__((weak)) bool board_lcd_direct(void) { return false; }
 __attribute__((weak)) bool board_lcd_frame(const uint8_t *f, int x0, int y0, int x1, int y1) { (void)f; (void)x0; (void)y0; (void)x1; (void)y1; return false; }
 
-static void send_frame(uint8_t *f, rect_t r)
+// A board that shows whole frames (board_lcd_frame) pays for every pixel it's handed (wp2: the stock composer, 0.3–1.1
+// µs a px), and figOS redraws a screen whole: a tap that changes a number posted the screen's whole box. Each pair of
+// rows posted keeps a hash of what it held; a frame posts only the rows from the first pair that changed to the last (at
+// most SEND_RUNS, the nearest merged), unless it's marked full.
+#define SEND_RUNS 1                        // one post a frame: the composer's cost is per post far more than per px
+static uint32_t *row_hash;                 // [FIG_H / 2]: the row pair as last posted (0: not known)
+static int posted_px;                      // what the last post_changed handed the board
+static uint32_t pair_hash(const uint8_t *f, int y, int x0, int x1)
+{
+    uint32_t h = 2166136261u ^ (uint32_t)(x0 << 16 | x1);
+    for (int j = 0; j < 2; j++) {
+        const uint16_t *p = (const uint16_t *)(f + ((y + j) * FIG_W + x0) * 3);   // (even x0: 2-aligned)
+        for (int i = 0, n = (x1 - x0) * 3 / 2; i < n; i++) h = (h ^ p[i]) * 16777619u;
+    }
+    return h | 1;
+}
+static bool post_changed(uint8_t *f, int x0, int y0, int x1, int y1, bool full)
+{
+    if (!row_hash) row_hash = heap_caps_calloc(FIG_H / 2, sizeof(uint32_t), MALLOC_CAP_SPIRAM);
+    if (!row_hash) return board_lcd_frame(f, x0, y0, x1, y1);
+    int run[SEND_RUNS + 1][2], n = 0;
+    for (int y = y0; y < y1; y += 2) {
+        uint32_t h = pair_hash(f, y, x0, x1);
+        if (!full && h == row_hash[y / 2]) continue;
+        row_hash[y / 2] = h;
+        if (n && run[n - 1][1] == y) { run[n - 1][1] = y + 2; continue; }
+        run[n][0] = y; run[n][1] = y + 2; n++;
+        if (n > SEND_RUNS) {                            // too many: the nearest two become one
+            int best = 0;
+            for (int k = 1; k < n - 1; k++) if (run[k + 1][0] - run[k][1] < run[best + 1][0] - run[best][1]) best = k;
+            run[best][1] = run[best + 1][1];
+            for (int k = best + 1; k < n - 1; k++) { run[k][0] = run[k + 1][0]; run[k][1] = run[k + 1][1]; }
+            n--;
+        }
+    }
+    bool ok = true;
+    posted_px = 0;
+    for (int k = 0; k < n; k++) { ok = board_lcd_frame(f, x0, run[k][0], x1, run[k][1]) && ok; posted_px += (x1 - x0) * (run[k][1] - run[k][0]); }
+    return ok || !n;
+}
+
+static void send_frame(uint8_t *f, rect_t r, bool full)   // full: every pixel again
 {
     int x0 = r.x0 & ~1, y0 = r.y0 & ~1, x1 = (r.x1 + 1) & ~1, y1 = (r.y1 + 1) & ~1;   // the CO5300: even windows
     if (x1 > FIG_W) x1 = FIG_W & ~1;
     if (y1 > FIG_H) y1 = FIG_H & ~1;
     if (x0 >= x1 || y0 >= y1) return;
     int64_t tf = esp_timer_get_time();
-    if (board_lcd_frame(f, x0, y0, x1, y1)) {            // the board shows the frame as it is (gfx_begin clears it)
-        board_frames = true;
-        st.draw += esp_timer_get_time() - tf; st.bands++; st.wire_px += (x1 - x0) * (y1 - y0);
+    posted_px = (x1 - x0) * (y1 - y0);
+    if (board_frames ? post_changed(f, x0, y0, x1, y1, full) : board_lcd_frame(f, x0, y0, x1, y1)) {
+        board_frames = true;                             // the board shows the frame as it is (gfx_begin clears it)
+        st.draw += esp_timer_get_time() - tf; st.bands++; st.wire_px += posted_px;
         return;
     }
     int k = 0;
@@ -376,8 +417,8 @@ static void sender(void *arg)
             st.gap_h[g / 1000 > 63 ? 63 : g / 1000]++;
         }
         last_start = t0;
-        if (job.nr > 0) for (int k = 0; k < job.nr; k++) send_frame(fbs[job.which], job.rs[k]);   // a frame of regions
-        else send_frame(fbs[job.which], job.r);
+        if (job.nr > 0) for (int k = 0; k < job.nr; k++) send_frame(fbs[job.which], job.rs[k], false);   // a frame of regions
+        else send_frame(fbs[job.which], job.r, job.full);
         int64_t t1 = esp_timer_get_time();
         gfx_send_us += t1 - t0;
         gfx_send_px += px;
@@ -702,6 +743,11 @@ void gfx_snap_end(void)
     nraw = 0;
     clip_reset(); shape__clip_apply();
 }
+void gfx_snap_release(void)              // the transition is over: its picture (a whole frame) goes back to the heap
+{
+    heap_caps_free(lsnap); lsnap = NULL;
+    heap_caps_free(lsnap_x); lsnap_x = NULL;
+}
 void gfx_snap_blit(float k, float tx, float ty, float a, float dcx, float dcy, float dr)
 {
     if (probing) { float v[7] = { k, tx, ty, a, dcx, dcy, dr }; gfx_hash_f(200, v, 7); hz_dirty = true; return; }
@@ -761,12 +807,6 @@ static void clear_rect(rect_t r)
 {
     for (int y = r.y0; y < r.y1 && r.x0 < r.x1; y++) memset(fb + (y * FIG_W + r.x0) * 3, 0, (r.x1 - r.x0) * 3);
 }
-static rect_t join(rect_t a, rect_t b)
-{
-    if (a.x0 >= a.x1) return b;
-    if (b.x0 >= b.x1) return a;
-    return (rect_t){ a.x0 < b.x0 ? a.x0 : b.x0, a.y0 < b.y0 ? a.y0 : b.y0, a.x1 > b.x1 ? a.x1 : b.x1, a.y1 > b.y1 ? a.y1 : b.y1 };
-}
 
 void gfx_begin(void)
 {
@@ -783,14 +823,12 @@ void gfx_begin(void)
     fb = fbs[cur];
     // nothing to clear: the sender zeroed every row it sent, and what this buffer drew is inside what it sent
     keep = keep_next && board_frames; keep_next = false;
-    redone = (rect_t){ 0, 0, 0, 0 };
     if (keep) {                                          // the frame before last, brought up to the last
-        redone = last_r;
-        for (int y = redone.y0; y < redone.y1; y++) {
-            size_t o = (y * FIG_W + redone.x0) * 3;
-            memcpy(fb + o, fbs[cur ^ 1] + o, (redone.x1 - redone.x0) * 3);
+        for (int y = last_r.y0; y < last_r.y1; y++) {
+            size_t o = (y * FIG_W + last_r.x0) * 3;
+            memcpy(fb + o, fbs[cur ^ 1] + o, (last_r.x1 - last_r.x0) * 3);
         }
-    } else if (board_frames) { redone = drawn[cur]; clear_rect(redone); }
+    } else if (board_frames) clear_rect(drawn[cur]);
     now = (rect_t){ FIG_W, FIG_H, 0, 0 };
     nraw = 0;
     fc_on = retain = false;
@@ -883,7 +921,6 @@ void gfx_end(void)
                        now.x1 > prev.x1 ? now.x1 : prev.x1, now.y1 > prev.y1 ? now.y1 : prev.y1 };
     drawn[cur] = now;
     last_r = r;
-    if (board_frames) r = join(r, redone);
     if (begun < 2) begun++;
     // what the panel will show: stable when it's the frame it showed already (then the next frames are probed first)
     if (tl_commit) { hz = probe_hz; tl_valid = !hz_dirty; }      // (drawn a region at a time: the probe saw all of it)
@@ -901,6 +938,7 @@ void gfx_end(void)
       st.px += (int64_t)(r.x1 - r.x0) * (r.y1 - r.y0); }
     if (gfx_want_snap) { gfx_want_snap = false; snap_take(); }
     send_t job = { cur, r, gfx_mark_t0, 0 };
+    job.full = inval;
     if (retain && nreg && !board_frames && r.x0 == fc.x0 && r.y0 == fc.y0 && r.x1 == fc.x1 && r.y1 == fc.y1) {   // (a retained frame of regions)
         job.nr = (int8_t)nreg;
         memcpy(job.rs, regs, sizeof regs[0] * nreg);
