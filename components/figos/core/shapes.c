@@ -80,10 +80,54 @@ void shape_round_inset(int y, int *x0, int *x1)
 
 // ----- the frame's hash (gfx.h): every entry point hashes what it was asked to draw; in a probe it draws nothing -----
 
+// (gfx_op before it: the box it can touch, for the frame's tiles)
+
 #define PROBE(tag, ...) do { const float pv_[] = { __VA_ARGS__ }; gfx_hash_f(100 + (tag), pv_, (int)(sizeof pv_ / sizeof pv_[0])); \
-                             if (gfx_probing()) return; } while (0)
+                             if (gfx_op_skip()) return; } while (0)
 #define PROBE_XY(tag, xy, n, ...) do { const float pv_[] = { __VA_ARGS__ }; gfx_hash_f(100 + (tag), pv_, (int)(sizeof pv_ / sizeof pv_[0])); \
-                                       gfx_hash_f(150, (xy), 2 * ((n) > 0 ? (n) : 0)); if (gfx_probing()) return; } while (0)
+                                       gfx_hash_f(150, (xy), 2 * ((n) > 0 ? (n) : 0)); if (gfx_op_skip()) return; } while (0)
+static void op_xy(const float *xy, int n, float w)
+{
+    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+    for (int i = 0; i < n; i++, xy += 2) {
+        if (xy[0] < x0) x0 = xy[0];
+        if (xy[0] > x1) x1 = xy[0];
+        if (xy[1] < y0) y0 = xy[1];
+        if (xy[1] > y1) y1 = xy[1];
+    }
+    gfx_op(x0 - w, y0 - w, x1 + w, y1 + w);
+}
+void shape_op_arc(float cx, float cy, float r, float w, float a0, float a1)
+{
+    if (a1 < a0) { float t = a0; a0 = a1; a1 = t; }
+    float x0 = -r, y0 = -r, x1 = r, y1 = r;
+    if (a1 - a0 < 6.28f) {                     // its ends, and the axes it sweeps past
+        const float c0 = cosf(a0), c1 = cosf(a1), s0 = sinf(a0), s1 = sinf(a1), q = 1.5707963f;
+        x0 = r * fminf(c0, c1); x1 = r * fmaxf(c0, c1); y0 = r * fminf(s0, s1); y1 = r * fmaxf(s0, s1);
+        float k = ceilf(a0 / q);
+        for (int i = 0; i < 4 && (k + i) * q <= a1; i++)
+            switch ((int)(k + i) & 3) { case 0: x1 = r; break; case 1: y1 = r; break; case 2: x0 = -r; break; default: y0 = -r; }
+    }
+    gfx_op(cx + x0 - w / 2, cy + y0 - w / 2, cx + x1 + w / 2, cy + y1 + w / 2);
+}
+/// PROBE for an arc, by sectors of 15°: each hashes only the sweep inside it, so a ring whose end moves changes the tiles
+/// round that end, not all of its box. True: nothing to draw.
+static bool arc_skip(float cx, float cy, float r, float w, float a0, float a1, float cr, float cg, float cb, float ca)
+{
+    const float S15 = 0.26179939f;
+    if (a1 < a0) { float t = a0; a0 = a1; a1 = t; }
+    int k0 = 0, n = 1;
+    if (r > 40 && a1 - a0 < 6.3f && fabsf(a0) < 1000) { k0 = (int)floorf(a0 / S15); n = (int)floorf(a1 / S15) - k0 + 1; }   // (else one box)
+    bool skip = true;
+    for (int i = 0; i < n; i++) {
+        const float b0 = n > 1 ? fmaxf(a0, (k0 + i) * S15) : a0, b1 = n > 1 ? fminf(a1, (k0 + i + 1) * S15) : a1;
+        shape_op_arc(cx, cy, r, w, b0, b1);
+        const float v[] = { cx, cy, r, w, b0, b1, cr, cg, cb, ca };
+        gfx_hash_f(105, v, 10);
+        if (!gfx_op_skip()) skip = false;
+    }
+    return skip;
+}
 #define COLF(c, a) (c).r, (c).g, (c).b, (a)
 #define COLC(c) (float)(c).r, (float)(c).g, (float)(c).b, (float)(c).a
 
@@ -145,23 +189,26 @@ static void clip_px(int x0, int y0, int x1, int y1)
 }
 void shape_clip(int x0, int y0, int x1, int y1)   // (reference px)
 {
-    { const float v[4] = { (float)x0, (float)y0, (float)x1, (float)y1 }; gfx_hash_f(90, v, 4); }
+    { const float v[4] = { (float)x0, (float)y0, (float)x1, (float)y1 }; gfx_state(GFX_STATE_CLIP); gfx_hash_f(90, v, 4); gfx_state(-1); }
 #if GFX_SCALED
     x0 = (int)floorf(gfx_px(x0)); y0 = (int)floorf(gfx_px(y0)); x1 = (int)ceilf(gfx_px(x1)); y1 = (int)ceilf(gfx_px(y1));
 #endif
     clip_px(x0, y0, x1, y1);
 }
-void shape_clip_round(bool on) { const float v = on; gfx_hash_f(91, &v, 1); dctx.round = on; }
+void shape_clip_round(bool on) { const float v = on; gfx_state(GFX_STATE_ROUND); gfx_hash_f(91, &v, 1); gfx_state(-1); dctx.round = on; }
 void shape_clip_reset(void)
 {
-    const float v = 1; gfx_hash_f(93, &v, 1);
-    { const float w[4] = { 0, 0, FIG_W, FIG_H }; gfx_hash_f(90, w, 4); }   // (as shape_clip(0, 0, FIG_W, FIG_H) hashed it)
+    const float v = 1, w[4] = { 0, 0, FIG_W, FIG_H };
+    gfx_state(GFX_STATE_ROUND); gfx_state(GFX_STATE_ROWS);       // (as a frame starts: 0)
+    gfx_state(GFX_STATE_CLIP); gfx_hash_f(93, &v, 1); gfx_hash_f(90, w, 4); gfx_state(-1);
     clip_px(0, 0, FIG_W, FIG_H); dctx.round = false; dctx.rx0 = dctx.rx1 = NULL;
 }
 void shape_clip_rows(const int16_t *x0, const int16_t *x1, int y0, int y1)
 {
+    gfx_state(GFX_STATE_ROWS);
     { const float v[2] = { (float)y0, (float)y1 }; gfx_hash_f(92, v, 2); }
     if (x0 && x1 && y1 > y0) { gfx_hash_bytes(x0 + y0, (size_t)(y1 - y0) * 2); gfx_hash_bytes(x1 + y0, (size_t)(y1 - y0) * 2); }
+    gfx_state(-1);
     dctx.rx0 = x0; dctx.rx1 = x1; dctx.ry0 = y0; dctx.ry1 = y1;
 }
 
@@ -292,6 +339,7 @@ static void span_cov(ctx_t *c, int y, int x0, int x1, const paint_t *p, uint32_t
 void shape_span(int y, int x0, int x1, shape_col col)
 {
     if ((unsigned)y >= FIG_H || !col.a) return;
+    gfx_op(x0, y, x1, y + 1);
     PROBE(20, y, x0, x1, COLC(col));
     ctx_t *c = begin();
     paint_t p = paint_c(col);
@@ -302,6 +350,7 @@ void shape_span(int y, int x0, int x1, shape_col col)
 void shape_span_over(int y, int x0, int x1, uint8_t pr, uint8_t pg, uint8_t pb, uint8_t a)
 {
     if ((unsigned)y >= FIG_H) return;
+    gfx_op(x0, y, x1, y + 1);
     PROBE(21, y, x0, x1, pr, pg, pb, a);
     ctx_t *c = begin();
     if (y >= c->cy0 && y < c->cy1 && clipx(c, y, &x0, &x1)) {
@@ -981,21 +1030,21 @@ static void rect(ctx_t *c, int x, int y, int w, int h, const paint_t *p)
 
 // ----- public -----
 
-void shape_fill_rect(int x, int y, int w, int h, shape_col col) { PROBE(1, x, y, w, h, COLC(col)); ctx_t *c = begin(); paint_t p = paint_c(col); rect(c, x, y, w, h, &p); end(c); }
-void shape_fill_rrect(float x, float y, float w, float h, float r, shape_col col) { PROBE(2, x, y, w, h, r, COLC(col)); ctx_t *c = begin(); paint_t p = paint_c(col); rrect(c, x, y, w, h, r, &p); end(c); }
-void shape_fill_circle(float cx, float cy, float r, shape_col col) { PROBE(3, cx, cy, r, COLC(col)); ctx_t *c = begin(); paint_t p = paint_c(col); ellipse(c, cx, cy, r, r, &p); end(c); }
-void shape_fill_ellipse(float cx, float cy, float rx, float ry, shape_col col) { PROBE(4, cx, cy, rx, ry, COLC(col)); ctx_t *c = begin(); paint_t p = paint_c(col); ellipse(c, cx, cy, rx, ry, &p); end(c); }
-void shape_arc(float cx, float cy, float r, float w, float a0, float a1, shape_col col) { PROBE(5, cx, cy, r, w, a0, a1, COLC(col)); ctx_t *c = begin(); paint_t p = paint_c(col); arc(c, cx, cy, r, w, a0, a1, &p); end(c); }
+void shape_fill_rect(int x, int y, int w, int h, shape_col col) { gfx_op(x, y, x + w, y + h); PROBE(1, x, y, w, h, COLC(col)); ctx_t *c = begin(); paint_t p = paint_c(col); rect(c, x, y, w, h, &p); end(c); }
+void shape_fill_rrect(float x, float y, float w, float h, float r, shape_col col) { gfx_op(x, y, x + w, y + h); PROBE(2, x, y, w, h, r, COLC(col)); ctx_t *c = begin(); paint_t p = paint_c(col); rrect(c, x, y, w, h, r, &p); end(c); }
+void shape_fill_circle(float cx, float cy, float r, shape_col col) { gfx_op(cx - r, cy - r, cx + r, cy + r); PROBE(3, cx, cy, r, COLC(col)); ctx_t *c = begin(); paint_t p = paint_c(col); ellipse(c, cx, cy, r, r, &p); end(c); }
+void shape_fill_ellipse(float cx, float cy, float rx, float ry, shape_col col) { gfx_op(cx - rx, cy - ry, cx + rx, cy + ry); PROBE(4, cx, cy, rx, ry, COLC(col)); ctx_t *c = begin(); paint_t p = paint_c(col); ellipse(c, cx, cy, rx, ry, &p); end(c); }
+void shape_arc(float cx, float cy, float r, float w, float a0, float a1, shape_col col) { if (arc_skip(cx, cy, r, w, a0, a1, COLC(col))) return; ctx_t *c = begin(); paint_t p = paint_c(col); arc(c, cx, cy, r, w, a0, a1, &p); end(c); }
 void shape_ring(float cx, float cy, float r, float w, shape_col col) { shape_arc(cx, cy, r, w, 0, TAU, col); }
-void shape_stroke(const float *xy, int n, float w, shape_col col) { PROBE_XY(6, xy, n, (float)n, w, COLC(col)); ctx_t *c = begin(); paint_t p = paint_c(col); stroke(c, xy, n, w, &p); end(c); }
-void shape_fill_poly(const float *xy, int n, shape_col col) { PROBE_XY(7, xy, n, (float)n, COLC(col)); ctx_t *c = begin(); paint_t p = paint_c(col); poly(c, xy, n, &p); end(c); }
+void shape_stroke(const float *xy, int n, float w, shape_col col) { op_xy(xy, n, w); PROBE_XY(6, xy, n, (float)n, w, COLC(col)); ctx_t *c = begin(); paint_t p = paint_c(col); stroke(c, xy, n, w, &p); end(c); }
+void shape_fill_poly(const float *xy, int n, shape_col col) { op_xy(xy, n, 0); PROBE_XY(7, xy, n, (float)n, COLC(col)); ctx_t *c = begin(); paint_t p = paint_c(col); poly(c, xy, n, &p); end(c); }
 
-void shapes_fill_rect_f(int x, int y, int w, int h, fig_color_t col, float a) { PROBE(11, x, y, w, h, COLF(col, a)); ctx_t *c = begin(); paint_t p = paint_f(col, a); rect(c, x, y, w, h, &p); end(c); }
-void shapes_fill_rrect_f(float x, float y, float w, float h, float r, fig_color_t col, float a) { PROBE(12, x, y, w, h, r, COLF(col, a)); ctx_t *c = begin(); paint_t p = paint_f(col, a); rrect(c, x, y, w, h, r, &p); end(c); }
-void shapes_fill_ellipse_f(float cx, float cy, float rx, float ry, fig_color_t col, float a) { PROBE(14, cx, cy, rx, ry, COLF(col, a)); ctx_t *c = begin(); paint_t p = paint_f(col, a); ellipse(c, cx, cy, rx, ry, &p); end(c); }
-void shapes_arc_f(float cx, float cy, float r, float w, float a0, float a1, fig_color_t col, float a) { PROBE(15, cx, cy, r, w, a0, a1, COLF(col, a)); ctx_t *c = begin(); paint_t p = paint_f(col, a); arc(c, cx, cy, r, w, a0, a1, &p); end(c); }
-void shapes_stroke_f(const float *xy, int n, float w, fig_color_t col, float a) { PROBE_XY(16, xy, n, (float)n, w, COLF(col, a)); ctx_t *c = begin(); paint_t p = paint_f(col, a); stroke(c, xy, n, w, &p); end(c); }
-void shapes_fill_poly_f(const float *xy, int n, fig_color_t col, float a) { PROBE_XY(17, xy, n, (float)n, COLF(col, a)); ctx_t *c = begin(); paint_t p = paint_f(col, a); poly(c, xy, n, &p); end(c); }
+void shapes_fill_rect_f(int x, int y, int w, int h, fig_color_t col, float a) { gfx_op(x, y, x + w, y + h); PROBE(11, x, y, w, h, COLF(col, a)); ctx_t *c = begin(); paint_t p = paint_f(col, a); rect(c, x, y, w, h, &p); end(c); }
+void shapes_fill_rrect_f(float x, float y, float w, float h, float r, fig_color_t col, float a) { gfx_op(x, y, x + w, y + h); PROBE(12, x, y, w, h, r, COLF(col, a)); ctx_t *c = begin(); paint_t p = paint_f(col, a); rrect(c, x, y, w, h, r, &p); end(c); }
+void shapes_fill_ellipse_f(float cx, float cy, float rx, float ry, fig_color_t col, float a) { gfx_op(cx - rx, cy - ry, cx + rx, cy + ry); PROBE(14, cx, cy, rx, ry, COLF(col, a)); ctx_t *c = begin(); paint_t p = paint_f(col, a); ellipse(c, cx, cy, rx, ry, &p); end(c); }
+void shapes_arc_f(float cx, float cy, float r, float w, float a0, float a1, fig_color_t col, float a) { if (arc_skip(cx, cy, r, w, a0, a1, COLF(col, a))) return; ctx_t *c = begin(); paint_t p = paint_f(col, a); arc(c, cx, cy, r, w, a0, a1, &p); end(c); }
+void shapes_stroke_f(const float *xy, int n, float w, fig_color_t col, float a) { op_xy(xy, n, w); PROBE_XY(16, xy, n, (float)n, w, COLF(col, a)); ctx_t *c = begin(); paint_t p = paint_f(col, a); stroke(c, xy, n, w, &p); end(c); }
+void shapes_fill_poly_f(const float *xy, int n, fig_color_t col, float a) { op_xy(xy, n, 0); PROBE_XY(17, xy, n, (float)n, COLF(col, a)); ctx_t *c = begin(); paint_t p = paint_f(col, a); poly(c, xy, n, &p); end(c); }
 
 // ----- on the board: timings, new against gfx.c's old float versions (shapes_ref.c), into a scratch frame -----
 
@@ -1160,8 +1209,10 @@ static inline uint32_t span_share(int32_t x8, int32_t l, int32_t r)
 void shape_fill_edge_xf(float h, float bp, float k, float tx, float ty, shape_col col)
 {
     if (h < 0.5f || !col.a || !(k > 0.01f) || !okf(tx) || !okf(ty)) return;
+    gfx_op(gfx_px(FIG_REF_C * (1 - k) + tx), gfx_px(FIG_REF_C + (FIG_REF_H - bp - h - FIG_REF_C) * k + ty),
+           gfx_px(FIG_REF_C * (1 + k) + tx), gfx_px(FIG_REF_C + (FIG_REF_H - bp - FIG_REF_C) * k + ty));
     { const float v[9] = { h, bp, COLC(col), k, tx, ty }; gfx_hash_f(123, v, 9); }
-    if (gfx_probing()) return;
+    if (gfx_op_skip()) return;
     ctx_t *c = begin();
     paint_t p = paint_c(col);
     edge_geo_t g = edge_geo(h, bp);
@@ -1288,9 +1339,10 @@ void shape_fill_rows(float y0f, float y1f, shape_rows_fn rows, void *ctx, fig_co
 void shape_fill_edge(float h, float bp, shape_col col, int16_t *clip_x0, int16_t *clip_x1)
 {
     if (h < 0.5f || !col.a) return;
+    gfx_op(0, FIG_H - bp - h, FIG_W, FIG_H - bp);
     { const float v[6] = { h, bp, COLC(col) }; gfx_hash_f(122, v, 6); }
     const int dx = 0;
-    const bool probe = gfx_probing();
+    const bool probe = gfx_op_skip();
     if (probe && !clip_x0) return;
     ctx_t *c = begin();
     paint_t p = paint_c(col);

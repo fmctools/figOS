@@ -149,8 +149,9 @@ static void bean(const fig_xf_t *f, float cx, float cy, fig_color_t c, float a)
     bean_rows_t b = { FIG_X(f, cx), 0, f->k, FIG_Y(f, cy), 0, 0 };
     b.seam = gfx_ref(roundf(gfx_px(b.cx)));   // (a whole panel pixel: gfx.h)
     const float g[] = { b.cx, b.oy, b.k, BEAN_W, BEAN_H, DENT, c.r, c.g, c.b, a };
+    gfx_op(gfx_px(b.cx - BEAN_W / 2 * b.k), gfx_px(b.oy - BEAN_H / 2 * b.k), gfx_px(b.cx + BEAN_W / 2 * b.k), gfx_px(b.oy + BEAN_H / 2 * b.k));
     gfx_hash_f(151, g, sizeof g / sizeof g[0]);
-    if (gfx_probing() || !beanTab) return;
+    if (gfx_op_skip() || !beanTab) return;
     float y0 = b.oy - BEAN_H / 2 * b.k - 1, y1 = b.oy + BEAN_H / 2 * b.k + 1;
     b.side = 0; shape_fill_rows(y0, y1, bean_rows, &b, c, a);
     b.side = 1; shape_fill_rows(y0, y1, bean_rows, &b, c, a);

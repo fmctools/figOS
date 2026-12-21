@@ -269,6 +269,34 @@ First board run, before two fixes: 37 fps, because the clear-back of unclipped w
 them (TimeText at the top, the ball at the bottom: most of the frame); now the curved text clips itself and the
 clear-back keeps up to eight separate boxes.
 
+## Only what changed (2026-12-21)
+
+The probe (Unchanged frames, above) now also says where a frame changed. Each drawing call gives a box round what it
+draws (`gfx_op`) and its hash goes to the tiles that box touches, 16 × 16 over the panel; `gfx_damage` compares them with
+the panel's tiles, and os.c `draw_damage` draws only the changed ones again, as up to three regions under
+`gfx_frame_clip`. Over 60 % of the glass, or when something can't say where it draws, the whole frame is drawn as before.
+
+- **A new drawing call**: `gfx_op` with a box that covers everything it may touch, its hash after that, then
+  `if (gfx_op_skip()) return;`. A box that is too small leaves old pixels on the glass: `make test` compares every frame
+  with a full render. A pass that sets the frame clip itself gives no tiles.
+- **A clip inside a region**: intersect with the clip that is on and put that one back (nav.c `draw_rows`, pill.c
+  `ink_draw`). `gfx_frame_clip_off` there would draw outside the region.
+- **Boards that show whole buffers** (the watch): the buffers keep their pictures, and a frame starts by copying what the
+  last one changed from the other buffer. `figos-host run --whole` plays such a board; `make test` runs every scenario
+  with it too.
+
+The simulator, figOS's 24 scenarios (8,223 frames drawn before), pixels sent and drawing time on the Mac, the probe included:
+
+| | Before | After |
+| --- | --- | --- |
+| Pixels sent, all frames | 1,106 M | 752 M |
+| The same, a board that shows whole buffers | 1,383 M | 936 M |
+| Drawing, all frames | 1.43 s | 1.17 s |
+| Pixels sent by frames that change under 5 % of the glass | 356 M | 50 M |
+
+Not measured on a board or the watch. Full-screen motion (a page pushed, the launcher scrolled) changes most of the glass
+and costs what it did: that is about three quarters of what is still sent.
+
 ## Notes dictation: release → words in the note (2026-10-20)
 
 Dictating into a note felt close to a minute on the device. Measured from the moment the mic is let go to

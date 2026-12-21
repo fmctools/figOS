@@ -1,5 +1,6 @@
 #include "sem.h"
 #include "fig_os.h"
+#include "shapes.h"
 #include "curved_text.h"
 #include "esp_timer.h"
 
@@ -257,12 +258,7 @@ void fig_curved_draw(const fig_curved_style_t *st, const char *text, fig_color_t
 {
     init();
     if (!slots || !text || !*text || a <= 0) return;
-    {   // the frame's hash (gfx.h)
-        const float v[13] = { st->font, st->px, st->side, st->cx, st->cy, st->radius, st->angle, st->max_sweep, st->spacing, c.r, c.g, c.b, a };
-        gfx_hash_f(80, v, 13);
-        gfx_hash_bytes(text, strlen(text));
-        if (gfx_probing()) return;
-    }
+    const float v[13] = { st->font, st->px, st->side, st->cx, st->cy, st->radius, st->angle, st->max_sweep, st->spacing, c.r, c.g, c.b, a };
 #if GFX_SCALED
     // reference px → the panel: every length of the style at its scale (the angles stay)
     fig_curved_style_t ps = *st;
@@ -278,6 +274,12 @@ void fig_curved_draw(const fig_curved_style_t *st, const char *text, fig_color_t
     // (the semantics tree is in the 466 reference space: the style's lengths, on the panel here, back over FIG_REF_K)
     FIG_SEM(host_sem_curved(s, st->cx / FIG_REF_K, st->cy / FIG_REF_K, (st->side == FIG_CURVED_TOP ? m.rb + st->px * 0.2f : m.rb + st->px * 0.8f) / FIG_REF_K,
                             st->px / FIG_REF_K, th0 * 180 / PI, (th0 + dir * total / m.rb) * 180 / PI, a));
+    // the frame's hash (gfx.h), over its band: an em and a half each side of the baseline and of its ends
+    const float pad = 1.5f * st->px / m.rb;
+    shape_op_arc(st->cx, st->cy, m.rb, 3 * st->px, th0 - pad * dir, th0 + dir * (total / m.rb + pad));
+    gfx_hash_f(80, v, 13);
+    gfx_hash_bytes(text, strlen(text));
+    if (gfx_op_skip()) return;
     int cr = (int)(fminf(fmaxf(c.r, 0), 1) * 255 + 0.5f), cg = (int)(fminf(fmaxf(c.g, 0), 1) * 255 + 0.5f);
     int cb = (int)(fminf(fmaxf(c.b, 0), 1) * 255 + 0.5f), a256 = (int)(fminf(a, 1) * 256);
     float pen = 0;

@@ -125,3 +125,5 @@ void shapes_fill_poly_f(const float *xy, int n, fig_color_t c, float a);
 /// On the board: times every primitive (new and the old float version) into a scratch frame in PSRAM and logs
 /// µs a call and ns a pixel. Draws nothing on the screen. For the console (e.g. a "bench" command).
 void shapes_bench(void);
+/// gfx_op (gfx.h) for an arc: r its middle, w its width, panel px.
+void shape_op_arc(float cx, float cy, float r, float w, float a0, float a1);

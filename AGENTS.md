@@ -839,7 +839,8 @@ redrawn under its own clip in one frame and sent on its own, near ones merged, a
 48 frames a second.
 
 **Unchanged frames aren't drawn.** At rest the OS draws a frame first as a probe (each drawing call only hashes what it
-would draw) and skips it when it equals what the panel shows: nothing is drawn or sent. So draw must be a function of
+would draw) and skips it when it equals what the panel shows: nothing is drawn or sent. When a small part changed, only
+that part is drawn again and sent (design/os/performance.md, "Only what changed"). So draw must be a function of
 your state: don't count frames or advance animations in `draw` (do it in `step` or `on_frame`, which run every frame),
 and expect `draw` to be called twice in a frame that changes after a rest.
 

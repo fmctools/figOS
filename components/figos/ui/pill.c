@@ -190,8 +190,9 @@ static void vseg_fill(vseg_t *v, const fig_xf_t *f, fig_color_t c, float a)
     v->k = f->k; v->ox = C + f->tx - C * f->k; v->oy = C + f->ty - C * f->k;
     const float g[] = { v->y0, v->y1, v->bc, v->e, v->mirror, v->rd, v->dy, v->fil[0].r, v->fil[0].fy, v->fil[1].fy, v->b[0].rx, v->b[0].ry,
                         v->b[0].cy, v->b[1].x, v->k, v->ox, v->oy, c.r, c.g, c.b, a };
+    gfx_op(0, gfx_px(v->y0 * v->k + v->oy), FIG_W, gfx_px(v->y1 * v->k + v->oy));
     gfx_hash_f(141, g, sizeof g / sizeof g[0]);
-    if (gfx_probing()) return;
+    if (gfx_op_skip()) return;
     float y0 = v->y0 * v->k + v->oy, y1 = v->y1 * v->k + v->oy;
     if (v->concave) {
         v->seam = gfx_ref(roundf(gfx_px(v->bc * v->k + v->ox)));   // (a whole panel pixel: gfx.h)
@@ -245,8 +246,9 @@ static void hseg_fill(hseg_t *h, const fig_xf_t *f, fig_color_t c, float a)
 {
     h->k = f->k; h->ox = C + f->tx - C * f->k; h->oy = C + f->ty - C * f->k;
     const float g[] = { h->top, h->bot, h->xl, h->xr, h->e, h->rd, h->r, h->rest, h->k, h->ox, h->oy, c.r, c.g, c.b, a };
+    gfx_op(gfx_px(h->xl * h->k + h->ox), gfx_px(h->top * h->k + h->oy), gfx_px(h->xr * h->k + h->ox), gfx_px(h->bot * h->k + h->oy));
     gfx_hash_f(142, g, sizeof g / sizeof g[0]);
-    if (gfx_probing()) return;
+    if (gfx_op_skip()) return;
     shape_fill_rows(h->top * h->k + h->oy, h->bot * h->k + h->oy, hseg_rows, h, c, a);
 }
 
@@ -907,7 +909,7 @@ void fig_split(const fig_xf_t *f, float a, const fig_split_t *s)
     vseg_fillets(&v, 60);
     vseg_fill(&v, f, s->tone ? tones_of(th, s->tone, false).rest : th->surfaceContainer, a);
     if (!s->draw_card) return;
-    if (!splitRows || gfx_probing()) { if (gfx_probing()) s->draw_card(f, a); return; }
+    if (!splitRows) { if (gfx_probing()) s->draw_card(f, a); return; }
     // the card's rows on the panel (panel px: shape_clip_rows clips spans), each asked of the shape at its reference y
     int y0 = (int)ceilf(gfx_px(v.y0 * v.k + v.oy)), y1 = (int)floorf(gfx_px(v.y1 * v.k + v.oy));
     y0 = y0 < 0 ? 0 : y0; y1 = y1 > FIG_H ? FIG_H : y1;

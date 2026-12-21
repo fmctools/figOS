@@ -861,10 +861,12 @@ static void draw_hero(int fi, const fig_xf_t *f, float a)
         if (still) {
             // still: a token stands for it in the frame's hash, so an unchanged hero doesn't make every frame new
             const float v[6] = { x0, y0, x1, y1, a, (float)(heroVer & 0xFFFFFF) };
+            gfx_op(gfx_px(x0), gfx_px(y0), gfx_px(x1), gfx_px(y1));
             gfx_hash_f(140, v, 6);
             gfx_hash_bytes(&app, sizeof app);                       // (the user may give the box to another app)
+            bool skip = gfx_op_skip();
             gfx_hash_hold(true);
-            if (!gfx_probing()) H->draw(f, a, HERO_X, HERO_Y, HERO_W, HERO_H);
+            if (!skip) H->draw(f, a, HERO_X, HERO_Y, HERO_W, HERO_H);
             gfx_hash_hold(false);
         } else H->draw(f, a, HERO_X, HERO_Y, HERO_W, HERO_H);
         FIG_SEM(host_sem_box_pop());

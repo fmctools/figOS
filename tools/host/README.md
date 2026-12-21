@@ -109,16 +109,17 @@ build/figos-host run scenarios/p2-face.scn --out /tmp/f --dump-frame 120 --dump-
 `--check` fails the run when a frame starts with pixels left in the buffer after `gfx_begin` (something was drawn
 outside the rectangles gfx sends and clears; the first such frame is written as `stale-frameNNNN.png`), or when the
 firmware logs an error (`ESP_LOGE`). `--hashes FILE` writes a CRC of the panel for every frame. `--fresh` clears the
-whole buffer and resends the whole frame every frame. `-v` prints the firmware's logs.
+whole buffer and resends the whole frame every frame. `--whole` plays a board that shows whole buffers (the watch): the
+panel is the last buffer given, and a pixel that changed outside the area given with it is an error. `-v` prints the firmware's logs.
 
 ## Tests (`make test`, `test.sh`)
 
 1. Every scenario in `SCENARIOS` (default `scenarios/`) runs with `--check`. Each `shot` is compared with
    `GOLDEN/<scenario>__<shot>.png` (default `golden/`).
 2. When an extension makes a contact sheet (`figos-host sheet`), it is compared with `GOLDEN/sheet.png`.
-3. Damage tracking: every scenario runs twice, damage-limited and `--fresh`, and the panel's CRC must be the same
+3. Damage tracking: every scenario runs damage-limited and `--fresh`, then both again with `--whole`, and the panel's CRC must be the same
    after every frame. A panel built only from the bands gfx sends must equal a full render, in both buffers. When a
-   frame differs, the first one is written from both runs (`build/out/damage-<scenario>/`) with a diff.
+   frame differs, the first one is written from both runs (`build/out/damage-<scenario>-limited/`, `-whole/`) with a diff.
 
 4. Mistakes the harness must catch (`mistakes/*.scn`): each plants one mistake through the fixture's `console mistake
    WHAT` and must fail with the exit code and the words its `# expect-exit N` and `# expect-text WORDS` lines give.

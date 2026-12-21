@@ -31,7 +31,13 @@
 typedef struct { int x0, y0, x1, y1; } rect_t;
 static uint8_t *fbs[2], *fb;
 static int cur;                          // the frame being drawn
-static bool board_frames;               // the board shows whole frames itself (board_lcd_frame): it may post them whole
+// The board shows whole frames itself (board_lcd_frame), and may read all of one: it isn't cleared once sent but when it's
+// drawn again, and a retained frame is drawn over what the panel shows (keep), so what's posted is always whole.
+static bool board_frames;               // (set by the first send: known from the third frame on, see gfx_retain_ok)
+static bool keep_next, keep;
+static rect_t last_r;                   // what the last frame changed on the panel
+static rect_t redone;                   // what gfx_begin changed of this frame: posted too
+static int begun;                       // frames, to 2
 static rect_t drawn[2];                  // what each frame has drawn on it (cleared before it's drawn again)
 static rect_t now;
 #define RAW_N 8
@@ -206,12 +212,9 @@ static void send_frame(uint8_t *f, rect_t r)
     if (y1 > FIG_H) y1 = FIG_H & ~1;
     if (x0 >= x1 || y0 >= y1) return;
     int64_t tf = esp_timer_get_time();
-    if (board_lcd_frame(f, x0, y0, x1, y1)) {            // the board shows the frame as it is: only the clear is ours
+    if (board_lcd_frame(f, x0, y0, x1, y1)) {            // the board shows the frame as it is (gfx_begin clears it)
         board_frames = true;
-        int64_t tc = esp_timer_get_time();
-        for (int y = y0; y < y1; y++) memset(f + (y * FIG_W + x0) * 3, 0, (x1 - x0) * 3);
-        int64_t td = esp_timer_get_time();
-        st.draw += tc - tf; st.clear += td - tc; st.bands++; st.wire_px += (x1 - x0) * (y1 - y0);
+        st.draw += esp_timer_get_time() - tf; st.bands++; st.wire_px += (x1 - x0) * (y1 - y0);
         return;
     }
     int k = 0;
@@ -409,6 +412,15 @@ static void sender(void *arg)
     }
 }
 
+// What changed, by tiles (gfx.h, gfx_op): the frame's hash again for each of TN × TN tiles, each of only the calls whose
+// box reaches it. Two frames' tiles compared say where they differ, and only that is drawn and sent (gfx_damage).
+#define TN GFX_DAMAGE_MAX
+typedef struct { uint32_t t[TN * TN], wide; } tiles_t;   // wide: what was hashed with no box, so it may be anywhere
+static tiles_t *tiles;                   // [2], PSRAM: the panel's frame's (tl_panel) and this pass's
+static int tl_panel;
+static bool tl_valid;                    // the panel's tiles describe what it shows
+static bool tl_no;                       // this pass drew part of itself under a clip of its own (nav's rows): no tiles
+
 void gfx_init(void)
 {
     for (int i = 0; i < 2; i++) {
@@ -422,6 +434,7 @@ void gfx_init(void)
     stp = heap_caps_calloc(1, sizeof *stp, MALLOC_CAP_SPIRAM);
     if (!stp) stp = calloc(1, sizeof *stp);
     tables_init();
+    tiles = heap_caps_calloc(2, sizeof *tiles, MALLOC_CAP_SPIRAM);   // (no room: whole frames)
 #ifndef HOST
     char tv[4] = "";
     if (settings_get("te", tv, sizeof tv) && tv[0] == '0') gfx_te_mode = 0;
@@ -454,7 +467,7 @@ void gfx__frame_clip_set_px(int x0, int y0, int x1, int y1)
     fc = (rect_t){ x0 < 0 ? 0 : x0, y0 < 0 ? 0 : y0, x1 > FIG_W ? FIG_W : x1, y1 > FIG_H ? FIG_H : y1 };
     if (fc.x1 < fc.x0) fc.x1 = fc.x0;
     if (fc.y1 < fc.y0) fc.y1 = fc.y0;
-    fc_on = true;
+    fc_on = tl_no = true;
     shape__clip_apply();
 }
 void gfx_frame_clip_off(void) { fc_on = false; shape__clip_apply(); }
@@ -475,12 +488,15 @@ bool gfx_frame_clip_get(int *x0, int *y0, int *x1, int *y1)
 #endif
 }
 void gfx_retain(void) { if (fc_on || nreg) retain = true; }
+void gfx_retain_next(void) { keep_next = true; }
+static void clear_rect(rect_t r);
 /// The frame clip now is one of this retained frame's regions (os.c: a screen's moving parts, .moving_boxes): each is
-/// drawn under its own clip, and gfx_end sends each on its own (the panel keeps what's between them).
+/// drawn under its own clip, after this, and gfx_end sends each on its own (the panel keeps what's between them).
 void gfx_frame_region(void)
 {
     if (!regs) regs = heap_caps_calloc(GFX_REGIONS, sizeof(rect_t), MALLOC_CAP_SPIRAM);
     if (regs && fc_on && nreg < GFX_REGIONS) regs[nreg++] = fc;
+    if (keep) clear_rect(fc);
 }
 
 // ----- the frame's hash (gfx.h, "unchanged frames are not drawn or sent") -----
@@ -495,7 +511,65 @@ volatile int gfx_skipped;
 bool gfx_skip_off;
 
 static bool hz_hold;                     // gfx_hash_hold: a token stands for what's drawn now
-static inline void hz_word(uint32_t w) { hz = (hz ^ w) * 16777619u; hz ^= hz >> 15; }
+
+static bool tl_commit;                   // the frame being drawn is a gfx_damage's: its hash and tiles are its probe's
+static uint32_t probe_hz;
+static bool op_on;                       // between gfx_op and gfx_op_skip
+static rect_t op_r;                      // its box
+static uint32_t op_h, st_h[GFX_STATES];  // its hash; the clips' it's drawn under
+static int st_on = -1;
+
+static inline uint32_t mix(uint32_t h, uint32_t w) { h = (h ^ w) * 16777619u; return h ^ h >> 15; }
+static inline void hz_word(uint32_t w)
+{
+    if (op_on) { op_h = mix(op_h, w); return; }
+    hz = mix(hz, w);
+    if (st_on >= 0) st_h[st_on] = mix(st_h[st_on], w);
+    else if (tiles) { uint32_t *q = &tiles[tl_panel ^ 1].wide; *q = mix(*q, w); }
+}
+void gfx_state(int which)
+{
+    if (hz_hold) return;
+    st_on = which;
+    if (st_on >= 0) st_h[st_on] = 0;
+}
+void gfx_op(float x0, float y0, float x1, float y1)
+{
+    // three pixels more each side: antialiasing, and what rounds outward (NaN: that side's edge)
+    const float lo = -8, hx = FIG_W + 8, hy = FIG_H + 8;
+    op_r.x0 = (int)(x0 > lo ? x0 < hx ? x0 : hx : lo) - 3; op_r.y0 = (int)(y0 > lo ? y0 < hy ? y0 : hy : lo) - 3;
+    op_r.x1 = (int)(x1 < hx ? x1 > lo ? x1 : lo : hx) + 4; op_r.y1 = (int)(y1 < hy ? y1 > lo ? y1 : lo : hy) + 4;
+    op_h = 2166136261u;
+    op_on = true;
+}
+bool gfx_op_skip(void)
+{
+    if (!op_on) return probing;
+    op_on = false;
+    if (!hz_hold) {
+        uint32_t h = op_h;
+        hz = mix(hz, h);
+        if (tiles) {
+            for (int i = 0; i < GFX_STATES; i++) h = mix(h, st_h[i]);
+            int x0 = op_r.x0 < 0 ? 0 : op_r.x0, y0 = op_r.y0 < 0 ? 0 : op_r.y0;
+            int x1 = op_r.x1 > FIG_W ? FIG_W : op_r.x1, y1 = op_r.y1 > FIG_H ? FIG_H : op_r.y1;
+            if (x0 < x1 && y0 < y1) {
+                x0 = x0 * TN / FIG_W; x1 = (x1 - 1) * TN / FIG_W; y0 = y0 * TN / FIG_H; y1 = (y1 - 1) * TN / FIG_H;
+                for (int y = y0; y <= y1; y++) {
+                    uint32_t *q = tiles[tl_panel ^ 1].t + y * TN;
+                    for (int x = x0; x <= x1; x++) q[x] = mix(q[x], h);
+                }
+            }
+        }
+    }
+    return probing || (fc_on && (op_r.x1 <= fc.x0 || op_r.x0 >= fc.x1 || op_r.y1 <= fc.y0 || op_r.y0 >= fc.y1));
+}
+static void pass_begin(void)             // a pass of drawing, probe or not, hashes from nothing
+{
+    hz = 2166136261u; hz_dirty = tl_no = op_on = false; st_on = -1;
+    memset(st_h, 0, sizeof st_h);
+    if (tiles) memset(&tiles[tl_panel ^ 1], 0, sizeof *tiles);
+}
 void gfx_hash_hold(bool on) { hz_hold = on; }
 void gfx_hash_f(int tag, const float *v, int n)
 {
@@ -507,14 +581,14 @@ void gfx_hash_bytes(const void *p, size_t n)
 {
     if (hz_hold) return;
     const uint8_t *b = p;
-    uint32_t h = hz;
+    uint32_t h = 2166136261u;
     for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 16777619u;
-    hz = h ^ (uint32_t)n;
+    hz_word(h ^ (uint32_t)n);
 }
 void gfx_hash_dirty(void) { if (!hz_hold) hz_dirty = true; }
 bool gfx_probing(void) { return probing; }
 bool gfx_probe_worth(void) { return !gfx_skip_off && last_stable && panel_valid && !all && !gfx_want_snap; }
-bool gfx_retain_ok(void) { return !gfx_skip_off && panel_valid && !all && !gfx_want_snap && !board_frames; }
+bool gfx_retain_ok(void) { return !gfx_skip_off && panel_valid && !all && !gfx_want_snap && begun >= 2; }
 uint32_t gfx_probe_hash(bool *dirty)
 {
     probing = false;
@@ -528,7 +602,7 @@ static void clip_reset(void)   // every pass starts unclipped
     cov_ry0 = 0; cov_ry1 = FIG_REF_H;
 #endif
 }
-void gfx_probe_begin(void) { probing = true; clip_reset(); hz = 2166136261u; hz_dirty = false; }
+void gfx_probe_begin(void) { probing = true; clip_reset(); pass_begin(); }
 bool gfx_probe_end(void)
 {
     probing = false;
@@ -536,6 +610,28 @@ bool gfx_probe_end(void)
     if (!same) last_stable = false;
     return same;
 }
+bool gfx_damage_worth(void) { return tiles && tl_valid && gfx_retain_ok(); }
+int gfx_damage(int r[GFX_DAMAGE_MAX][4])
+{
+    probing = false;
+    const tiles_t *was = &tiles[tl_panel], *is = &tiles[tl_panel ^ 1];
+    if (hz_dirty || tl_no || was->wide != is->wide) return -1;
+    #define EDGE(i, size) (((i) * (size) + TN - 1) / TN)      // the tile's first pixel (gfx_op_skip's x · TN / FIG_W)
+    int n = 0;
+    for (int y = 0; y < TN; y++) {
+        int a = TN, b = -1;
+        for (int x = 0; x < TN; x++) if (was->t[y * TN + x] != is->t[y * TN + x]) { if (x < a) a = x; b = x; }
+        if (b < 0) continue;
+        r[n][0] = (int)floorf(gfx_ref(EDGE(a, FIG_W))); r[n][2] = (int)ceilf(gfx_ref(EDGE(b + 1, FIG_W)));
+        r[n][1] = (int)floorf(gfx_ref(EDGE(y, FIG_H))); r[n][3] = (int)ceilf(gfx_ref(EDGE(y + 1, FIG_H)));
+        n++;
+    }
+    #undef EDGE
+    probe_hz = hz;
+    if (!n) { last_stable = hz == panel_hash; panel_hash = hz; tl_panel ^= 1; }   // (not stable: something moves, unseen)
+    return n;
+}
+void gfx_damage_commit(void) { tl_commit = true; tl_panel ^= 1; }
 void gfx_skip(void) { gfx_skipped++; }
 bool gfx_wait_idle(int ms)
 {
@@ -661,6 +757,17 @@ void gfx_snap_blit(float k, float tx, float ty, float a, float dcx, float dcy, f
     }
 }
 
+static void clear_rect(rect_t r)
+{
+    for (int y = r.y0; y < r.y1 && r.x0 < r.x1; y++) memset(fb + (y * FIG_W + r.x0) * 3, 0, (r.x1 - r.x0) * 3);
+}
+static rect_t join(rect_t a, rect_t b)
+{
+    if (a.x0 >= a.x1) return b;
+    if (b.x0 >= b.x1) return a;
+    return (rect_t){ a.x0 < b.x0 ? a.x0 : b.x0, a.y0 < b.y0 ? a.y0 : b.y0, a.x1 > b.x1 ? a.x1 : b.x1, a.y1 > b.y1 ? a.y1 : b.y1 };
+}
+
 void gfx_begin(void)
 {
     // sent, so it can be drawn again (never more than a few ms; if the panel ever stops answering, say so and draw on)
@@ -675,11 +782,20 @@ void gfx_begin(void)
     gfx_begin_wait_us = t_begin - tw;
     fb = fbs[cur];
     // nothing to clear: the sender zeroed every row it sent, and what this buffer drew is inside what it sent
+    keep = keep_next && board_frames; keep_next = false;
+    redone = (rect_t){ 0, 0, 0, 0 };
+    if (keep) {                                          // the frame before last, brought up to the last
+        redone = last_r;
+        for (int y = redone.y0; y < redone.y1; y++) {
+            size_t o = (y * FIG_W + redone.x0) * 3;
+            memcpy(fb + o, fbs[cur ^ 1] + o, (redone.x1 - redone.x0) * 3);
+        }
+    } else if (board_frames) { redone = drawn[cur]; clear_rect(redone); }
     now = (rect_t){ FIG_W, FIG_H, 0, 0 };
     nraw = 0;
     fc_on = retain = false;
     clip_reset();
-    hz = 2166136261u; hz_dirty = false;
+    pass_begin();
 }
 
 void gfx_touch(int x0, int y0, int x1, int y1)
@@ -745,7 +861,7 @@ void gfx_end(void)
         // a retained frame (gfx_retain): it redrew its clip alone; that is what's sent, and the panel keeps the rest. A
         // writer that can't clip (a bitmap blit) may have drawn past it: those pixels are cleared here, unsent (the
         // panel already shows them as they are)
-        for (int k = 0; k < nraw; k++) {
+        for (int k = 0; k < nraw && !keep; k++) {
             rect_t q = raw[k];
             for (int y = q.y0; y < q.y1; y++) {
                 uint8_t *row = fb + y * FIG_W * 3;
@@ -766,7 +882,13 @@ void gfx_end(void)
     else r = (rect_t){ now.x0 < prev.x0 ? now.x0 : prev.x0, now.y0 < prev.y0 ? now.y0 : prev.y0,
                        now.x1 > prev.x1 ? now.x1 : prev.x1, now.y1 > prev.y1 ? now.y1 : prev.y1 };
     drawn[cur] = now;
+    last_r = r;
+    if (board_frames) r = join(r, redone);
+    if (begun < 2) begun++;
     // what the panel will show: stable when it's the frame it showed already (then the next frames are probed first)
+    if (tl_commit) { hz = probe_hz; tl_valid = !hz_dirty; }      // (drawn a region at a time: the probe saw all of it)
+    else { tl_valid = !hz_dirty && !tl_no; if (tiles) tl_panel ^= 1; }
+    tl_commit = false;
     last_stable = !hz_dirty && panel_valid && hz == panel_hash && !inval;
     panel_hash = hz; panel_valid = !hz_dirty;
     { extern volatile int64_t text_raster_us; extern volatile int text_raster_n;
@@ -779,7 +901,7 @@ void gfx_end(void)
       st.px += (int64_t)(r.x1 - r.x0) * (r.y1 - r.y0); }
     if (gfx_want_snap) { gfx_want_snap = false; snap_take(); }
     send_t job = { cur, r, gfx_mark_t0, 0 };
-    if (retain && nreg && r.x0 == fc.x0 && r.y0 == fc.y0 && r.x1 == fc.x1 && r.y1 == fc.y1) {   // (a retained frame of regions)
+    if (retain && nreg && !board_frames && r.x0 == fc.x0 && r.y0 == fc.y0 && r.x1 == fc.x1 && r.y1 == fc.y1) {   // (a retained frame of regions)
         job.nr = (int8_t)nreg;
         memcpy(job.rs, regs, sizeof regs[0] * nreg);
         int64_t px = 0;
@@ -798,23 +920,23 @@ void gfx_end(void)
 void gfx_over(int x, int y, float r, float g, float b, float a)
 {
     if ((unsigned)x >= FIG_W || (unsigned)y >= FIG_H || !(a > 0)) return;
-    { float v[6] = { (float)x, (float)y, r, g, b, a }; gfx_hash_f(2, v, 6); }
-    if (probing || (fc_on && (x < fc.x0 || x >= fc.x1 || y < fc.y0 || y >= fc.y1))) return;
+    { float v[6] = { (float)x, (float)y, r, g, b, a }; gfx_op(x, y, x, y); gfx_hash_f(2, v, 6); }
+    if (gfx_op_skip() || (fc_on && (x < fc.x0 || x >= fc.x1 || y < fc.y0 || y >= fc.y1))) return;
     shape_over_px(fb + (y * FIG_W + x) * 3, shape_u8(r), shape_u8(g), shape_u8(b), shape_u8(a));
 }
 
 void gfx_blend(int x, int y, fig_color_t c, float a)
 {
     if ((unsigned)x >= FIG_W || (unsigned)y >= FIG_H || !(a > 0)) return;
-    { float v[6] = { (float)x, (float)y, c.r, c.g, c.b, a }; gfx_hash_f(3, v, 6); }
-    if (probing || (fc_on && (x < fc.x0 || x >= fc.x1 || y < fc.y0 || y >= fc.y1))) return;
+    { float v[6] = { (float)x, (float)y, c.r, c.g, c.b, a }; gfx_op(x, y, x, y); gfx_hash_f(3, v, 6); }
+    if (gfx_op_skip() || (fc_on && (x < fc.x0 || x >= fc.x1 || y < fc.y0 || y >= fc.y1))) return;
     shape_blend_px(fb + (y * FIG_W + x) * 3, shape_u8(c.r), shape_u8(c.g), shape_u8(c.b), shape_u8(a));
 }
 
 
 void gfx_cov_clip(int y0, int y1)
 {
-    { float v[2] = { (float)y0, (float)y1 }; gfx_hash_f(4, v, 2); }
+    { float v[2] = { (float)y0, (float)y1 }; gfx_state(GFX_STATE_COV); gfx_hash_f(4, v, 2); gfx_state(-1); }
 #if GFX_SCALED
     cov_ry0 = y0 < 0 ? 0 : y0; cov_ry1 = y1 > FIG_REF_H ? FIG_REF_H : y1;
     y0 = (int)floorf(gfx_px(y0)); y1 = (int)ceilf(gfx_px(y1));
@@ -825,7 +947,7 @@ void gfx_cov_clip(int y0, int y1)
 void gfx__cov_clip_px(int *y0, int *y1) { *y0 = cov_y0; *y1 = cov_y1; }
 void gfx__cov_clip_set_px(int y0, int y1)
 {
-    { float v[2] = { (float)y0, (float)y1 }; gfx_hash_f(4, v, 2); }
+    { float v[2] = { (float)y0, (float)y1 }; gfx_state(GFX_STATE_COV); gfx_hash_f(4, v, 2); gfx_state(-1); }
     cov_y0 = y0 < 0 ? 0 : y0;
     cov_y1 = y1 > FIG_H ? FIG_H : y1;
 }
@@ -891,8 +1013,8 @@ void gfx_rgba_row(int x, int y, const uint8_t *px, int n, int alpha)
 void gfx_scale_row(int y, int x0, int x1, int k)
 {
     if ((unsigned)y >= FIG_H || k >= 256) return;
-    { float v[4] = { (float)y, (float)x0, (float)x1, (float)k }; gfx_hash_f(1, v, 4); }
-    if (probing) return;
+    { float v[4] = { (float)y, (float)x0, (float)x1, (float)k }; gfx_op(x0, y, x1, y); gfx_hash_f(1, v, 4); }
+    if (gfx_op_skip()) return;
     if (x0 < 0) x0 = 0;
     if (x1 > FIG_W) x1 = FIG_W;
     if (fc_on) {

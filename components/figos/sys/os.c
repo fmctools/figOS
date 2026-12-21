@@ -10,6 +10,7 @@
 
 #include "fig_os.h"
 #include "fig_hw.h"
+#include "sem.h"
 #include "board.h"
 #include "fig_link_int.h"
 #include "fig_store_int.h"
@@ -646,6 +647,71 @@ static bool moving_part_now(int box[4])
     return box[0] < box[2] && box[1] < box[3];
 }
 
+static void join_regions(int r[][4], int i, int j, int *nr)
+{
+    if (r[j][0] < r[i][0]) r[i][0] = r[j][0];
+    if (r[j][1] < r[i][1]) r[i][1] = r[j][1];
+    if (r[j][2] > r[i][2]) r[i][2] = r[j][2];
+    if (r[j][3] > r[i][3]) r[i][3] = r[j][3];
+    memmove(r[j], r[--*nr], sizeof r[j]);
+}
+/// Regions to redraw (reference px), any that touch merged (a pixel is drawn once a frame), to 3 at most (each costs a
+/// pass of the drawing): then the pair whose union adds the least area merges too. How many are left.
+static int merge_regions(int r[][4], int nr)
+{
+    for (;;) {
+        int bi = -1, bj = 0; long best = -1;
+        for (int i = 0; i < nr; i++) for (int j = i + 1; j < nr; j++) {
+            if (r[i][0] <= r[j][2] + 24 && r[j][0] <= r[i][2] + 24 && r[i][1] <= r[j][3] + 24 && r[j][1] <= r[i][3] + 24) { bi = i; bj = j; best = 0; i = nr; break; }
+            if (nr <= 3) continue;
+            int x0 = r[i][0] < r[j][0] ? r[i][0] : r[j][0], y0 = r[i][1] < r[j][1] ? r[i][1] : r[j][1];
+            int x1 = r[i][2] > r[j][2] ? r[i][2] : r[j][2], y1 = r[i][3] > r[j][3] ? r[i][3] : r[j][3];
+            long add = (long)(x1 - x0) * (y1 - y0) - (long)(r[i][2] - r[i][0]) * (r[i][3] - r[i][1]) - (long)(r[j][2] - r[j][0]) * (r[j][3] - r[j][1]);
+            if (best < 0 || add < best) { best = add; bi = i; bj = j; }
+        }
+        if (bi < 0) return nr;
+        join_regions(r, bi, bj, &nr);
+    }
+}
+/// One frame: each region drawn under its own clip, then sent region by region (the panel keeps the rest).
+static void draw_regions(int r[][4], int nr)
+{
+    phase = "begin (waiting for the frame to be sent)";
+    gfx_retain_next();
+    gfx_begin();
+    phase = "draw";
+    for (int i = 0; i < nr; i++) {
+        gfx_frame_clip(r[i][0], r[i][1], r[i][2], r[i][3]);
+        gfx_frame_region();
+        FIG_SEM(host_sem_frame_begin());         // (each pass draws all of it: the simulator's tree is the last one's)
+        draw_all();
+    }
+    gfx_retain(); fig__retained_frames++;
+    phase = "end (queueing the frame)";
+    gfx_end();
+}
+
+/// What changed since the panel's frame, wherever it is, drawn and sent alone (gfx.h, gfx_damage): a probe of the whole
+/// frame says where. False: draw all of it. probed: the pass just made was that probe.
+static bool draw_damage(bool probed)
+{
+    if (!gfx_damage_worth()) return false;
+    if (!probed) {
+        phase = "probe (what changed)";
+        gfx_probe_begin();
+        draw_all();
+    }
+    int r[GFX_DAMAGE_MAX][4], n = gfx_damage(r);
+    if (n == 0) { gfx_skip(); skippedLast = true; return true; }
+    if (n > 0) n = merge_regions(r, n);
+    long area = 0;
+    for (int i = 0; i < n; i++) area += (long)(r[i][2] - r[i][0]) * (r[i][3] - r[i][1]);
+    if (n < 0 || area > (long)FIG_REF_W * FIG_REF_H * 6 / 10) return false;
+    gfx_damage_commit();
+    draw_regions(r, n);
+    return true;
+}
+
 /// With the screen off: whether an app's on_frame runs now (it has an ongoing activity, once a second; or the time it
 /// asked for with fig_wake_at has come).
 static bool background_due(int i, double fn)
@@ -756,11 +822,13 @@ static void frame(float dt, double tn)
     if (locked) { gfx_skip(); skippedLast = true; return; }   // nothing drawn or sent while the screen is off
     // unchanged frames: when the last frame drawn was the one before it again, draw this one as a probe first (only the
     // hash of what it would draw); the same as the panel shows: nothing is drawn or sent (gfx.h)
+    bool probed = false;
     if (!edge && gfx_probe_worth()) {
         phase = "probe";
         gfx_probe_begin();
         draw_all();
         if (gfx_probe_end()) { gfx_skip(); skippedLast = true; return; }
+        probed = true;
     }
     // a screen's moving part (API 1.9, nav.h draw_moving): when nothing but it changed since the last frame (the frame
     // without it hashes the same), only its box now and last frame's are drawn and sent; the panel keeps the rest
@@ -790,50 +858,13 @@ static void frame(float dt, double tn)
         int r[2 * FIG_MOVING_MAX][4], nr = 0, pad = 2;
         for (int i = 0; i < nb; i++) { r[nr][0] = mb[i][0] - pad; r[nr][1] = mb[i][1] - pad; r[nr][2] = mb[i][2] + pad; r[nr][3] = mb[i][3] + pad; nr++; }
         for (int i = 0; i < nLast; i++) { r[nr][0] = lastBox[i][0] - pad; r[nr][1] = lastBox[i][1] - pad; r[nr][2] = lastBox[i][2] + pad; r[nr][3] = lastBox[i][3] + pad; nr++; }
-        for (bool merged = true; merged;) {
-            merged = false;
-            for (int i = 0; i < nr && !merged; i++)
-                for (int j = i + 1; j < nr && !merged; j++)
-                    if (r[i][0] <= r[j][2] + 24 && r[j][0] <= r[i][2] + 24 && r[i][1] <= r[j][3] + 24 && r[j][1] <= r[i][3] + 24) {
-                        if (r[j][0] < r[i][0]) r[i][0] = r[j][0];
-                        if (r[j][1] < r[i][1]) r[i][1] = r[j][1];
-                        if (r[j][2] > r[i][2]) r[i][2] = r[j][2];
-                        if (r[j][3] > r[i][3]) r[i][3] = r[j][3];
-                        memcpy(r[j], r[--nr], sizeof r[j]);
-                        merged = true;
-                    }
-        }
-        // at most 3 (each costs a pass of the drawing): the pair whose union adds the least area merges, until 3
-        while (nr > 3) {
-            int bi = 0, bj = 1; long best = -1;
-            for (int i = 0; i < nr; i++) for (int j = i + 1; j < nr; j++) {
-                int x0 = r[i][0] < r[j][0] ? r[i][0] : r[j][0], y0 = r[i][1] < r[j][1] ? r[i][1] : r[j][1];
-                int x1 = r[i][2] > r[j][2] ? r[i][2] : r[j][2], y1 = r[i][3] > r[j][3] ? r[i][3] : r[j][3];
-                long add = (long)(x1 - x0) * (y1 - y0) - (long)(r[i][2] - r[i][0]) * (r[i][3] - r[i][1]) - (long)(r[j][2] - r[j][0]) * (r[j][3] - r[j][1]);
-                if (best < 0 || add < best) { best = add; bi = i; bj = j; }
-            }
-            if (r[bj][0] < r[bi][0]) r[bi][0] = r[bj][0];
-            if (r[bj][1] < r[bi][1]) r[bi][1] = r[bj][1];
-            if (r[bj][2] > r[bi][2]) r[bi][2] = r[bj][2];
-            if (r[bj][3] > r[bi][3]) r[bi][3] = r[bj][3];
-            memcpy(r[bj], r[--nr], sizeof r[bj]);
-        }
+        nr = merge_regions(r, nr);
         memcpy(lastBox, mb, sizeof mb[0] * nb); nLast = nb;
-        // one frame: each region drawn under its own clip, then sent region by region (the panel keeps the rest)
-        phase = "begin (waiting for the frame to be sent)";
-        gfx_begin();
-        phase = "draw";
-        for (int i = 0; i < nr; i++) {
-            gfx_frame_clip(r[i][0], r[i][1], r[i][2], r[i][3]);
-            draw_all();
-            gfx_frame_region();
-        }
-        gfx_retain(); fig__retained_frames++;
-        phase = "end (queueing the frame)";
-        gfx_end();
+        draw_regions(r, nr);
         return;
     }
     if (part) { memcpy(lastBox, mb, sizeof mb[0] * nb); nLast = nb; }
+    if (draw_damage(probed && !part)) return;
     phase = "begin (waiting for the frame to be sent)";
     gfx_begin();
     phase = "draw";

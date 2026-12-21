@@ -141,8 +141,9 @@ static void wheel_shape(const fig_xf_t *f, int side, fig_color_t c, float a)
     const float R = RHO + 44, G = CC - 1, sg = side ? 1.0f : -1.0f;
     lens_t l = { FIG_X(f, CC), FIG_Y(f, CC), G * f->k, FIG_X(f, CC + sg * DX), R * f->k };
     const float h[] = { l.gx, l.gy, l.gr, l.wx, l.wr, c.r, c.g, c.b, a };
+    gfx_op(gfx_px(fmaxf(l.gx - l.gr, l.wx - l.wr)), gfx_px(l.gy - l.gr), gfx_px(fminf(l.gx + l.gr, l.wx + l.wr)), gfx_px(l.gy + l.gr));
     gfx_hash_f(152, h, sizeof h / sizeof h[0]);
-    if (gfx_probing()) return;
+    if (gfx_op_skip()) return;
     shape_fill_rows(l.gy - l.gr - 1, l.gy + l.gr + 1, lens_rows, &l, c, a);
 }
 

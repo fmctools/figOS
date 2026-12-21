@@ -13,6 +13,7 @@
 #include "console.h"
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
+#include "esp_log.h"
 #include "gfx.h"
 #include "host.h"
 #include "freertos/FreeRTOS.h"
@@ -39,9 +40,34 @@ esp_err_t esp_lcd_panel_draw_bitmap(esp_lcd_panel_handle_t p, int x0, int y0, in
     const uint16_t *s = data;
     for (int y = y0; y < y1; y++)
         for (int x = x0; x < x1; x++, s++) host_panel[y * FIG_W + x] = (uint16_t)((*s >> 8) | (*s << 8));   // bytes swapped on the wire
+    host_sent(x0, y0, x1, y1);
     host_panel_bands++;
     host_panel_px += (x1 - x0) * (y1 - y0);
     return ESP_OK;
+}
+
+// --whole: a board that shows the frame itself (board_lcd_frame, as the CMF Watch Pro 2), and reads all of it, not only
+// the area it was given: every frame's buffer must then be the whole picture. A pixel that changed outside the area is an
+// error too: a board that takes only the area would miss it.
+bool host_whole;
+bool board_lcd_frame(const uint8_t *f, int x0, int y0, int x1, int y1)
+{
+    if (!host_whole) return false;
+    int bad = 0;
+    for (int y = 0; y < FIG_H; y++) {
+        uint16_t row[FIG_W];
+        gfx__conv_row(f + y * FIG_W * 3, row, FIG_W, 0, y);
+        for (int x = 0; x < FIG_W; x++) {
+            uint16_t v = (uint16_t)((row[x] >> 8) | (row[x] << 8));
+            if (v != host_panel[y * FIG_W + x] && (x < x0 || x >= x1 || y < y0 || y >= y1)) bad++;
+            host_panel[y * FIG_W + x] = v;
+        }
+    }
+    if (bad) ESP_LOGE("host", "%d px changed outside the area sent (%d,%d %d,%d)", bad, x0, y0, x1, y1);
+    host_sent(0, 0, FIG_W, FIG_H);
+    host_panel_bands++;
+    host_panel_px += (x1 - x0) * (y1 - y0);
+    return true;
 }
 
 esp_err_t esp_lcd_panel_io_tx_param(esp_lcd_panel_io_handle_t io, int cmd, const void *param, size_t size)

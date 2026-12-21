@@ -134,6 +134,17 @@ static bool sample_row(const place_t *P, const cols_t *C, int q, int x0, uint8_t
     return any != 0;
 }
 
+/// The inclusive box [x0, x1] × [y0, y1] cut to the frame clip (gfx.h).
+static void frame_clip(int *x0, int *y0, int *x1, int *y1)
+{
+    int a, b, c, d;
+    if (!gfx__frame_clip_px(&a, &b, &c, &d)) return;
+    if (*x0 < a) *x0 = a;
+    if (*y0 < b) *y0 = b;
+    if (*x1 > c - 1) *x1 = c - 1;
+    if (*y1 > d - 1) *y1 = d - 1;
+}
+
 // The picture over the disc in one pass: each pixel of the masks' box gets the disc's colour with the glyph's then the
 // accent's over it, written once. The disc is already there (drawn at alpha a over what was under it), so at alpha
 // a < 1 the pixel moves by (colour − disc) · a, which is exactly the icon at alpha a over what was under it.
@@ -152,8 +163,10 @@ static void picture_draw(const fig_icon_masks_t *m, float bx, float by, float s,
     if (q0 < cy0) q0 = cy0;
     if (q1 > cy1 - 1) q1 = cy1 - 1;
     int n = p1 - p0 + 1;
-    if (p0 > p1 || q0 > q1 || n > 256) return;
-    gfx_touch(p0, q0, p1 + 1, q1 + 1);
+    int c0 = p0, c1 = p1;                                 // of them, the frame clip's (the columns still step from p0)
+    frame_clip(&c0, &q0, &c1, &q1);
+    if (c0 > c1 || q0 > q1 || n > 256) return;
+    gfx_touch(c0, q0, c1 + 1, q1 + 1);
     const int dr = disc >> 16 & 255, dg = disc >> 8 & 255, db = disc & 255;
     const int gr = gc >> 16 & 255, gg = gc >> 8 & 255, gb = gc & 255;
     const int ar = ac >> 16 & 255, ag = ac >> 8 & 255, ab = ac & 255;
@@ -173,6 +186,8 @@ static void picture_draw(const fig_icon_masks_t *m, float bx, float by, float s,
         if (!anyg && !anya) continue;
         int i0 = anyg ? gl : al, i1 = anyg ? gh : ah;
         if (anya && anyg) { if (al < i0) i0 = al; if (ah > i1) i1 = ah; }
+        if (i0 < c0 - p0) i0 = c0 - p0;
+        if (i1 > c1 - p0) i1 = c1 - p0;
         uint8_t *px = fb + (q * FIG_W + p0 + i0) * 3;
         for (int i = i0; i <= i1; i++, px += 3) {
             int kg = anyg ? cg[i] : 0, ka = anya ? ca[i] : 0;
@@ -211,8 +226,10 @@ static void colour_draw(const fig_app_icon_t *ic, const fig_icon_image_t *im, fl
     if (q0 < cy0) q0 = cy0;
     if (q1 > cy1 - 1) q1 = cy1 - 1;
     const int n = p1 - p0 + 1;
-    if (p0 > p1 || q0 > q1 || n > 256) return;
-    gfx_touch(p0, q0, p1 + 1, q1 + 1);
+    int c0 = p0, c1 = p1;                                 // of them, the frame clip's (the columns still step from p0)
+    frame_clip(&c0, &q0, &c1, &q1);
+    if (c0 > c1 || q0 > q1 || n > 256) return;
+    gfx_touch(c0, q0, c1 + 1, q1 + 1);
     // the palette, dimmed once per draw (not per pixel)
     uint32_t *dp = S->dp;
     const uint32_t *pal = ic->pal;
@@ -246,6 +263,8 @@ static void colour_draw(const fig_app_icon_t *ic, const fig_icon_image_t *im, fl
             while (i0 <= i1 && Cp->sx[i0] < f - 1) i0++;
             while (i1 >= i0 && Cp->sx[i1] > l) i1--;
         }
+        if (i0 < c0 - p0) i0 = c0 - p0;
+        if (i1 > c1 - p0) i1 = c1 - p0;
         uint8_t *px = fb + (q * FIG_W + p0 + i0) * 3;
         const uint32_t iy = 256 - wy;
         for (int i = i0; i <= i1; i++, px += 3) {
@@ -293,8 +312,9 @@ static void flat_draw(const fig_xf_t *f, float a, const fig_app_icon_t *ic, floa
     {   // the frame's hash for the masks (the disc hashes itself)
         uintptr_t p = (uintptr_t)ic;
         const float v[7] = { (float)(p & 0xFFFFFF), (float)(p >> 24), X, Y, s, (float)A, (float)D };
+        gfx_op(gfx_px(X - s / 2), gfx_px(Y - s / 2), gfx_px(X + s / 2), gfx_px(Y + s / 2));
         gfx_hash_f(141, v, 7);
-        if (gfx_probing()) return;
+        if (gfx_op_skip()) return;
     }
 #if GFX_SCALED
     // the masks are drawn on the panel: the disc's box in panel px (the disc above maps itself)
@@ -336,8 +356,9 @@ bool fig_app_icon_art(const fig_xf_t *f, float a, const fig_app_icon_t *ic, floa
     {   // the frame's hash (gfx.h)
         uintptr_t p = (uintptr_t)ic;
         const float v[7] = { (float)(p & 0xFFFFFF), (float)(p >> 24), (float)x0, (float)y0, (float)s, (float)A, (float)D };
+        gfx_op(x0, y0, x0 + s, y0 + s);
         gfx_hash_f(140, v, 7);
-        if (gfx_probing()) return true;
+        if (gfx_op_skip()) return true;
     }
     // the pre-made size to sample: this size exactly, else the smallest above it (scaled down while drawing, bilinear in
     // 16.16 fixed point, premultiplied). No resampling into caches: the launcher's sphere asks for a new size for every
@@ -350,6 +371,11 @@ bool fig_app_icon_art(const fig_xf_t *f, float a, const fig_app_icon_t *ic, floa
     gfx__cov_clip_px(&cy0, &cy1);
     int i0 = x0 < 0 ? -x0 : 0, i1 = x0 + s > FIG_W ? FIG_W - x0 : s;
     int j0 = y0 < cy0 ? cy0 - y0 : 0, j1 = y0 + s > cy1 ? cy1 - y0 : s;
+    {
+        int a = x0 + i0, b = y0 + j0, c = x0 + i1 - 1, d = y0 + j1 - 1;
+        frame_clip(&a, &b, &c, &d);
+        i0 = a - x0; j0 = b - y0; i1 = c + 1 - x0; j1 = d + 1 - y0;
+    }
     if (i0 >= i1 || j0 >= j1) return true;
     gfx_touch(x0 + i0, y0 + j0, x0 + i1, y0 + j1);
     uint8_t *fb = gfx_rgb();

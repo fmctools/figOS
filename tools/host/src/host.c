@@ -1,6 +1,6 @@
 // figos-host: the firmware (figOS, its apps, main.c's app_main and the OS's frame loop) on the Mac.
 //
-//   figos-host run SCENARIO --out DIR [--seed N] [--check] [--fresh] [--hashes FILE] [--dump-frame K]...
+//   figos-host run SCENARIO --out DIR [--seed N] [--check] [--fresh] [--whole] [--hashes FILE] [--dump-frame K]...
 //   figos-host sheet --out FILE.png [--seed N]
 //   figos-host compare A.png B.png DIFF.png [--tol T] [--max FRACTION]
 //
@@ -8,7 +8,8 @@
 // moves the fake clock and the inputs. --check verifies, every frame, that the buffer about to be drawn is all black
 // after gfx_begin (nothing left from two frames back), and that the firmware logged no error.
 // --fresh clears the whole buffer and resends the whole frame every frame: the reference a damage-limited run must
-// match (tools/host/test.sh compares the two runs' --hashes).
+// match (tools/host/test.sh compares the two runs' --hashes). --whole: on a board that shows the frame's buffer itself
+// (board_host.c, board_lcd_frame).
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -65,7 +66,12 @@ static struct {
 static jmp_buf *bad_jmp;           // the simulator's commands: a bad line is an error reply, not an exit
 static char bad_msg[160];
 static int frame;
-static uint8_t last_rgb[NPX * 3];            // the frame as it was handed to gfx_end
+static uint8_t last_rgb[NPX * 3];            // what the panel shows, before RGB565 (host_sent: a frame may be only a part)
+static uint8_t end_rgb[NPX * 3];             // the frame as it was handed to gfx_end
+void host_sent(int x0, int y0, int x1, int y1)
+{
+    for (int y = y0; y < y1; y++) memcpy(last_rgb + (y * FIG_W + x0) * 3, end_rgb + (y * FIG_W + x0) * 3, (size_t)(x1 - x0) * 3);
+}
 static struct { int staleFrames, stalePx, firstStale; } chk = { .firstStale = -1 };
 static long sentPx;
 
@@ -141,13 +147,14 @@ static uint8_t *leds_image(const uint8_t *rgb, int *h)
     return im;
 }
 
+static int still;                             // frames skipped in a row, nothing moving
 // main.c is compiled with gfx_begin/gfx_end renamed to these: the real ones, plus the checks.
 void host_gfx_begin(void)
 {
     gfx_begin();
     uint8_t *fb = gfx_rgb();
     if (opt.fresh) { memset(fb, 0, NPX * 3); gfx_invalidate(); }
-    if (opt.check) {
+    if (opt.check && !host_whole) {
         int n = 0, x0 = FIG_W, y0 = FIG_H, x1 = -1, y1 = -1;
         for (int i = 0; i < NPX; i++)
             if (fb[i * 3] | fb[i * 3 + 1] | fb[i * 3 + 2]) {
@@ -180,10 +187,10 @@ void host_gfx_end(void)
     extern double host_sem_us;                    // (the semantics recorder's own time, taken out: sem.c)
     double drawUs = mono_us() - drawT0 - (host_sem_us - semUs0);   // the frame's drawing, on the Mac (the cost model scales it)
     if (drawUs < 0) drawUs = 0;
-    memcpy(last_rgb, gfx_rgb(), sizeof last_rgb);
+    memcpy(end_rgb, gfx_rgb(), sizeof end_rgb);
     int px0 = host_panel_px;
     host_sem_frame_end();
-    layoutDue = true;
+    layoutDue = true; still = 0;
     gfx_end();                                    // the sender (priority 6) runs right here and fills host_panel
     sentPx += host_panel_px - px0;
     frame++;
@@ -197,7 +204,8 @@ void host_gfx_end(void)
 // A frame the OS skipped (nothing changed: gfx.h): the panel keeps the last one; it still counts as a frame.
 void host_gfx_skip(void)
 {
-    layout_check();
+    still = gfx_probe_worth() ? still + 1 : 0;    // (no: something moves where the glass doesn't show it)
+    if (still >= 2) layout_check();               // (a motion can hold still for a frame)
     gfx_skip();
     frame++;
     frame_stats(0, 0);
@@ -1558,7 +1566,7 @@ static int cmd_compare(const char *pa, const char *pb, const char *pd, int tol, 
 int main(int argc, char **argv)
 {
     if (argc < 2) {
-        fprintf(stderr, "usage: figos-host run SCENARIO --out DIR [--seed N] [--check] [--fresh] [--hashes FILE] [--dump-frame K]\n"
+        fprintf(stderr, "usage: figos-host run SCENARIO --out DIR [--seed N] [--check] [--fresh] [--whole] [--hashes FILE] [--dump-frame K]\n"
                         "       figos-host sheet --out FILE.png [--seed N]\n"
                         "       figos-host compare A.png GOLDEN.png DIFF.png [--tol T] [--max FRACTION]\n"
                         "       figos-host sim [SCENARIO] [--out DIR] [--profile P.json] [--settings FILE] [--sim-opt headless|socket=PATH|zoom=Z]\n"
@@ -1575,6 +1583,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--seed") && i + 1 < argc) seed = strtoull(argv[++i], NULL, 10);
         else if (!strcmp(argv[i], "--check")) opt.check = true;
         else if (!strcmp(argv[i], "--fresh")) { opt.fresh = true; gfx_skip_off = true; }   // the reference: every frame drawn and sent
+        else if (!strcmp(argv[i], "--whole")) host_whole = true;
         else if (!strcmp(argv[i], "--hashes") && i + 1 < argc) opt.hashes = fopen(argv[++i], "w");
         else if (!strcmp(argv[i], "--dump-frame") && i + 1 < argc) { if (opt.ndump < 64) opt.dump[opt.ndump++] = atoi(argv[++i]); }
         else if (!strcmp(argv[i], "--tol") && i + 1 < argc) tol = atoi(argv[++i]);

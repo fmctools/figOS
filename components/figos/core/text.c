@@ -510,9 +510,11 @@ float fig_text_draw_n(const fig_text_style_t *st, float x, float y, const char *
     if (d.a == 0) return run(st, s, n, NULL, NULL);
     {   // the frame's hash (gfx.h): the style, the string, where, the colour
         const float v[10] = { st->font, st->size, st->line, st->tracking, x, (float)d.y, c.r, c.g, c.b, a };
+        const float w = run(st, s, n, NULL, NULL), em = st->size;
+        gfx_op(gfx_px(x - em / 2), gfx_px(y - 1.5f * em), gfx_px(x + w + em / 2), gfx_px(y + em));
         gfx_hash_f(70, v, 10);
         gfx_hash_bytes(s, n < 0 ? strlen(s) : strnlen(s, (size_t)n));
-        if (gfx_probing()) return run(st, s, n, NULL, NULL);
+        if (gfx_op_skip()) return w;
     }
 #if GFX_SCALED
     {   // reference px → the panel: the style and the pen at its scale, rasterised there (the width given back in reference px)
@@ -883,6 +885,13 @@ static bool probe_layer(int tag, const fig_text_layer_t *l, float x, float y, fl
 {
     const char *p = (const char *)l, *lo = (const char *)layers, *hi = lo + sizeof(layer_t) * LAYERS;
     uint32_t id;
+    float x0 = l->ox, y0 = l->oy, x1 = x0 + l->w, y1 = y0 + l->h, g = tag == 2 ? 1 : gfx_px(1);   // (tag 2: panel px)
+    for (int i = 0; i < l->nemoji; i++) {                       // (beside the coverage's box)
+        const struct fig__text_emoji *e = &l->emoji[i];
+        const float d = emoji_side(e->q) + 1;
+        x0 = fminf(x0, e->x); y0 = fminf(y0, e->y); x1 = fmaxf(x1, e->x + d); y1 = fmaxf(y1, e->y + d);
+    }
+    gfx_op((x + (x0 - 1) * k) * g, (y + (y0 - 1) * k) * g, (x + (x1 + 1) * k) * g, (y + (y1 + 1) * k) * g);
     if (layers && p >= lo && p < hi) {
         const layer_t *L = (const layer_t *)(p - offsetof(layer_t, pub));
         id = L->hash;
@@ -894,7 +903,7 @@ static bool probe_layer(int tag, const fig_text_layer_t *l, float x, float y, fl
     gfx_hash_f(60 + tag, v, 8);
     const float cv[3] = { c.r, c.g, c.b };
     gfx_hash_f(63, cv, 3);
-    return gfx_probing();
+    return gfx_op_skip();
 }
 
 /// A layer scaled by k about (x, y), in panel px: bilinear, 16.16 fixed point, any fraction of a pixel (no hashing).
@@ -913,13 +922,16 @@ static void layer_scaled_px(const fig_text_layer_t *l, float x, float y, float k
     if (dy0 < cy0) dy0 = cy0;
     if (dy1 > cy1) dy1 = cy1;
     if (dx0 >= dx1 || dy0 >= dy1) return;
-    gfx_touch(dx0, dy0, dx1, dy1);
+    int cx0 = dx0, ry0 = dy0, cx1 = dx1, ry1 = dy1;  // of them, the frame clip's (the steps still start at the bitmap's edge)
+    { int a, b, p, q; if (gfx__frame_clip_px(&a, &b, &p, &q)) { if (a > cx0) cx0 = a; if (b > ry0) ry0 = b; if (p < cx1) cx1 = p; if (q < ry1) ry1 = q; } }
+    if (cx0 >= cx1 || ry0 >= ry1) return;
+    gfx_touch(cx0, ry0, cx1, ry1);
     uint32_t col = rgb8(c);
     // source position of a destination pixel's centre, 16.16: s = (d + ½ − origin) / k − ½
     int32_t step = (int32_t)lroundf(65536.0f / k);
     int32_t sx0 = (int32_t)lroundf(((dx0 + 0.5f - fx0) / k - 0.5f) * 65536.0f);
     int32_t sy = (int32_t)lroundf(((dy0 + 0.5f - fy0) / k - 0.5f) * 65536.0f);
-    const int W = l->w, H = l->h, n = dx1 - dx0;
+    const int W = l->w, H = l->h, n = cx1 - dx0, n0 = cx0 - dx0;   // columns [n0, n) from dx0
     // the columns once for every row (the same source column and fraction down the bitmap); [ca, cb): the ones whose
     // two source columns are both inside it, which the inner loop reads without checks
     int ca = n, cb = 0;
@@ -927,15 +939,16 @@ static void layer_scaled_px(const fig_text_layer_t *l, float x, float y, float k
         int x0 = sx >> 16;
         col_x0[i] = (int16_t)(x0 < -2 ? -2 : x0 > W ? W : x0);
         col_fx[i] = (uint8_t)((sx >> 8) & 0xFF);
-        if (x0 >= 0 && x0 + 1 < W) { if (i < ca) ca = i; cb = i + 1; }
+        if (i >= n0 && x0 >= 0 && x0 + 1 < W) { if (i < ca) ca = i; cb = i + 1; }
     }
     if (ca > cb) ca = cb = 0;
-    for (int dy = dy0; dy < dy1; dy++, sy += step) {
+    for (int dy = dy0; dy < ry1; dy++, sy += step) {
+        if (dy < ry0) continue;
         int y0 = sy >> 16, fy = (sy >> 8) & 0xFF;   // floor, and the fraction in 1/256
         if (y0 < -1 || y0 >= H) continue;
         const uint8_t *r0 = y0 >= 0 ? l->cov + y0 * W : NULL, *r1 = y0 + 1 < H ? l->cov + (y0 + 1) * W : NULL;
         int any = 0;
-        for (int i = 0; i < n; i++) {
+        for (int i = n0; i < n; i++) {
             if (i == ca && r0 && r1) {
                 // inside: both rows, both columns (most of an icon; empty corners are skipped)
                 for (; i < cb; i++) {
@@ -961,7 +974,7 @@ static void layer_scaled_px(const fig_text_layer_t *l, float x, float y, float k
             row_buf[i] = (uint8_t)v;
             any |= v;
         }
-        if (any) gfx_cov_row(dx0, dy, row_buf, n, col, al);
+        if (any) gfx_cov_row(cx0, dy, row_buf + n0, n - n0, col, al);
     }
     emoji_layer_px(l, x, y, k, al);
 }

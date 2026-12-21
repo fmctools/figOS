@@ -866,9 +866,17 @@ static void draw_rows(const fig_screen_t *s, fig_xf_t f, float a, float y0, floa
     }
     int a0 = (int)floorf(y0 < 0 ? 0 : y0), b0 = (int)ceilf(y1 > FIG_REF_H ? FIG_REF_H : y1);
     if (b0 <= a0) return;
+    // inside a region of a retained frame (os.c draw_regions): only what both leave, and the region's clip back after
+    int x0, ry0, x1, ry1;
+    bool had = gfx__frame_clip_px(&x0, &ry0, &x1, &ry1);
     gfx_frame_clip(0, a0, FIG_REF_W, b0);
-    draw(s, f, a);
-    gfx_frame_clip_end_clean();
+    if (!had) { draw(s, f, a); gfx_frame_clip_end_clean(); return; }
+    int cx0, cy0, cx1, cy1;
+    gfx__frame_clip_px(&cx0, &cy0, &cx1, &cy1);
+    if (cy0 < ry0) cy0 = ry0;
+    if (cy1 > ry1) cy1 = ry1;
+    if (cy0 < cy1) { gfx__frame_clip_set_px(x0, cy0, x1, cy1); draw(s, f, a); }
+    gfx__frame_clip_set_px(x0, ry0, x1, ry1);
 }
 /// A screen under a disc that grows or slides over it (an app opening, a page pushed), drawn once as a picture and then
 /// copied each frame, scaled, dimmed and only outside the disc (gfx_snap_*): it doesn't change while it's under (a screen
@@ -877,6 +885,7 @@ static int snapK = -1;
 static void under_disc(const fig_screen_t *s, fig_xf_t f, float a, float cx, float cy, float r, float al)
 {
     bool plain = outer->k == 1 && outer->tx == 0 && outer->ty == 0 && outerA >= 0.996f && !gfx_probing();
+    if (gfx_probing()) gfx_hash_dirty();                // (the probe draws it another way: it can't say what changed)
     if (plain && (snapS != s || snapK != (int)T.k)) {
         snapS = NULL;
         if (gfx_snap_begin()) { draw(s, FIG_XF_ID, 1); gfx_snap_end(); snapS = s; snapK = (int)T.k; }

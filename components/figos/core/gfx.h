@@ -89,6 +89,22 @@ void gfx_hash_f(int tag, const float *v, int n);
 void gfx_hash_bytes(const void *p, size_t n);
 /// Something was drawn that the hash can't describe: the frame counts as changed.
 void gfx_hash_dirty(void);
+/// A drawing call, for the frame's tiles: gfx_op gives the box it can touch at most (panel px; too big is only slower, too
+/// small leaves stale pixels), then it hashes itself, then `if (gfx_op_skip()) return;`: true in a probe, or when the
+/// frame clip leaves nothing of the box. What is hashed without a box counts as anywhere.
+void gfx_op(float x0, float y0, float x1, float y1);
+bool gfx_op_skip(void);
+/// What's hashed next is a clip's new value (−1: no more): it counts for the calls drawn under it, not on its own.
+enum { GFX_STATE_COV, GFX_STATE_CLIP, GFX_STATE_ROUND, GFX_STATE_ROWS, GFX_STATES };
+void gfx_state(int which);
+/// After a probe of a whole frame: the boxes (reference px, one a row of tiles) where it differs from the panel's; 0: the
+/// same pixels (the frame is done), −1: can't tell, draw all of it. gfx_damage_commit: the frame drawn next is them.
+#define GFX_DAMAGE_MAX 16
+bool gfx_damage_worth(void);              // a probe now could tell
+int gfx_damage(int r[GFX_DAMAGE_MAX][4]);
+void gfx_damage_commit(void);
+/// Before gfx_begin: the frame will be a retained one (a board that shows whole frames has it drawn over the last).
+void gfx_retain_next(void);
 /// While on, drawing adds nothing to the hash (and gfx_hash_dirty does nothing): the caller hashed a token of its own
 /// for it first (a still element that writes the frame itself, such as a face's hero that isn't animating). Off by default.
 void gfx_hash_hold(bool on);

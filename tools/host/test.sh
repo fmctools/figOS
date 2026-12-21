@@ -1,7 +1,7 @@
 #!/bin/sh
 # The host tests: every scenario's shots against its golden, an extension's contact sheet (when the build has one)
 # against its golden, the damage invariants in every run (--check), and each scenario damage-limited against the same
-# scenario fully re-rendered every frame (--fresh), frame by frame.
+# scenario fully re-rendered every frame (--fresh), frame by frame, both as sent to a panel and as whole buffers (--whole).
 #   test.sh [BUILD_DIR] [--update | --no-goldens]   (--no-goldens: a size with no goldens yet; the checks only)
 #   SCENARIOS, GOLDEN: the folders of .scn files and of goldens (default: tools/host/scenarios, tools/host/golden)
 # The OS's motion (screen transitions, dialogs, blinds, the system's screens): with SCN/../os-motion.txt (figOS's:
@@ -59,23 +59,32 @@ else
   fi
 fi
 
-say "== damage-limited frames against full renders"
-for scn in "$SCN"/*.scn; do
-  name=$(basename "$scn" .scn)
-  $H run "$scn" --out "$OUT/$name.fresh" --fresh --hashes "$OUT/$name.fresh.txt" > /dev/null || fail=1
-  frames=$(wc -l < "$OUT/$name.limited.txt" | tr -d ' ')
+# against_fresh NAME LABEL ARGS: the run's frames (NAME.LABEL.txt) against the same run drawn whole every frame
+against_fresh() {
+  name=$1; l=$2; args=$3
+  $H run "$SCN/$name.scn" --out "$OUT/$name.$l-fresh" $args --fresh --hashes "$OUT/$name.$l-fresh.txt" > /dev/null || fail=1
+  frames=$(wc -l < "$OUT/$name.$l.txt" | tr -d ' ')
   # (tr: Windows writes the hashes with CRLF, and MSYS2's awk drops a record's last \r but not the one paste leaves inside)
-  first=$(paste -d'|' "$OUT/$name.limited.txt" "$OUT/$name.fresh.txt" | tr -d '\r' | awk -F'|' '$1 != $2 { split($1, a, " "); print a[1]; exit }')
+  first=$(paste -d'|' "$OUT/$name.$l.txt" "$OUT/$name.$l-fresh.txt" | tr -d '\r' | awk -F'|' '$1 != $2 { split($1, a, " "); print a[1]; exit }')
   if [ -z "$first" ]; then say "ok   $name: $frames frames, the panel equals the full render every frame"
   else
-    bad=$(paste -d'|' "$OUT/$name.limited.txt" "$OUT/$name.fresh.txt" | tr -d '\r' | awk -F'|' '$1 != $2' | wc -l | tr -d ' ')
-    $H run "$scn" --out "$OUT/damage-$name/limited" --dump-frame "$first" > /dev/null
-    $H run "$scn" --out "$OUT/damage-$name/fresh" --fresh --dump-frame "$first" > /dev/null
-    f=$(printf 'frame%04d' "$first")
-    $H compare "$OUT/damage-$name/limited/$f.png" "$OUT/damage-$name/fresh/$f.png" "$OUT/diff/damage-$name-$f.png" --tol 0 --max 0 > /dev/null
-    say "FAIL $name: $bad of $frames frames differ from the full render, first frame $first ($OUT/damage-$name/, diff $OUT/diff/damage-$name-$f.png)"
+    bad=$(paste -d'|' "$OUT/$name.$l.txt" "$OUT/$name.$l-fresh.txt" | tr -d '\r' | awk -F'|' '$1 != $2' | wc -l | tr -d ' ')
+    d=$OUT/damage-$name-$l; f=$(printf 'frame%04d' "$first")
+    $H run "$SCN/$name.scn" --out "$d/limited" $args --dump-frame "$first" > /dev/null
+    $H run "$SCN/$name.scn" --out "$d/fresh" $args --fresh --dump-frame "$first" > /dev/null
+    $H compare "$d/limited/$f.png" "$d/fresh/$f.png" "$OUT/diff/damage-$name-$l-$f.png" --tol 0 --max 0 > /dev/null
+    say "FAIL $name: $bad of $frames frames differ from the full render, first frame $first ($d/, diff $OUT/diff/damage-$name-$l-$f.png)"
     fail=1
   fi
+}
+say "== damage-limited frames against full renders"
+for scn in "$SCN"/*.scn; do against_fresh "$(basename "$scn" .scn)" limited ""; done
+say "== the same on a board that shows whole buffers (--whole: the watch)"
+for scn in "$SCN"/*.scn; do
+  name=$(basename "$scn" .scn)
+  $H run "$scn" --out "$OUT/$name.whole" --whole --hashes "$OUT/$name.whole.txt" > "$OUT/$name.whole.log" 2>&1 || fail=1
+  if grep "outside the area sent" "$OUT/$name.whole.log"; then say "FAIL $name: the lines above"; fail=1; fi
+  against_fresh "$name" whole --whole
 done
 
 # mistakes/*.scn: each plants one mistake the harness must catch; the run must fail with the exit code and the words
