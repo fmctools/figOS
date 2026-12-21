@@ -951,12 +951,17 @@ static void layer_scaled_px(const fig_text_layer_t *l, float x, float y, float k
         for (int i = n0; i < n; i++) {
             if (i == ca && r0 && r1) {
                 // inside: both rows, both columns (most of an icon; empty corners are skipped)
+                // the two rows side by side in one word: one multiply does both
                 for (; i < cb; i++) {
-                    int x0 = col_x0[i], fx = col_fx[i];
-                    int a00 = r0[x0], a01 = r0[x0 + 1], a10 = r1[x0], a11 = r1[x0 + 1];
-                    if (!(a00 | a01 | a10 | a11)) { row_buf[i] = 0; continue; }
-                    int top = a00 * (256 - fx) + a01 * fx, bot = a10 * (256 - fx) + a11 * fx;
-                    int v = (top * (256 - fy) + bot * fy + (1 << 15)) >> 16;
+                    uint16_t a, b;
+                    memcpy(&a, r0 + col_x0[i], 2); memcpy(&b, r1 + col_x0[i], 2);
+                    uint32_t q = a | (uint32_t)b << 16;
+                    if (!q) { row_buf[i] = 0; continue; }
+                    uint32_t v = 255;
+                    if (q != 0xFFFFFFFFu) {
+                        uint32_t fx = col_fx[i], m = (q & 0xFF00FF) * (256 - fx) + (q >> 8 & 0xFF00FF) * fx;
+                        v = ((m & 0xFFFF) * (256 - fy) + (m >> 16) * fy + (1 << 15)) >> 16;
+                    }
                     row_buf[i] = (uint8_t)v;
                     any |= v;
                 }

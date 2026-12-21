@@ -297,6 +297,17 @@ The simulator, figOS's 24 scenarios (8,223 frames drawn before), pixels sent and
 Not measured on a board or the watch. Full-screen motion (a page pushed, the launcher scrolled) changes most of the glass
 and costs what it did: that is about three quarters of what is still sent.
 
+### The watch's full frames (2026-12-22)
+
+The watch's log of the day before (figOS with the row hashes): a page slide drew for 45 ms, waited for no buffer, and still
+sent a frame only every 65 ms. The 16 ms between were the hash of every row pair before the post (650 KB of PSRAM read),
+which only trimmed rows the damage tiles now leave out before drawing. It's gone. The text loops (gfx_cov_row,
+layer_scaled_px) and blend_run do two channels a multiply and skip gaps four pixels at a time, with the same bytes out.
+
+The emulator (instructions counted, no memory waits), the launcher scrolled: a frame drawn in 25.2 -> 21.8 ms, the median
+between frames 47 -> 38 ms (the loop's own cap is 33); a full frame's send 27 -> 10 ms on the flashlight's pages. Not measured
+on the watch.
+
 ## Notes dictation: release → words in the note (2026-10-20)
 
 Dictating into a note felt close to a minute on the device. Measured from the moment the mic is let go to

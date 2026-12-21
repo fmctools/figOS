@@ -301,9 +301,13 @@ static void fill_rgb(uint8_t *p, int n, uint8_t r, uint8_t g, uint8_t b)
         memcpy(&w0, pat, 4); memcpy(&w1, pat + 4, 4); memcpy(&w2, pat + 8, 4);
         uint32_t *q = (uint32_t *)(void *)p;
         int k = bytes / 12;
-        for (int i = 0; i < k; i++, q += 3) { q[0] = w0; q[1] = w1; q[2] = w2; }
+        for (; k >= 4; k -= 4, q += 12) {
+            q[0] = w0; q[1] = w1; q[2] = w2; q[3] = w0; q[4] = w1; q[5] = w2;
+            q[6] = w0; q[7] = w1; q[8] = w2; q[9] = w0; q[10] = w1; q[11] = w2;
+        }
+        for (; k > 0; k--, q += 3) { q[0] = w0; q[1] = w1; q[2] = w2; }
         p = (uint8_t *)q;
-        bytes -= 12 * k;
+        bytes %= 12;
     }
     while (bytes--) { *p++ = col[ph]; ph = ph == 2 ? 0 : ph + 1; }
 }
@@ -311,11 +315,12 @@ static void fill_rgb(uint8_t *p, int n, uint8_t r, uint8_t g, uint8_t b)
 // n pixels with one colour over them at alpha a (0 < a < 255)
 static void blend_run(uint8_t *p, int n, uint32_t r, uint32_t g, uint32_t b, uint32_t a)
 {
-    uint32_t k = 255 - a, ra = r * a, ga = g * a, ba = b * a;
+    uint32_t k = 255 - a, rba = (r | b << 16) * a + 0x800080, ga = g * a;
     for (int i = 0; i < n; i++, p += 3) {
-        p[0] = shape_div255(ra + p[0] * k);
+        uint32_t t = (p[0] | (uint32_t)p[2] << 16) * k + rba;           // red and blue in one: shape_div255 of each half
+        t = (t + (t >> 8 & 0xFF00FF)) >> 8;
         p[1] = shape_div255(ga + p[1] * k);
-        p[2] = shape_div255(ba + p[2] * k);
+        p[0] = t; p[2] = t >> 16;
     }
 }
 
