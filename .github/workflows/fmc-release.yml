@@ -1,0 +1,126 @@
+# Release the figOS firmware for the CMF Watch Pro 2 to FMC (https://fmc.freethinkel.dev), with cmf-watch-sdk's
+# scripts/publish-fmc (its main: the release tools; the build keeps boards/wp2/firmware/cmf-watch-sdk's pinned commit).
+# draft: build boards/wp2/firmware, upload an unpublished record (tested: emulator) for review; a newer build replaces
+# it in place. A push to wp2 drafts by itself when the image is new (not the live one's nor the draft's) and there are
+# notes to give (generated from the commits since the live release's tag figos-vN; the first release needs the notes
+# input); otherwise it skips.
+# promote (manual runs from wp2 only, environment fmc-prod, the owner's approval): the draft's bytes onto the live
+# record (FMC_LIVE_PATCHED_FIGOS), the draft deleted, a figos-vN tag and a GitHub release without the image.
+# The image is the vendor's firmware patched: it never leaves FMC (no artifact, no release asset).
+name: FMC release
+
+on:
+  push:
+    branches: [wp2]
+    paths: [boards/wp2/**, components/**, apps/**, .github/workflows/fmc-release.yml]
+  workflow_dispatch:
+    inputs:
+      description:
+        description: Store description, markdown (\n for a line break; empty keeps the live text)
+        type: string
+        required: false
+      notes:
+        description: What's new in FMC Companion, markdown (\n for a line break; empty generates it from the commits since the live release's tag)
+        type: string
+        required: false
+
+jobs:
+  draft:
+    runs-on: ubuntu-24.04
+    concurrency: fmc-draft-${{ github.event_name }}
+    permissions:
+      contents: read
+    outputs:
+      draft: ${{ steps.publish.outputs.draft }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the figos-v tags: the notes start at the live release's
+          submodules: true  # boards/wp2/firmware/cmf-watch-sdk at its pinned commit (not recursive)
+      - uses: actions/checkout@v4
+        with:
+          repository: fmctools/cmf-watch-sdk
+          ref: main
+          path: release-tools
+      # AGPL, used as an external tool only; the stock firmware the build patches
+      - uses: actions/checkout@v4
+        with:
+          repository: arnav-kr/cmf-watch-utils
+          ref: 0f768dc371dbb15a09ec34c4189e128c83f22e74
+          path: cmf-watch-utils
+      - name: Stock firmware (LFS, this one file only)
+        working-directory: cmf-watch-utils
+        run: |
+          git lfs pull --include dumps/binaries/firmware/JX402_V1.0.0.73.bin
+          sha256sum dumps/binaries/firmware/JX402_V1.0.0.73.bin | grep -q '^30903fc8'
+      - uses: astral-sh/setup-uv@v6
+      - name: Rust, Arm GCC and newlib
+        run: |
+          rustup target add thumbv7em-none-eabi
+          rustup component add llvm-tools
+          echo "$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin" >> "$GITHUB_PATH"
+          sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi
+      - name: Build
+        env:
+          CMF_WATCH_UTILS: ${{ github.workspace }}/cmf-watch-utils
+        run: |
+          boards/wp2/firmware/build --ota
+          cp boards/wp2/firmware/target/fw-wp2.bin "$RUNNER_TEMP/fw-figos.bin"
+      - name: Draft on FMC
+        id: publish
+        env:
+          FMC_PUBLISHER_EMAIL: ${{ secrets.FMC_PUBLISHER_EMAIL }}
+          FMC_PUBLISHER_PASSWORD: ${{ secrets.FMC_PUBLISHER_PASSWORD }}
+          FMC_LIVE_PATCHED_FIGOS: ${{ vars.FMC_LIVE_PATCHED_FIGOS }}
+          FMC_DESCRIPTION: ${{ inputs.description }}
+          FMC_NOTES: ${{ inputs.notes }}
+          FMC_AUTO: ${{ github.event_name == 'push' && '1' || '' }}  # nothing new: skipped, not refused
+          FMC_SOURCE: ${{ github.workspace }}
+        run: |
+          if [ -z "$FMC_LIVE_PATCHED_FIGOS" ]; then
+            echo "refused: set the repository variable FMC_LIVE_PATCHED_FIGOS" >&2; exit 1
+          fi
+          if [ -z "$FMC_NOTES" ] && [ -z "$(git tag --list 'figos-v*')" ]; then
+            if [ -n "$FMC_AUTO" ]; then echo "skipped: the first figOS release from here needs the notes input" >&2; exit 0; fi
+            echo "refused: the first figOS release needs the notes input" >&2; exit 1
+          fi
+          export FMC_DESCRIPTION=$(printf '%b' "$FMC_DESCRIPTION") FMC_NOTES=$(printf '%b' "$FMC_NOTES")
+          export FMC_STUB=$(grep -oP 'STUB_VERSION: u32 = \K\d+' boards/wp2/firmware/cmf-watch-sdk/fw/wp2-core/src/layout.rs)
+          f=$RUNNER_TEMP/fw-figos.bin
+          id=$(cd release-tools && scripts/publish-fmc draft firmware "$f" figos)
+          [ -z "$id" ] || echo "draft=$id $(sha256sum "$f" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+  promote:
+    needs: draft
+    # a push only drafts; fmc-prod deploys from wp2 only
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/wp2' && needs.draft.outputs.draft != ''
+    concurrency: fmc-promote
+    runs-on: ubuntu-24.04
+    environment: fmc-prod
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: fmctools/cmf-watch-sdk
+          ref: main
+          path: release-tools
+      - uses: astral-sh/setup-uv@v6
+      - name: Promote
+        env:
+          FMC_PUBLISHER_EMAIL: ${{ secrets.FMC_PUBLISHER_EMAIL }}
+          FMC_PUBLISHER_PASSWORD: ${{ secrets.FMC_PUBLISHER_PASSWORD }}
+          FMC_LIVE_PATCHED_FIGOS: ${{ vars.FMC_LIVE_PATCHED_FIGOS }}
+          GH_TOKEN: ${{ github.token }}
+          DRAFT: ${{ needs.draft.outputs.draft }}
+        run: |
+          read -r id sha <<< "$DRAFT"
+          tag=$(cd release-tools && scripts/publish-fmc promote "$id" "$sha" "$RUNNER_TEMP/out" figos)
+          rm -f "$RUNNER_TEMP"/out/*.bin  # the image stays on FMC
+          git tag "$tag" "$GITHUB_SHA" && git push origin "$tag"
+          prev=$(git tag --list 'figos-v*' --sort=-creatordate | grep -vx "$tag" | head -1)
+          gh release create "$tag" --title "figOS for the Watch Pro 2, $tag" --notes-file "$RUNNER_TEMP/out/patched-notes.md" \
+            --generate-notes --latest ${prev:+--notes-start-tag "$prev"}

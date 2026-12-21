@@ -14,7 +14,7 @@ bin/figos-board flash                  # build and flash a board (ESP-IDF 5.5.2)
 
 ## Test before you send
 
-No workflows run in this repository, so run the checks on your own computer before you open a pull request:
+No test workflows run in this repository (the one workflow drafts the wp2 firmware in FMC), so run the checks on your own computer before you open a pull request:
 
 ```bash
 make -C tools/host test                # the OS's scenarios against their goldens, the harness's own tests
@@ -56,7 +56,7 @@ Look at the new images before committing them, and say in the commit which scree
 - One change per commit. The subject names the area and says what changed, for example
   `Lamp: the colour ring follows a finger round the edge`.
 - Explain in the body why, and what you ran to check it.
-- No workflows run in this repository. The test is the run on your computer (`make test`, `bin/figos check`).
+- No test workflows run in this repository. The test is the run on your computer (`make test`, `bin/figos check`).
 - There are no published releases yet. `tools/board/make-release.py` builds a release folder from your own build.
 - Don't add a workflow. Ask in an issue first if a change needs one.
 
