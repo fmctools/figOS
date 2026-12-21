@@ -104,10 +104,12 @@ fig_err_t fig_app_register(const fig_app_t *app)
 void fig_wake_at(const fig_app_t *app, double t) { for (int i = 0; i < napps; i++) if (apps[i] == app) wakeAt[i] = t < 0 ? -1 : (float)t; }
 static bool keepOn[MAXAPPS];          // fig_screen_keep_on (API 1.18)
 void fig_screen_keep_on(const fig_app_t *app, bool on) { for (int i = 0; i < napps; i++) if (apps[i] == app) keepOn[i] = on; }
+static bool fullOn[MAXAPPS];          // fig_screen_full_brightness
+void fig_screen_full_brightness(const fig_app_t *app, bool on) { for (int i = 0; i < napps; i++) if (apps[i] == app) fullOn[i] = on; }
 void fig__app_unregister(const fig_app_t *app)   // (an installed app removed: fig_wasm.h)
 {
     for (int i = 0; i < napps; i++) if (apps[i] == app) {
-        for (int k = i; k + 1 < napps; k++) { apps[k] = apps[k + 1]; wakeAt[k] = wakeAt[k + 1]; bgLast[k] = bgLast[k + 1]; keepOn[k] = keepOn[k + 1]; }
+        for (int k = i; k + 1 < napps; k++) { apps[k] = apps[k + 1]; wakeAt[k] = wakeAt[k + 1]; bgLast[k] = bgLast[k + 1]; keepOn[k] = keepOn[k + 1]; fullOn[k] = fullOn[k + 1]; }
         napps--;
         return;
     }
@@ -355,11 +357,13 @@ void fig_screen_off_after_set(int sec)
 }
 
 bool fig__screen_dimmed(void) { return dimmed; }
+static bool full;                                       // an app on top asks for the panel at full (screen_timer)
+static int panel_pct(void) { return full ? 100 : fig_brightness() * 100 / 8; }
 static void dim(bool on)
 {
     if (on == dimmed) return;
     dimmed = on;
-    int full = fig_brightness() * 100 / 8;
+    int full = panel_pct();
     board_brightness(on ? full * 2 / 5 : full);
 }
 
@@ -376,8 +380,9 @@ static void screen_timer(double tn, bool input)
                   || link_pair_state_i() >= 1       // a pairing window open (a code to compare, a choice): locking would cancel it
                   || fig__wifi_keep_on();           // the hotspot's screen (its password on it; sys/wifi_ui.c)
     const fig_app_t *fg = fig_app_foreground();
-    bool keep = false;
-    for (int i = 0; i < napps && fg; i++) if (apps[i] == fg && keepOn[i]) keep = true;
+    bool keep = false, f = false;
+    for (int i = 0; i < napps && fg; i++) if (apps[i] == fg) { keep = keepOn[i]; f = fullOn[i]; }
+    if (f != full) { full = f; board_brightness(dimmed ? panel_pct() * 2 / 5 : panel_pct()); }
     if (keep && tn - lastInput >= KEEP_ON_CAP_S) {
         if (!capSaid) { capSaid = true; ESP_LOGW(TAG, "%s kept the screen on 10 min after the last touch: the timer runs again", fg->id); }
         keep = false;
@@ -699,6 +704,7 @@ static void frame(float dt, double tn)
     fig__http_frame();                             // finished HTTPS requests: their callbacks, here on the frame loop (http.h)
     fig__link_frame();                             // figOS Link: its events, the apps' callbacks, which sessions to hold (fig_link.h)
     { extern void fig__wifi_frame(void); fig__wifi_frame(); }   // Wi-Fi: a joined network saved, the hotspot (sys/wifi_ui.c)
+    { extern int board_find_phone(int set); board_find_phone(-1); }   // a ringing phone stopped at its time (qs.c)
     fig__wasm_frame();                             // installs and removals asked for on the console (sys/wasm_apps.c)
     fig__mic_frame();                              // the mic only for the app in front (fig_perm.h)
     phase = "apps";

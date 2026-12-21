@@ -1,0 +1,50 @@
+# The flashlight: opened from the launcher at the user's brightness; a tap: full, again: back; the pages swiped
+# (white, red, green, blue, blinking); a swipe right on the first page puts it away; then from quick settings' tile
+open flashlight
+wait 0.8
+expect screen flashlight
+shot white
+tap 233 233
+wait 0.3
+shot white-full
+tap 233 233
+wait 0.3
+swipe left
+wait 0.8
+shot red
+swipe left
+wait 0.8
+shot green
+swipe left
+wait 0.8
+shot blue
+swipe left
+wait 0.8
+shot blink-a
+wait 0.5
+shot blink-b
+wait 3
+swipe right
+wait 0.8
+swipe right
+wait 0.8
+swipe right
+wait 0.8
+swipe right
+wait 0.8
+expect screen flashlight
+swipe right
+wait 0.8
+home
+wait 0.8
+drag 233 60 233 360 0.3
+wait 0.8
+expect screen quick settings
+shot qs
+tap 105 272
+wait 0.8
+expect screen flashlight
+shot from-qs
+swipe back
+wait 0.8
+expect screen quick settings

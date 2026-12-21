@@ -172,6 +172,9 @@ void fig_wake_at(const struct fig_app *app, double t);
 /// with the condition (Level while measuring, a game while it's played, a timer's last 10 s and while it rings), never
 /// with a constant true (the lint fails it). The OS turns the screen off anyway 10 minutes after the last touch or press.
 void fig_screen_keep_on(const struct fig_app *app, bool on);
+/// The panel at full brightness, whatever the user's setting, while `on` and one of the app's screens is on top (a
+/// flashlight); the user's brightness comes back when it isn't. Called every frame with the condition, as keep_on.
+void fig_screen_full_brightness(const struct fig_app *app, bool on);
 /// The power menu (the bottom button's hold): Change face, Restart, Turn off, Cancel.
 void fig_power_menu(void);
 /// The OS's own screens, for apps that link to them.

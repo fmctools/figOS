@@ -1,0 +1,1 @@
+idle | flashlight | *  # the blinking page: the whole glass on and off each 0.5 s, by design; 423,845 px a second at rest (cost model only)
