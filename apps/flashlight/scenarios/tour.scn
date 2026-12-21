@@ -1,0 +1,20 @@
+# The flashlight: opened from the launcher, a tap puts it away; then from quick settings' tile, a swipe back
+open flashlight
+wait 0.8
+expect screen flashlight
+shot light
+tap 233 233
+wait 0.8
+home
+wait 0.8
+drag 233 60 233 360 0.3
+wait 0.8
+expect screen quick settings
+shot qs
+tap 105 272
+wait 0.8
+expect screen flashlight
+shot from-qs
+swipe back
+wait 0.8
+expect screen quick settings

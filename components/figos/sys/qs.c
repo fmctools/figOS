@@ -20,7 +20,7 @@ static const tile_t TILES[] = {
     { FIG_ICON_BLUETOOTH, FIG_ICON_BLUETOOTH, "Bluetooth" },
     { FIG_ICON_VOLUME, FIG_ICON_VOLUME, "Volume" },
     { FIG_ICON_LIGHT_MODE, FIG_ICON_LIGHT_MODE, "Brightness" },
-    { FIG_ICON_VOLUME_OFF, FIG_ICON_VOLUME_OFF, "Mute" },
+    { FIG_ICON_LIGHTBULB, FIG_ICON_LIGHTBULB, "Flashlight" },   // opens the Flashlight app (apps/flashlight)
     { FIG_ICON_SETTINGS, FIG_ICON_SETTINGS, "Settings" },
     { FIG_ICON_DO_NOT_DISTURB, FIG_ICON_DO_NOT_DISTURB, "Do not disturb" },   // (About: Settings › About)
 };
@@ -32,7 +32,7 @@ static bool batPressed;
 static void tile_box(int i, float *x, float *y) { *x = 47 + (i % 3) * 128; *y = 128 + (i / 3) * 100; }
 
 // A board with no speaker (the CrowPanel): the Volume tile is Lights (its LEDs' strength, a tap steps it round) and
-// Mute is Lock (the screen off now: it has no bottom button's double press); no battery pill.
+// Flashlight is Lock (the screen off now: it has no bottom button's double press); no battery pill.
 static bool quiet(void) { return !fig_has(FIG_HW_SPEAKER); }
 extern int fig__leds_strength(void);
 extern void fig__leds_strength_set(int s);
@@ -45,7 +45,6 @@ static bool tile_on(int i)
     switch (i) {
     case 0: return board_phone_link();
     case 1: return false;                               // (Lights, as Volume: its level behind the icon)
-    case 3: return !quiet() && fig_volume() == 0;
     case 5: return fig_dnd();
     default: return false;
     }
@@ -128,7 +127,7 @@ static void qs_tap(float x, float y)
     if (quiet() && i == 1) { fig__leds_strength_set((fig__leds_strength() + 1) % 4); fig_leds_flash(NULL, 0); return; }
     if (quiet() && i == 3) { fig__lock_now(); return; }
     if (i == 0) return;                                  // ponytail: Bluetooth only shows the link; the phone pairs it
-    if (i != 3) fig_sfx(FIG_SFX_CLICK);
+    fig_sfx(FIG_SFX_CLICK);
     switch (i) {
     case 1: case 2: {                                    // the page grows out of its tile and folds back into it
         float tx, ty;
@@ -137,7 +136,17 @@ static void qs_tap(float x, float y)
         fig_nav_push(i == 1 ? &FIG_SCREEN_VOLUME : &FIG_SCREEN_BRIGHTNESS, FIG_ENTER_PUSH);
         break;
     }
-    case 3: fig_mute_toggle(); if (fig_volume()) fig_sfx(FIG_SFX_CLICK); break;
+    case 3:                                              // ponytail: one app by id; an API for apps' tiles when a second wants one
+        for (int k = 0; k < fig_app_count(); k++) {
+            const fig_app_t *ap = fig_app_at(k);
+            if (strcmp(ap->id, "flashlight") || !ap->on_open) continue;
+            float tx, ty;
+            tile_box(i, &tx, &ty);
+            fig_nav_open_from(tx + 58, ty + 44, 44);
+            ap->on_open();
+            fig_nav_open_from(0, 0, 0);
+        }
+        break;
     case 4: fig_nav_push(&FIG_SCREEN_SETTINGS, FIG_ENTER_PUSH); break;
     case 5: fig_dnd_set(!fig_dnd()); break;
     }
