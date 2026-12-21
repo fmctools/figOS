@@ -704,6 +704,7 @@ static void frame(float dt, double tn)
     fig__http_frame();                             // finished HTTPS requests: their callbacks, here on the frame loop (http.h)
     fig__link_frame();                             // figOS Link: its events, the apps' callbacks, which sessions to hold (fig_link.h)
     { extern void fig__wifi_frame(void); fig__wifi_frame(); }   // Wi-Fi: a joined network saved, the hotspot (sys/wifi_ui.c)
+    { extern int board_find_phone(int set); board_find_phone(-1); }   // a ringing phone stopped at its time (qs.c)
     fig__wasm_frame();                             // installs and removals asked for on the console (sys/wasm_apps.c)
     fig__mic_frame();                              // the mic only for the app in front (fig_perm.h)
     phase = "apps";

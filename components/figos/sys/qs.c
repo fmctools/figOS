@@ -17,7 +17,7 @@
 
 typedef struct { int icon, iconOff; const char *name; } tile_t;
 static const tile_t TILES[] = {
-    { FIG_ICON_BLUETOOTH, FIG_ICON_BLUETOOTH, "Bluetooth" },
+    { FIG_ICON_SMARTPHONE, FIG_ICON_SMARTPHONE, "Find phone" },   // rings the phone (board_find_phone)
     { FIG_ICON_VOLUME, FIG_ICON_VOLUME, "Volume" },
     { FIG_ICON_LIGHT_MODE, FIG_ICON_LIGHT_MODE, "Brightness" },
     { FIG_ICON_LIGHTBULB, FIG_ICON_LIGHTBULB, "Flashlight" },   // opens the Flashlight app (apps/flashlight)
@@ -39,11 +39,13 @@ extern void fig__leds_strength_set(int s);
 extern void fig__lock_now(void);
 // the phone connected over Bluetooth (the Watch Pro 2's boards/wp2 board.c); a board without one has no phone
 __attribute__((weak)) bool board_phone_link(void) { return false; }
+// ring the phone (1), stop (0), read (-1): ringing now; -1 on a board that can't (the Watch Pro 2's boards/wp2/findphone.c)
+__attribute__((weak)) int board_find_phone(int set) { (void)set; return -1; }
 
 static bool tile_on(int i)
 {
     switch (i) {
-    case 0: return board_phone_link();
+    case 0: return board_find_phone(-1) > 0;
     case 1: return false;                               // (Lights, as Volume: its level behind the icon)
     case 5: return fig_dnd();
     default: return false;
@@ -90,10 +92,11 @@ static void qs_draw(const fig_xf_t *f, float a)
         else if (i == 1) fig_pill_level(f, a, x, y, 116, 88, tileR[i].value, fig_volume() / 10.0f, th->surfaceContainerHigh);       // the level behind its icon
         if (i == 2) fig_pill_level(f, a, x, y, 116, 88, tileR[i].value, fig_brightness() / 8.0f, th->surfaceContainerHigh);
         if (tilePressed == i) fig_rrect(f, x, y, 116, 88, tileR[i].value, on ? th->onPrimary : th->onSurface, a * FIG_STATE_PRESSED);
-        int ic = on || i != 0 ? TILES[i].icon : TILES[i].iconOff;
+        int ic = TILES[i].icon;
+        float ka = i == 0 && !board_phone_link() ? FIG_STATE_DISABLED : 1;   // no phone to ring
         if (quiet() && i == 1) ic = FIG_ICON_LIGHTBULB;
         if (quiet() && i == 3) ic = FIG_ICON_LOCK;
-        fig_icon(f, ic, x + 58, y + 44, 44, on ? th->onPrimary : th->onSurface, a);
+        fig_icon(f, ic, x + 58, y + 44, 44, on ? th->onPrimary : th->onSurface, a * ka);
     }
     const char *line = board_phone_link() ? "Phone connected" : "Phone not connected";
     fig_layer(fig_text_layer(&FIG_TYPE_BODY_SMALL, line, 300, 2, FIG_TEXT_CENTER), f, 83, 338, th->onSurfaceVariant, a);
@@ -126,7 +129,11 @@ static void qs_tap(float x, float y)
     if (i < 0) return;
     if (quiet() && i == 1) { fig__leds_strength_set((fig__leds_strength() + 1) % 4); fig_leds_flash(NULL, 0); return; }
     if (quiet() && i == 3) { fig__lock_now(); return; }
-    if (i == 0) return;                                  // ponytail: Bluetooth only shows the link; the phone pairs it
+    if (i == 0) {                                        // stop, or ring; no phone to ring: the failure sound, nothing sent
+        bool ok = board_find_phone(-1) > 0 ? board_find_phone(0) >= 0 : board_phone_link() && board_find_phone(1) > 0;
+        fig_sfx(ok ? FIG_SFX_CLICK : FIG_SFX_FAILURE);
+        return;
+    }
     fig_sfx(FIG_SFX_CLICK);
     switch (i) {
     case 1: case 2: {                                    // the page grows out of its tile and folds back into it
