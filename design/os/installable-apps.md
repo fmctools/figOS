@@ -155,7 +155,8 @@ transactions that survive a cut at any byte, tested at every byte in `sys-test`.
   it the new one; the old chunks go after (or at the next boot's sweep). An uninstall deletes the manifest first (one
   record: gone from the list), then the chunks, the app's data and its settings.
 - Loading reads the chunks and checks the size and the CRC against the manifest: a damaged module is listed ("This app
-  is damaged. Install it again.") and never run.
+  is damaged. Install it again.") and never run. One there is no memory for now says so ("Not enough memory. Try
+  again later.") and is loaded again at its next open.
 - `wasm-test` (make test) cuts the power after every transaction of an install, after the manifest, during a reinstall
   and after an uninstall's first record, restarts each time, and checks what is listed, what runs and what is left.
 

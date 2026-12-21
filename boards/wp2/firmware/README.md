@@ -104,7 +104,7 @@ repository is Apache-2.0 (NOTICE).
   refuses PRELOAD, so the stock face shows (Fallback).
 - **Motor**: the stock PWM at ~31 Hz, capped at 2 s of continuous run. **Settings**: figOS's key/value blob in
   `/NAND:/wp2apps/S.dat` (12-byte header with CRC, written to `S.new` and renamed), the file the App Loader kept for
-  the shell slot, so settings carry over. **The store** (apps' data, later installed apps) and the recovery record:
+  the shell slot, so settings carry over. **The store** (apps' data, installed apps, the answers to permission questions) and the recovery record:
   figOS's partitions as files, `/NAND:/wp2apps/FSTORE.bin` (2 MB) and `FREC.bin` (8 KB), made all 0xFF at the first
   boot and written in place (boards/wp2 part_wp2.c, `wp2_file_io`). **Time** and **battery** from the stock; the screen wake lock while figOS asks
   for it; the launcher's "return to watch face" off while figOS runs; DVFS level 60 only while drawing (boards/wp2

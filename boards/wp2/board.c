@@ -19,12 +19,14 @@
 #include "fig_wasm.h"
 #include "fig_gfx.h"
 #include "fig_notify.h"
+#include "fig_store_int.h"
 #include "figos.h"
 #include "freertos/task.h"
 #include "gfx.h"
 #include "pm.h"
 #include "secret.h"
 #include "settings.h"
+#include "store.h"
 #include "wp2.h"
 #include "wp2_platform.h"
 #include "text.h"
@@ -1238,10 +1240,26 @@ int settings_count_namespace(const char *ns)
     for (int i = 0; i < NKV; i++) n += kv[i].k[0] && kv[i].v[0] && !strncmp(kv[i].k, ns, l) && kv[i].k[l] == '/';
     return n;
 }
-// figOS keeps Link and Wi-Fi keys there; the watch has neither
-int secret_get(const char *key, void *buf, size_t cap) { (void)key; (void)buf; (void)cap; return -1; }
-bool secret_set(const char *key, const void *buf, size_t n) { (void)key; (void)buf; (void)n; return false; }
-bool secret_erase(const char *key) { (void)key; return true; }
+// the secret store (secret.h; on the watch only permission answers, perm.c): in the apps' store under an owner no
+// installed app can be, out of reach of the settings and the console's `set`. Reset app data clears it with the installed apps
+#define SECRETS "figos.secret"
+#define SECRETS_QUOTA (16 * 1024)
+int secret_get(const char *key, void *buf, size_t cap)
+{
+    int n = fstore_get(fig__store(), SECRETS, key, buf, (int)cap);
+    return n >= 0 && n <= (int)cap ? n : -1;
+}
+bool secret_set(const char *key, const void *buf, size_t n)
+{
+    fstore_op_t op = { FSTORE_PUT, key, buf, (uint32_t)n };
+    return fstore_commit(fig__store(), SECRETS, SECRETS_QUOTA, &op, 1) == FIG_OK;
+}
+bool secret_erase(const char *key)
+{
+    fstore_op_t op = { FSTORE_DEL, key, NULL, 0 };
+    return fstore_get(fig__store(), SECRETS, key, NULL, 0) == FIG_ERR_NOT_FOUND
+        || fstore_commit(fig__store(), SECRETS, SECRETS_QUOTA, &op, 1) == FIG_OK;
+}
 
 // ----- the console (figOS's USB serial commands): over BLE instead (link_poll, above) -----
 volatile bool console_want_shot, console_poked, console_want_tone;

@@ -86,6 +86,7 @@ typedef struct {
     char edge[32];
     int edgeIcon;
     bool damaged;                          // the stored module failed its check: listed, never run
+    bool noMem;                            // its last load found no memory: the next open tries again
     bool closeReq;                         // it called fig_close()
     bool loadReq;                          // load it when its screen has gone (an update of an app with background work)
     uint32_t nCall[NX], usMax[NX];         // each callback's time, for `app stats ID` (measured on the board)
@@ -93,7 +94,7 @@ typedef struct {
 } slot_t;
 
 static slot_t *S;                          // [FIG_WASM_MAX], PSRAM
-static bool rtUp, rtFailed;
+static bool rtUp;
 static slot_t *cur;                        // the slot whose callback runs now
 static const fig_xf_t *curF;               // inside draw: its transform and alpha
 static float curA;
@@ -436,7 +437,7 @@ static const NativeSymbol NATIVES[] = {
 
 static bool runtime(void)
 {
-    if (rtUp || rtFailed) return rtUp;
+    if (rtUp) return true;
     RuntimeInitArgs a;
     memset(&a, 0, sizeof a);
     a.mem_alloc_type = Alloc_With_Allocator;
@@ -444,15 +445,14 @@ static bool runtime(void)
     a.mem_alloc_option.allocator.realloc_func = (void *)w_realloc;
     a.mem_alloc_option.allocator.free_func = (void *)w_free;
     NativeSymbol *nat = heap_caps_malloc(sizeof NATIVES, MALLOC_CAP_SPIRAM);
-    if (!nat) { rtFailed = true; return false; }
+    if (!nat) return false;                          // (no memory now: the next load tries again)
     memcpy(nat, NATIVES, sizeof NATIVES);
     a.native_module_name = "figos";
     a.native_symbols = nat;
     a.n_native_symbols = NNATIVES;
     rtUp = wasm_runtime_full_init(&a);
-    rtFailed = !rtUp;
     if (rtUp) wasm_runtime_set_log_level(WASM_LOG_LEVEL_ERROR);   // (its warnings: a module's, said by this file instead)
-    if (!rtUp) ESP_LOGW(TAG, "the WebAssembly runtime didn't start: installed apps can't run");
+    if (!rtUp) { heap_caps_free(nat); ESP_LOGW(TAG, "the WebAssembly runtime didn't start: installed apps can't run"); }
     return rtUp;
 }
 
@@ -582,7 +582,8 @@ static void t_step(slot_t *s, float dt) { uint32_t a[1] = { fbits(dt) }; call(s,
 static void t_draw(slot_t *s, const fig_xf_t *f, float a)
 {
     if (!s->inst || s->trapped) {                     // (a damaged module, or the frame before it closes)
-        fig_text_c(&FIG_TYPE_BODY_MEDIUM, s->damaged ? "This app is damaged. Install it again." : "", f, 233, 220, fig_theme()->onSurfaceVariant, a);
+        const char *why = s->damaged ? "This app is damaged. Install it again." : s->noMem ? "Not enough memory. Try again later." : NULL;
+        if (why) fig_layer(fig_text_layer(&FIG_TYPE_BODY_MEDIUM, why, 340, 3, FIG_TEXT_CENTER), f, 63, 200, fig_theme()->onSurfaceVariant, a);
         return;
     }
     curF = f; curA = a;
@@ -683,13 +684,13 @@ static bool manifest_get(const char *key, manifest_t *m)
     return true;
 }
 
-/// The module's bytes, read and checked (size and CRC against the manifest). NULL: missing or damaged.
-static uint8_t *module_read(const manifest_t *m)
+/// The module's bytes, read and checked (size and CRC against the manifest). NULL: missing or damaged, or no memory (*nomem).
+static uint8_t *module_read(const manifest_t *m, bool *nomem)
 {
     fstore_t *st = store();
     if (!st || !m->size || m->size > FIG_WASM_SIZE_MAX) return NULL;
     uint8_t *b = heap_caps_malloc(m->size, MALLOC_CAP_SPIRAM);
-    if (!b) return NULL;
+    if (!b) { *nomem = true; return NULL; }
     for (int i = 0, n = nchunks(m->size); i < n; i++) {
         char k[FSTORE_KEY];
         ckey(k, m->id, m->gen, i);
@@ -726,15 +727,18 @@ static bool sig_ok(wasm_module_inst_t inst, wasm_function_inst_t f, const char *
     return true;
 }
 
+static const char NO_MEM[] = "there isn't enough memory for it now";
+static bool err_mem(const char *err) { return strstr(err, "allocate") != NULL; }   // (every WAMR message of a failed allocation has the word)
+
 /// Loads, checks and instantiates a module from its bytes (taken: freed with the slot, or on failure); runs its start()
-/// when asked. NULL, or why not.
+/// when asked. NULL, or why not (NO_MEM: nothing wrong with the module).
 static const char *open_module(slot_t *s, uint8_t *code, uint32_t size, bool run_start)
 {
-    char err[128];
-    if (!runtime()) { heap_caps_free(code); return "the runtime didn't start"; }
+    char err[128] = "";
+    if (!runtime()) { heap_caps_free(code); return NO_MEM; }   // (all its start does is allocate)
     s->code = code;
     s->mod = wasm_runtime_load(code, size, err, sizeof err);
-    if (!s->mod) { ESP_LOGW(TAG, "%s: load: %s", s->m.id, err); unload(s); return "it isn't a valid module"; }
+    if (!s->mod) { ESP_LOGW(TAG, "%s: load: %s", s->m.id, err); unload(s); return err_mem(err) ? NO_MEM : "it isn't a valid module"; }
     // every import is one figOS has (ABI 1), with its signature: a module that needs anything else is refused, not
     // trapped later
     int ni = wasm_runtime_get_import_count(s->mod);
@@ -755,11 +759,11 @@ static const char *open_module(slot_t *s, uint8_t *code, uint32_t size, bool run
     ia.host_managed_heap_size = 0;
     ia.max_memory_pages = MEM_PAGES_MAX;
     s->inst = wasm_runtime_instantiate_ex(s->mod, &ia, err, sizeof err);
-    if (!s->inst) { ESP_LOGW(TAG, "%s: instantiate: %s", s->m.id, err); unload(s); return "it asks for more memory than an app gets (256 KB)"; }
+    if (!s->inst) { ESP_LOGW(TAG, "%s: instantiate: %s", s->m.id, err); unload(s); return err_mem(err) ? NO_MEM : "it asks for more memory than an app gets (256 KB)"; }
     wasm_memory_inst_t mem = wasm_runtime_get_default_memory(s->inst);
     if (mem && wasm_memory_get_cur_page_count(mem) > MEM_PAGES_MAX) { unload(s); return "it asks for more memory than an app gets (256 KB)"; }
     s->env = wasm_runtime_create_exec_env(s->inst, STACK);
-    if (!s->env) { unload(s); return "no memory to run it"; }
+    if (!s->env) { unload(s); return NO_MEM; }
     wasm_runtime_set_user_data(s->env, s);
     for (int x = 0; x < NX; x++) {
         s->fn[x] = wasm_runtime_lookup_function(s->inst, XNAME[x]);
@@ -780,10 +784,12 @@ static bool load(slot_t *s)
 {
     if (s->inst) return true;
     if (s->damaged) return false;
-    uint8_t *b = module_read(&s->m);
+    s->noMem = false;
+    uint8_t *b = module_read(&s->m, &s->noMem);
+    if (s->noMem) { ESP_LOGW(TAG, "%s: %s", s->m.id, NO_MEM); return false; }
     if (!b) { s->damaged = true; ESP_LOGW(TAG, "%s: its module is missing or damaged: not run", s->m.id); return false; }
     const char *why = open_module(s, b, s->m.size, true);
-    if (why) { ESP_LOGW(TAG, "%s: %s", s->m.id, why); s->damaged = true; return false; }
+    if (why) { ESP_LOGW(TAG, "%s: %s", s->m.id, why); s->noMem = why == NO_MEM; s->damaged = !s->noMem; return false; }
     return true;
 }
 
@@ -1182,6 +1188,7 @@ int fig__wasm_test_call(const char *id, const char *fn)
     return (int)a[0];
 }
 bool fig__wasm_test_damaged(const char *id) { slot_t *s = slot_find(id); return s && s->damaged; }
+bool fig__wasm_test_nomem(const char *id) { slot_t *s = slot_find(id); return s && s->noMem; }
 uint32_t fig__wasm_test_gen(const char *id) { slot_t *s = slot_find(id); return s ? s->m.gen : 0; }
 uint32_t fig__wasm_test_version(const char *id) { slot_t *s = slot_find(id); return s ? s->m.version : 0; }
 /// Writes its manifest back as figOS before the version did (the record without it): an old record.

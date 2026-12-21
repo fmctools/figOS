@@ -18,6 +18,7 @@ static int fails, checks;
 void fig__wasm_test_reboot(void);
 int fig__wasm_test_call(const char *id, const char *fn);
 bool fig__wasm_test_damaged(const char *id);
+bool fig__wasm_test_nomem(const char *id);
 int fig__wasm_test_keys(const char *prefix);
 void fig__wasm_test_damage(const char *id, int chunk);
 uint32_t fig__wasm_test_version(const char *id);
@@ -72,6 +73,31 @@ int wasm_test(void)
     if (!v1 || !v2 || !tally || !crash) return 1;
     int chunks = (int)((n1 + 3967) / 3968);
     char id[24];
+
+    // no memory, at every point it can run out (the runtime's own start too: nothing has run yet): said as that, never
+    // as a bad module, and the next try with room works
+    {
+        extern void host_heap_pools(double, double, double), host_heap_pools_off(void);
+        fig__wasm_test_reboot();
+        const char *why = "";
+        int refused = 0, starved = 0, v = -1;
+        for (int kb = 0; why && kb < 4096; kb += 2) {
+            host_heap_pools(1024, kb, 1024);
+            why = fig__wasm_install(v1, n1, 0, id, sizeof id);
+            host_heap_pools_off();
+            if (why) { refused++; CHECK(strstr(why, "memory") && !strstr(why, "256 KB"), "install with %d KB: %s", kb, why); }
+        }
+        CHECK(!why && refused > 1, "installed once there was room (%d refusals)", refused);
+        fig__wasm_test_reboot();
+        for (int kb = 0; v < 0 && kb < 4096; kb += 2) {
+            host_heap_pools(1024, kb, 1024);
+            v = fig__wasm_test_call("big", "version");
+            host_heap_pools_off();
+            if (v < 0) { starved++; CHECK(fig__wasm_test_nomem("big") && !fig__wasm_test_damaged("big"), "opened with %d KB: no memory, not damaged", kb); }
+        }
+        CHECK(v / 100 == 1 && starved > 1 && !fig__wasm_test_nomem("big"), "it runs once there's room (%d tries)", starved);
+        fig__wasm_uninstall("big");
+    }
 
     // a plain install, then a restart: listed, and it runs
     fig__wasm_test_reboot();

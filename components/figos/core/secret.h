@@ -3,6 +3,7 @@
 // device's identity key and its paired hosts here. On a development board flash isn't encrypted, so this is access
 // control between apps, not protection from someone with the board and a cable (release boards would need flash encryption).
 // Writes are flash writes: call from the frame loop (a task whose stack is in internal RAM), never the network task.
+// (The CMF watch has no NVS: boards/wp2/board.c keeps them in the apps' store, under an owner of their own.)
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>

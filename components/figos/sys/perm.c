@@ -28,7 +28,7 @@ typedef struct {
     fig_perm_kind_t ask_kind;
     void (*answer)(bool, void *);
     void *ctx;
-    struct { const fig_app_t *app; uint8_t kind, v; } cache[FIG_APPS_MAX * FIG_PERM_KINDS];   // answers read once (Settings reads them every frame); on the watch, where the secret store keeps nothing, the only place they are
+    struct { const fig_app_t *app; uint8_t kind, v; } cache[FIG_APPS_MAX * FIG_PERM_KINDS];   // answers read once (Settings reads them every frame)
     int ncache;
     bool speech;                         // fig_mic_speech: the last recording stopped had speech in it
 } perm_t;
