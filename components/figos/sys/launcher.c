@@ -41,7 +41,7 @@ static bool listMode;
 
 // ----- the entries: every app, then Settings -----
 
-#define MAXE 40                           // every app (32: built-in and installed), Settings, the placeholders
+#define MAXE 56                           // every app (48: built-in and installed), Settings, the placeholders
 static int nE;
 // Debug only, for measuring the grid's scroll (design/os/performance.md): the setting "dbg.grid" N adds N placeholder
 // entries after Settings (bin/figos-board set dbg.grid 20; 0 or unset: none, as shipped). Read when the launcher opens.

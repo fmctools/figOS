@@ -101,7 +101,7 @@ static void pill_row_at(const fig_xf_t *f, float a)
 
 // ----- a list of buttons (Settings) -----
 
-#define MAXROWS 34                       // (Settings › Apps: its header and every app, 32 built-in and installed)
+#define MAXROWS 50                       // (Settings › Apps: its header and every app, 48 built-in and installed)
 typedef struct { fig_list_t L; fig_button_t b[MAXROWS]; char sub[MAXROWS][48]; const char *head; int kind[MAXROWS]; } rows_t;
 
 static void rows_item(fig_list_t *L, int i, const fig_xf_t *f, float a, float w, float h, float r, bool pressed)

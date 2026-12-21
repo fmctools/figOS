@@ -9,6 +9,7 @@
 
 #include "figos.h"
 #include "fig_wasm.h"
+#include "fig_perm_int.h"
 #include "esp_rom_crc.h"
 
 static int fails, checks;
@@ -175,6 +176,52 @@ int wasm_test(void)
     CHECK(fig__wasm_count() == 2, "two installed");
     fig__wasm_test_reboot();
     CHECK(listed("tally") && listed("crash"), "both listed after a restart");
+
+    fig__wasm_uninstall("tally"); fig__wasm_uninstall("crash");
+
+    // every slot: FIG_WASM_MAX apps (tally under other ids of the same length), through a restart, each with its own
+    // trampolines and data; the next one is refused, an update isn't, and a removed one's slot is free again
+    {
+        uint8_t *at = NULL;
+        for (uint32_t i = 0; i + 8 < nt && !at; i++) if (!memcmp(tally + i, "id=tally", 8)) at = tally + i + 3;
+        CHECK(at != NULL, "tally's id in its manifest");
+        char nm[8];
+        for (int i = 0; at && i < FIG_WASM_MAX; i++) {
+            snprintf(nm, sizeof nm, "app%02d", i);
+            memcpy(at, nm, 5);
+            const char *why = fig__wasm_install(tally, nt, 0, id, sizeof id);
+            CHECK(!why && !strcmp(id, nm), "install %s: %s", nm, why ? why : id);
+            const fig_app_t *a = fig__app_any(nm);
+            CHECK(a && fig_store_put(a, "n", &i, sizeof i) == FIG_OK, "%s: its data", nm);
+        }
+        fig__wasm_test_reboot();
+        CHECK(fig__wasm_count() == FIG_WASM_MAX, "%d installed after a restart", fig__wasm_count());
+        for (int i = 0; at && i < FIG_WASM_MAX; i++) {
+            snprintf(nm, sizeof nm, "app%02d", i);
+            const fig_app_t *a = fig__app_any(nm);
+            int got = -1, len = 0;
+            CHECK(a && listed(nm) && fig_store_get(a, "n", &got, sizeof got, &len) == FIG_OK && got == i, "%s after a restart: its data %d", nm, got);
+            for (int k = 0; a && k < fig_app_count(); k++) {
+                const fig_app_t *o = fig_app_at(k);
+                CHECK(o == a || !fig__wasm_is(o) || (o->on_open != a->on_open && o->on_frame != a->on_frame), "%s and %s share callbacks", nm, o->id);
+            }
+        }
+        if (at) memcpy(at, "app99", 5);
+        CHECK(fig__wasm_install(tally, nt, 0, id, sizeof id) != NULL && !listed("app99"), "one more is refused");
+        if (at) memcpy(at, "app31", 5);
+        CHECK(!fig__wasm_install(tally, nt, 0, id, sizeof id), "an update when full");
+        // a permission goes with the app: not to the next one in its slot, nor to an app installed again under its id
+        const fig_app_t *seven = fig__app_any("app07");
+        fig__perm_set(seven, FIG_PERM_HEALTH, FIG_PERM_ALLOWED);
+        CHECK(fig_permission(seven, FIG_PERM_HEALTH) == FIG_PERM_ALLOWED, "app07 allowed");
+        CHECK(!fig__wasm_uninstall("app07"), "one removed");
+        if (at) memcpy(at, "app99", 5);
+        CHECK(!fig__wasm_install(tally, nt, 0, id, sizeof id) && listed("app99"), "its slot is taken again");
+        CHECK(fig__app_any("app99") == seven && fig_permission(seven, FIG_PERM_HEALTH) == FIG_PERM_ASK, "app99 in app07's slot isn't allowed what app07 was");
+        CHECK(!fig__wasm_uninstall("app99"), "app99 removed");
+        if (at) memcpy(at, "app07", 5);
+        CHECK(!fig__wasm_install(tally, nt, 0, id, sizeof id) && fig_permission(fig__app_any("app07"), FIG_PERM_HEALTH) == FIG_PERM_ASK, "app07 installed again: asked again");
+    }
 
     printf("wasm-test: %d checks, %d failed\n", checks, fails);
     free(v1); free(v2); free(tally); free(crash);

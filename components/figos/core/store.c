@@ -22,7 +22,7 @@
 #define SHDR 16                          // a sector's header: magic, seq, format, crc
 #define RHDR 12                          // a record's: len (u16), type, flags, txn, crc
 #define RESERVE 2                        // sectors only garbage collection may take
-#define MAX_APPS 48
+#define MAX_APPS 64                      // owners: 48 apps (fig_wasm.h FIG_APPS_MAX), the OS's own, removed apps' until a reopen
 #define MAX_PEND (FSTORE_TXN_OPS + 1)    // the records of the one transaction not yet committed, while opening
 #define GC_MAX_STEPS 16                  // garbage collection inside one commit, at most (~50 ms a step: the frame loop's
                                          // 3 s watchdog); past it FIG_ERR_FULL, and the idle collection catches up

@@ -46,7 +46,7 @@ extern const fig_screen_t FIG_SCREEN_FACE;
 // ----- apps -----
 
 #include "fig_wasm.h"
-#define MAXAPPS FIG_APPS_MAX             // built-in and installed (fig_wasm.h: 16 + 16; 17 bytes of internal RAM each)
+#define MAXAPPS FIG_APPS_MAX             // built-in and installed (fig_wasm.h: 16 + 32; 17 bytes of internal RAM each)
 static const fig_app_t *apps[MAXAPPS];
 static int napps;
 static const fig_app_t *offApps[MAXAPPS];  // registered but not started: quarantined (recovery.h), or all in safe mode
@@ -96,7 +96,7 @@ fig_err_t fig_app_register(const fig_app_t *app)
     if (!id_ok(app->id)) return reg_refuse(app->id, FIG_ERR_ARG, "its id must be a-z, 0-9, _ - . (a letter first, at most 23)");
     if (!app->name || !app->name[0]) return reg_refuse(app->id, FIG_ERR_ARG, "it has no name");
     for (int i = 0; i < napps; i++) if (!strcmp(apps[i]->id, app->id)) return reg_refuse(app->id, FIG_ERR_EXISTS, "its id is taken");
-    if (napps >= MAXAPPS) return reg_refuse(app->id, FIG_ERR_FULL, "the device holds 32 apps");
+    if (napps >= MAXAPPS) return reg_refuse(app->id, FIG_ERR_FULL, "the device holds 48 apps");
     wakeAt[napps] = -1;
     apps[napps++] = app;
     return FIG_OK;

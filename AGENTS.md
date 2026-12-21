@@ -219,8 +219,8 @@ firmware with it. (Link's wire protocol is a separate promise: link/SPEC.md §8.
 or unloaded: its statics, its Link registration, its HTTP callbacks and its `on_frame` all outlive its screens. There is
 no "app closed" callback. A screen has `.enter` (pushed) and no leave: a screen going away is the app noticing it, in
 `on_frame` or `.step`, with `fig_nav_showing` or `fig_nav_on_stack`; `on_lock` says the screen turned off. Keep what must
-survive a restart in the store; statics are lost on a restart. The OS holds up to 32 apps in all, built-in and
-installed, and at most 16 of them installed. This repository's `main/` registers 11. `fig_app_register` returns an
+survive a restart in the store; statics are lost on a restart. The OS holds up to 48 apps in all, built-in and
+installed, and at most 32 of them installed. This repository's `main/` registers 11. `fig_app_register` returns an
 error for a duplicate, a bad id or one app too many, and the OS shows that error at boot. Apps run in one address space
 with the OS. Ids organise storage and routing, and they are no security boundary between native apps.
 
@@ -888,7 +888,7 @@ Gotchas the template shows:
 - `fig_alert_open` copies the struct and its `.title` and `.text` (up to 191 and 447 bytes): any buffer will do.
   `fig_notify` and `fig_confirm_show` copy theirs too.
 - A list lays out its items at `fig_list_reset`: call it again when the number of rows or a row's height changes.
-  At most `FIG_LIST_MAX` (48) items.
+  At most `FIG_LIST_MAX` (64) items.
 - Rebuild rows only when something they show changes (a version counter, the minute), not every frame.
 - Draw and hit-test from the same numbers (one function or macro for a control's box), so they can't drift.
 - `fig_text` doesn't wrap or cut: for text that varies, use `fig_text_layer` with a width and `max_lines`.

@@ -1021,14 +1021,15 @@ void audio_tone(void)                            // the speaker check: 660 then 
 }
 
 // ----- settings: in memory, kept in figOS's stored blob (wp2_save, 4 KB: "key\0value\0" pairs) -----
-#define NKV 64
+#define NKV 128                     // the system's and up to 48 apps'
+#define KV_BYTES 4096               // the blob, at most (wp2-core chan.rs STORE_MAX)
 static struct { char k[32], v[64]; } kv[NKV];
 static void kv_load(void)
 {
     static bool loaded;
     if (loaded) return;
     loaded = true;
-    static char b[4096];
+    static char b[KV_BYTES];
     int n = wp2_load(b, sizeof b);
     for (int o = 0, i = 0; o < n && i < NKV; i++) {
         const char *k = b + o, *v = memchr(k, 0, n - o);
@@ -1040,9 +1041,15 @@ static void kv_load(void)
         o = (int)(e + 1 - b);
     }
 }
+static int kv_bytes(void)
+{
+    int o = 0;
+    for (int i = 0; i < NKV; i++) if (kv[i].k[0]) o += (int)(strlen(kv[i].k) + strlen(kv[i].v)) + 2;
+    return o;
+}
 static void kv_save(void)
 {
-    static char b[4096];
+    static char b[KV_BYTES];
     int o = 0;
     for (int i = 0; i < NKV; i++) {
         if (!kv[i].k[0]) continue;
@@ -1076,8 +1083,15 @@ bool settings_set(const char *key, const char *value)
     }
     if (f < 0) return false;
     if (kv[f].k[0] && !strcmp(kv[f].v, value ? value : "")) return true;   // unchanged: no NAND write
+    char was[2][64];                          // the entry before, put back when the blob has no room for the new one
+    memcpy(was[0], kv[f].k, sizeof kv[f].k); memcpy(was[1], kv[f].v, sizeof kv[f].v);
     snprintf(kv[f].k, sizeof kv[f].k, "%s", key);
     snprintf(kv[f].v, sizeof kv[f].v, "%s", value ? value : "");
+    if (kv_bytes() > KV_BYTES) {
+        memcpy(kv[f].k, was[0], sizeof kv[f].k); memcpy(kv[f].v, was[1], sizeof kv[f].v);
+        ESP_LOGW("settings", "%s: no room", key);
+        return false;
+    }
     kv_save();
     return true;
 }

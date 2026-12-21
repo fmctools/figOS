@@ -3,6 +3,7 @@
 #include "fig_os.h"
 #include "fig_perm.h"
 #include "fig_perm_int.h"
+#include "fig_wasm.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -27,7 +28,7 @@ typedef struct {
     fig_perm_kind_t ask_kind;
     void (*answer)(bool, void *);
     void *ctx;
-    struct { const fig_app_t *app; uint8_t kind, v; } cache[32];   // answers read once (Settings reads them every frame)
+    struct { const fig_app_t *app; uint8_t kind, v; } cache[FIG_APPS_MAX * FIG_PERM_KINDS];   // answers read once (Settings reads them every frame); on the watch, where the secret store keeps nothing, the only place they are
     int ncache;
     bool speech;                         // fig_mic_speech: the last recording stopped had speech in it
 } perm_t;
@@ -65,7 +66,7 @@ fig_perm_t fig_permission(const fig_app_t *app, fig_perm_kind_t kind)
     key_of(app, kind, k);
     uint8_t v = 0;
     fig_perm_t r = secret_get(k, &v, 1) == 1 && (v == FIG_PERM_ALLOWED || v == FIG_PERM_DENIED) ? (fig_perm_t)v : FIG_PERM_ASK;
-    if (p && p->ncache < 32) { p->cache[p->ncache].app = app; p->cache[p->ncache].kind = (uint8_t)kind; p->cache[p->ncache].v = (uint8_t)r; p->ncache++; }
+    if (p && p->ncache < (int)(sizeof p->cache / sizeof p->cache[0])) { p->cache[p->ncache].app = app; p->cache[p->ncache].kind = (uint8_t)kind; p->cache[p->ncache].v = (uint8_t)r; p->ncache++; }
     return r;
 }
 

@@ -95,7 +95,7 @@ prints them as warnings. The board is the real judge.
 
 ## Limits by design in v0.1
 
-- At most 32 apps, of which at most 16 are installed.
+- At most 48 apps, of which at most 32 are installed.
 - C apps run in the same address space as the OS: an app id organises storage and routing, it is not a security
   boundary. Only installed WebAssembly apps are sandboxed.
 - The C SDK is experimental: source compatibility within a release only, and any 0.x release can change it.

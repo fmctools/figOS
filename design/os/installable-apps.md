@@ -110,7 +110,7 @@ A WebAssembly module built against `tools/wasm/figos_app.h` (ABI 1). Its manifes
 (`FIG_APP(id, name, seed, icon)`), read at install without running anything: an id (a-z 0-9 _ -, at most 15), a name,
 a seed colour, an icon from a stable list. In the OS it is an ordinary `fig_app_t` in the app list (the launcher,
 Settings › Apps, `open ID`), with one screen. Its callbacks are exports, each optional: `start`, `enter`, `step`, `draw`,
-`tap`, `press`, `drag`, `top_press`, `frame`, `edge_tap`. Each slot (16) has a set of trampolines, so a `fig_screen_t` and
+`tap`, `press`, `drag`, `top_press`, `frame`, `edge_tap`. Each slot (32) has a set of trampolines, so a `fig_screen_t` and
 a `fig_app_t` call into the right instance without a context pointer.
 
 Its imports (module `figos`) are a subset of the `fig_` API: drawing (`fill_rrect`, `fill_circle`, `arc`, `line`, `text`
@@ -120,8 +120,8 @@ in a type role and alignment, `text_width`, `icon`, the EdgeButton), colours onl
 `setting_set`) and the lights round the edge (`leds_count`, `leds_angle`, `leds_begin`, `leds_point`, `leds_arc`,
 `leds_release`: design/os/leds.md; added 2026-11-10, still ABI 1, as a module that doesn't import them is unchanged). An install is refused when the module imports anything else, or something by the wrong signature.
 
-An app that exports `start` or `frame` is loaded at boot (it has background work); the others when opened, and unloaded
-30 s after their screen goes (PSRAM back). An app's statics live in its linear memory, so they last while it's loaded;
+An app that exports `frame` is loaded at boot and stays (it has background work); one with `start` alone is loaded at
+boot, runs it and is unloaded at once, so apps' memory at boot doesn't add up; the others when opened, and unloaded 30 s after their screen goes (PSRAM back). An app's statics live in its linear memory, so they last while it's loaded;
 what must survive goes in the store, as AGENTS.md says for every app.
 
 ### The sandbox
@@ -170,16 +170,17 @@ why not. The simulator reads the file (`app file PATH`). `app list` lists them, 
 bytes vVERSION[, running][, damaged]`. VERSION is a u32 kept with the app: the store's build number (decimal in `app
 begin`, a WP2A package header's at 0x20), 0 when none was given or the app was installed before figOS kept one. Refused:
 not a module, no manifest, another ABI, a bad id, a built-in app's id, more than 256 KB, an unknown import, more than
-256 KB of memory, 16 installed already.
+256 KB of memory, 32 installed already.
 
-### The app limit: 32
+### The app limit: 48
 
-`MAXAPPS` in os.c is `FIG_APPS_MAX` (sys/fig_wasm.h): 16 built in (as before) and 16 installed. An app costs the OS 17
+`MAXAPPS` in os.c is `FIG_APPS_MAX` (sys/fig_wasm.h): 16 built in and 32 installed. An app costs the OS 17
 bytes of internal RAM (os.c's per-app arrays: its pointer and quarantine pointer, two wake times, keep-on) plus 4 B in the
-launcher's order table and 4 B in Settings' app rows: 32 apps cost 0.8 KB of statics where 16 cost 0.4 KB. An installed
-app's slot (its records and trampolines' state, ~0.5 KB) is PSRAM, and its runtime (~86 KB) exists only while it runs.
-16 installed is what the trampolines are generated for; more slots cost nothing in internal RAM, but 16 already exceeds
-what fits in PSRAM running at once with an extra app compiled in (4.2 MB free at start: about 40 apps' worth, with nothing else).
+launcher's order table and 4 B in Settings' app rows: 48 apps cost 1.2 KB of statics. An installed app's slot (its records
+and trampolines' state, ~0.5 KB) is PSRAM, and its runtime (~86 KB) exists only while it runs. 32 installed is what the
+trampolines are generated for (`T(k)`, `R(k)` in sys/wasm_apps.c). What must hold 48 apps with it: the launcher's `MAXE`,
+Settings' `MAXROWS`, `FIG_LIST_MAX`, the store's `MAX_APPS`. 32 apps with `frame()` don't fit in PSRAM at once (~2.7 MB;
+the CMF Watch Pro 2 gives all of figOS 2.5-3.5 MB): the ones that don't fit aren't loaded.
 
 ## Tested
 

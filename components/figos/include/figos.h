@@ -125,7 +125,7 @@ typedef struct fig_tile {
 
 #define FIG_APP_ID_MAX 23
 /// Adds an app, from main before fig_run. FIG_OK, or an error, also logged and shown on the screen at boot: FIG_ERR_ARG
-/// (no id, a bad id, no name), FIG_ERR_EXISTS (its id is taken), FIG_ERR_FULL (32 apps at most, built-in and installed).
+/// (no id, a bad id, no name), FIG_ERR_EXISTS (its id is taken), FIG_ERR_FULL (48 apps at most, built-in and installed).
 fig_err_t fig_app_register(const fig_app_t *app);
 int fig_app_count(void);
 const fig_app_t *fig_app_at(int i);

@@ -11,7 +11,7 @@
 #include "fig_list_detail.h"
 #include "fig_spring.h"
 
-#define FIG_LIST_MAX 48
+#define FIG_LIST_MAX 64
 
 // List geometry (px): Wear's margins on the 466 glass. A button row is FIG_ROW_W wide with r0 FIG_RADIUS_L; the
 // ListHeader item is FIG_LIST_HEADER_W × FIG_LIST_HEADER_H with r0 0.

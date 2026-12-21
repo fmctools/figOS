@@ -27,6 +27,7 @@
 #include "esp_rom_crc.h"
 #include "esp_timer.h"
 #include "fig_os.h"
+#include "fig_perm_int.h"
 #include "fig_store_int.h"
 #include "figos.h"
 #include "fig_icons.h"
@@ -641,12 +642,17 @@ static void t_frame(slot_t *s, float dt)
     static void o##k(void) { t_open(&S[k]); } \
     static void f##k(float dt) { t_frame(&S[k], dt); }
 T(0) T(1) T(2) T(3) T(4) T(5) T(6) T(7) T(8) T(9) T(10) T(11) T(12) T(13) T(14) T(15)
+T(16) T(17) T(18) T(19) T(20) T(21) T(22) T(23) T(24) T(25) T(26) T(27) T(28) T(29) T(30) T(31)
+_Static_assert(FIG_WASM_MAX == 32, "one T(k) and R(k) a slot");
 #define R(k) { e##k, st##k, d##k, ta##k, p##k, dr##k, tp##k, ea##k, et##k, o##k, f##k }
 static const struct {
     void (*enter)(void); void (*step)(float); void (*draw)(const fig_xf_t *, float); void (*tap)(float, float);
     void (*press)(float, float, bool); bool (*drag)(int, int, float, float, float); bool (*top_press)(void);
     const char *(*edge_action)(int *, bool *); void (*edge_tap)(void); void (*open)(void); void (*frame)(float);
-} TR[FIG_WASM_MAX] = { R(0), R(1), R(2), R(3), R(4), R(5), R(6), R(7), R(8), R(9), R(10), R(11), R(12), R(13), R(14), R(15) };
+} TR[FIG_WASM_MAX] = {
+    R(0), R(1), R(2), R(3), R(4), R(5), R(6), R(7), R(8), R(9), R(10), R(11), R(12), R(13), R(14), R(15),
+    R(16), R(17), R(18), R(19), R(20), R(21), R(22), R(23), R(24), R(25), R(26), R(27), R(28), R(29), R(30), R(31),
+};
 
 static void slot_fill(slot_t *s)
 {
@@ -880,7 +886,11 @@ void fig__wasm_boot(void)
         slot_fill(s);
         if (fig_app_register(&s->app) != FIG_OK) { s->used = false; continue; }
         // an app with background work (frame or start) runs from boot; the others load when opened
-        if (s->m.bg) load(s);
+        if (!s->m.bg) continue;
+        load(s);
+        // only start() to run: unloaded now, not after IDLE_UNLOAD_S (32 at ~86 KB each would fill the PSRAM at boot);
+        // a trapped one stays for t_frame to report
+        if (!s->fn[X_FRAME] && !s->trapped) unload(s);
     }
     heap_caps_free(L.keys);
     sweep();
@@ -912,7 +922,7 @@ const char *fig__wasm_install(const uint8_t *bytes, uint32_t size, uint32_t vers
     if (native_id(m.id)) return "a built-in app has that id";
     if (ns_taken(m.id)) return "its id clashes with another app's settings: rename it";
     slot_t *old = slot_find(m.id);
-    if (!old && !slot_free()) return "16 apps are installed: remove one first";
+    if (!old && !slot_free()) return "32 apps are installed: remove one first";
     if (!old && fig_app_count() >= FIG_APPS_MAX) return "the device holds no more apps";
     // a trial of the module (it loads, validates, links every import and instantiates; its start() isn't run) before
     // anything is written
@@ -1001,6 +1011,9 @@ const char *fig__wasm_uninstall(const char *id)
     char ns[16];
     fig__settings_ns(s->m.id, ns);
     if (fig_store_clear(&s->app) != FIG_OK || !settings_erase_namespace(ns)) return "its data couldn't be removed from flash";
+    // and what the user allowed it: the slot's next app, or another of this id, asks for itself
+    for (int k = 0; k < FIG_PERM_KINDS; k++)
+        if (fig_permission(&s->app, (fig_perm_kind_t)k) != FIG_PERM_ASK) fig__perm_set(&s->app, (fig_perm_kind_t)k, FIG_PERM_ASK);
     char mk[FSTORE_KEY];
     mkey(mk, s->m.id);
     fstore_op_t op = { FSTORE_DEL, mk, NULL, 0 };

@@ -90,16 +90,16 @@ static void test_public_boundaries(void)
     CHECK(fig_app_register(&BADID) == FIG_ERR_ARG, "a bad id");
     CHECK(fig_app_register(&NONAME) == FIG_ERR_ARG, "no name");
     CHECK(fig_app_register(&SECOND) == FIG_ERR_EXISTS, "a taken id");
-    static fig_app_t many[40];
-    static char ids[40][8];
+    static fig_app_t many[56];
+    static char ids[56][8];
     int ok = 0, full = 0;
-    for (int i = 0; i < 40; i++) {
+    for (int i = 0; i < 56; i++) {
         snprintf(ids[i], 8, "m%d", i);
         many[i] = (fig_app_t){ .id = ids[i], .name = "M" };
         fig_err_t e = fig_app_register(&many[i]);
         ok += e == FIG_OK; full += e == FIG_ERR_FULL;
     }
-    CHECK(fig_app_count() == 32 && full == 40 - ok, "the 33rd app is refused (32: built-in and installed): %d apps, %d refused", fig_app_count(), full);
+    CHECK(fig_app_count() == 48 && full == 56 - ok, "the 49th app is refused (48: built-in and installed): %d apps, %d refused", fig_app_count(), full);
     CHECK(!strcmp(fig_err_str(FIG_ERR_FULL), "FIG_ERR_FULL: no room") && fig_err_str(-999), "fig_err_str");
 
     // settings are per app, and an app reaches only its own

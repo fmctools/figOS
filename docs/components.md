@@ -189,7 +189,7 @@ circle 207 px round the centre.
 **Not for.** A few large items picked by picture (the [carousel](#carousel)), or text to read (the [text view](#text-view)).
 
 **Anatomy.**
-- `fig_list_alloc()` returns a list in PSRAM. It holds at most `FIG_LIST_MAX` (48) items.
+- `fig_list_alloc()` returns a list in PSRAM. It holds at most `FIG_LIST_MAX` (64) items.
 - You set `L->n`, and for each item its natural height `L->h[i]`, width `L->w[i]` (`FIG_ROW_W` for a row) and corner
   radius `L->r0[i]` (`FIG_RADIUS_L` for a row, 0 for no shape), and `L->draw`.
 - `fig_list_reset(L, FIG_LIST_PAD_TOP, FIG_LIST_PAD_BOTTOM, false)` lays it out. The pads are 62 (the first item starts

@@ -5,10 +5,10 @@
 
 struct fig_app;
 
-#define FIG_WASM_MAX 16                    // installed apps, at most (each a slot: its trampolines, ~0.5 KB of PSRAM)
+#define FIG_WASM_MAX 32                    // installed apps, at most (each a slot: its trampolines, ~0.5 KB of PSRAM)
 #define FIG_WASM_ID_MAX 15                 // an installed app's id (its store keys hold it: "c.ID.GEN.NNN" ≤ 31 bytes)
 #define FIG_WASM_SIZE_MAX (256 * 1024)     // a module, at most
-/// Apps in the OS's list, built-in and installed (os.c MAXAPPS): 16 built in (as before) and 16 installed. Each costs
+/// Apps in the OS's list, built-in and installed (os.c MAXAPPS): 16 built in and 32 installed. Each costs
 /// the OS 17 bytes of internal RAM (os.c's per-app arrays) and, installed, its slot in PSRAM; an installed app's runtime
 /// (~85 KB, PSRAM) exists only while it runs.
 #define FIG_APPS_MAX (16 + FIG_WASM_MAX)
