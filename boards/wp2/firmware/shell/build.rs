@@ -32,6 +32,10 @@ fn main() {
     }
     // full newlib, not nano: nano's memset/memcpy go a byte at a time (figOS clears 567 KB of frame a frame: 18 ms in the
     // emulator), and its printf drops %f, which shifts a later %s (figOS formats floats)
+    // the heap's ledger (boards/wp2 syscalls.c): every malloc, calloc, realloc and free through its wrapper
+    for f in ["malloc", "calloc", "realloc", "free"] {
+        println!("cargo:rustc-link-arg=--wrap={f}");
+    }
     fonts(&here, &out);
     println!("cargo:rerun-if-env-changed=FIGOS_LOG");
     println!("cargo:rerun-if-changed=figos.ld");

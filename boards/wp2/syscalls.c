@@ -24,6 +24,91 @@ void *_sbrk(ptrdiff_t n)
     return old;
 }
 
+// ----- who holds the heap: malloc, calloc, realloc and free wrapped at the link (shell/build.rs --wrap), each live block
+// kept with its caller (heap_caps_* pass their own caller: rtos.c). Console `mem top` (board.c). newlib's own calls
+// to _malloc_r (stdio's buffers) aren't seen. ponytail: an open-addressed table of MT_N blocks, ~72 KB; past it a
+// block goes untracked (counted), and a race with another thread's malloc can lose an entry: a measurement, not a ledger
+void *__real_malloc(size_t n);
+void *__real_calloc(size_t n, size_t s);
+void *__real_realloc(void *p, size_t n);
+void __real_free(void *p);
+#define MT_N 6144
+typedef struct { void *p; uint32_t at, n; } mt_t;
+static mt_t *mt;
+static uint32_t mt_lost;
+static uint32_t mt_slot(void *p) { return ((uint32_t)(uintptr_t)p >> 3) * 2654435761u % MT_N; }
+static void mt_put(void *p, size_t n, void *at)
+{
+    if (!p) return;
+    if (!mt && !(mt = __real_calloc(MT_N, sizeof *mt))) { mt_lost++; return; }
+    for (uint32_t i = mt_slot(p), k = 0; k < 64; k++, i = (i + 1) % MT_N)
+        if (!mt[i].p || mt[i].p == p) { mt[i] = (mt_t){ p, (uint32_t)(uintptr_t)at & ~1u, (uint32_t)n }; return; }
+    mt_lost++;
+}
+static void mt_drop(void *p)
+{
+    if (!p || !mt) return;
+    for (uint32_t i = mt_slot(p), k = 0; k < 64; k++, i = (i + 1) % MT_N)
+        if (mt[i].p == p) {
+            // backward-shift delete keeps the probe chains whole
+            uint32_t j = i;
+            for (;;) {
+                mt[i].p = NULL;
+                for (;;) {
+                    j = (j + 1) % MT_N;
+                    if (!mt[j].p) return;
+                    uint32_t h = mt_slot(mt[j].p);
+                    if (i <= j ? (i < h && h <= j) : (i < h || h <= j)) continue;
+                    break;
+                }
+                mt[i] = mt[j];
+                i = j;
+            }
+        }
+}
+void *wp2_malloc_at(size_t n, void *at) { void *p = __real_malloc(n); mt_put(p, n, at); return p; }
+void *wp2_calloc_at(size_t n, size_t s, void *at) { void *p = __real_calloc(n, s); mt_put(p, n * s, at); return p; }
+void *wp2_realloc_at(void *o, size_t n, void *at)
+{
+    void *p = __real_realloc(o, n);
+    if (p || !n) mt_drop(o);
+    mt_put(p, n, at);
+    return p;
+}
+void *__wrap_malloc(size_t n) { return wp2_malloc_at(n, __builtin_return_address(0)); }
+void *__wrap_calloc(size_t n, size_t s) { return wp2_calloc_at(n, s, __builtin_return_address(0)); }
+void *__wrap_realloc(void *p, size_t n) { return wp2_realloc_at(p, n, __builtin_return_address(0)); }
+void __wrap_free(void *p) { mt_drop(p); __real_free(p); }
+// the live blocks summed by caller, biggest first: up to `max` of them into at/bytes/count; returns how many; *lost:
+// blocks the table had no room for
+int wp2_mem_top(uint32_t *at, uint32_t *bytes, uint32_t *count, int max, uint32_t *lost)
+{
+    *lost = mt_lost;
+    if (!mt) return 0;
+    enum { G = 512 };
+    uint32_t *ga = __real_calloc(G * 3, sizeof *ga);
+    if (!ga) return -1;
+    uint32_t *gb = ga + G, *gc = ga + 2 * G;
+    int ng = 0;
+    for (int i = 0; i < MT_N; i++) {
+        if (!mt[i].p) continue;
+        int g = 0;
+        while (g < ng && ga[g] != mt[i].at) g++;
+        if (g == ng) { if (ng == G) continue; ga[ng++] = mt[i].at; }
+        gb[g] += mt[i].n; gc[g]++;
+    }
+    int n = 0;
+    for (; n < max; n++) {
+        int m = -1;
+        for (int g = 0; g < ng; g++) if (gb[g] && (m < 0 || gb[g] > gb[m])) m = g;
+        if (m < 0) break;
+        at[n] = ga[m]; bytes[n] = gb[m]; count[n] = gc[m];
+        gb[m] = 0;
+    }
+    __real_free(ga);
+    return n;
+}
+
 // ponytail: the arena not yet claimed by malloc, not what malloc holds free; enough for figOS's "low memory" checks
 size_t wp2_heap_free(void) { return brk ? (size_t)(end - brk) : 0; }
 
