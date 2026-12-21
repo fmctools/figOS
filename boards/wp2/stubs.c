@@ -86,15 +86,13 @@ void fig_sfx_gain(fig_sfx_t kind, float gain)
     extern void wp2_sfx_sound(int kind, float gain);
     if (kind != FIG_SFX_CLICK && kind != FIG_SFX_ARMED) wp2_sfx_sound(kind, gain < 0.25f ? 0.25f : gain > 2.5f ? 2.5f : gain);
     if (kind == FIG_SFX_NOTIFY || kind == FIG_SFX_ALARM) {
-        // a notification or an alarm keeps figOS's 35 % but takes its length and Off from the user's Haptic level
-        // (property 0x24, the byte at 0x380077F8 + 0x2C; docs/recon.md "Vibration levels"): Strong 700 ms,
-        // Standard 300 ms, Off nothing. The figOS firmware drops the stock's message popup, and its buzz with it.
-        uint8_t level = *(volatile uint8_t *)(0x380077F8 + 0x2C);
-        if (level == 2) return;
-        wp2_vibrate(350);
-        vib_until = wp2_millis() + (level == 0 ? 700 : 300) * (kind == FIG_SFX_ALARM ? 2 : 1);
+        // a notification or an alarm buzzes at Settings › Vibration (Off, Weak 35 %, Standard, Strong; settings_app.c)
+        extern void fig__vib_buzz(int times);
+        fig__vib_buzz(kind == FIG_SFX_ALARM ? 2 : 1);
         return;
     }
+    extern int fig__vib(void);
+    if (!fig__vib()) return;                            // Vibration Off: no taps either
     wp2_vibrate(350);
     vib_until = wp2_millis() + MS[kind];
 }

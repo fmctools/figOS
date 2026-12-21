@@ -40,6 +40,8 @@ static void boost(bool on)
     ((int (*)(int, const char *))(on ? 0x10121D91 : 0x10121DB9))(60, "figos");   // soc_dvfs_set_level / unset_level
 }
 
+volatile uint32_t wp2_pauses;   // PAUSEs seen (a stall that spans one isn't one: board.c stall_check)
+
 // ----- input: the bridge's events turned into the state figOS polls once a frame -----
 static struct {
     bool down, up_pending;          // a release figOS has not seen pressed yet still reads as pressed once
@@ -394,7 +396,7 @@ void wp2_input_poll(uint32_t timeout_ms)
         // ponytail: the crown sends several steps a notch; KNOB_DIV of them make one figOS detent (watch-tuned guess)
         case WP2_CROWN: in.crown += ev.delta; in.knob += in.crown / KNOB_DIV; in.crown %= KNOB_DIV; break;
         case WP2_BUTTON: in.button_until = wp2_millis() + BUTTON_HOLD_MS; break;
-        case WP2_PAUSE: in.paused = true; boost(false); break;
+        case WP2_PAUSE: in.paused = true; wp2_pauses++; boost(false); break;
         // the stock drew over the panel meanwhile (or LVGL refreshed the view): every pixel again, nothing kept
         // the panel on again: a raise of the wrist (with the AOD on, figOS wakes as the AOD ends), a tap or the button
         // the stock read, a popup gone; figOS's own lock ends with it, or the stock's lit panel shows its black
@@ -410,9 +412,108 @@ void wp2_input_poll(uint32_t timeout_ms)
 // ponytail: what changes with time alone (a minute, a timer on screen) shows up to IDLE_MS late; os.c's next due
 // time handed down here would make it exact
 #define IDLE_MS 1000
+// ----- where the CPU goes: the stock's Zephyr threads (docs/recon.md "Thread list", JX402 1.0.0.73: _kernel
+// 0x380445B0, list head +0x2C, k_thread next +0x74, name +0x78, s8 prio +0xE, u64 run time +0xC0). Read only; shares
+// of the run time between two samples, so its unit doesn't matter. Console `threads` (since the last `threads`) and
+// `mem`; a figOS loop that didn't come round for STALL_MS with the screen on logs the threads that ran meanwhile -----
+#include <malloc.h>
+#define THR_MAX 64
+#define STALL_MS 1500
+typedef struct { int n; uint32_t at; uint32_t t[THR_MAX]; uint64_t rt[THR_MAX]; } thr_snap_t;
+static bool thr_ok(uint32_t p) { return p >= 0x2F000000u && p < 0x3A000000u && !(p & 3); }
+static void thr_sample(thr_snap_t *s)
+{
+    s->n = 0;
+    s->at = wp2_millis();
+    uint32_t p = *(volatile uint32_t *)(0x380445B0u + 0x2C);
+    while (thr_ok(p) && s->n < THR_MAX) {                 // (bounded: a thread ending under us can't loop it)
+        s->t[s->n] = p;
+        s->rt[s->n++] = *(volatile uint64_t *)(p + 0xC0);
+        p = *(volatile uint32_t *)(p + 0x74);
+    }
+}
+static void thr_name(uint32_t p, char out[17])
+{
+    int i = 0;
+    for (; i < 16; i++) { char c = *(volatile char *)(p + 0x78 + i); if (c < 32 || c > 126) break; out[i] = c; }
+    out[i] = 0;
+    if (!i) snprintf(out, 17, "%08lx", (unsigned long)p);
+}
+// the top `top` threads by their share of the run time from a to b: "@THR" lines (console) or the log
+static void thr_report(const thr_snap_t *a, const thr_snap_t *b, int top, bool console)
+{
+    uint64_t d[THR_MAX], sum = 0;
+    for (int i = 0; i < b->n; i++) {
+        d[i] = 0;
+        for (int j = 0; j < a->n; j++)
+            if (a->t[j] == b->t[i] && b->rt[i] >= a->rt[j]) { d[i] = b->rt[i] - a->rt[j]; break; }
+        sum += d[i];
+    }
+    if (!sum) { if (console) printf("@THR no run time counted\n"); return; }
+    if (console) printf("@THR %d threads, %lu ms\n", b->n, (unsigned long)(b->at - a->at));
+    for (int k = 0; k < top; k++) {
+        int m = -1;
+        for (int i = 0; i < b->n; i++) if (d[i] && (m < 0 || d[i] > d[m])) m = i;
+        if (m < 0) break;
+        char nm[17];
+        thr_name(b->t[m], nm);
+        int prio = *(volatile int8_t *)(b->t[m] + 0xE);
+        float pct = 100.0f * (float)d[m] / (float)sum;
+        if (console) printf("@THR %5.1f%% %s (prio %d)\n", pct, nm, prio);
+        else ESP_LOGW("cpu", "  %5.1f%% %s (prio %d)", pct, nm, prio);
+        d[m] = 0;
+    }
+}
+static thr_snap_t *thr_cmd_last, *thr_loop[2];
+static void threads_cmd(const char *a, const char *rest)
+{
+    (void)rest;
+    if (!thr_cmd_last && !(thr_cmd_last = heap_caps_calloc(1, sizeof *thr_cmd_last, MALLOC_CAP_SPIRAM))) {
+        printf("@ERR threads: no memory\n");
+        return;
+    }
+    thr_snap_t now;
+    thr_sample(&now);
+    if (!thr_cmd_last->n) printf("@THR counting: send threads again\n");
+    else thr_report(thr_cmd_last, &now, a ? atoi(a) : 12, true);
+    *thr_cmd_last = now;
+}
+// `mem`: the heap's totals
+static void mem_cmd(const char *a, const char *rest)
+{
+    (void)a; (void)rest;
+    extern size_t wp2_heap_free(void);
+    struct mallinfo mi = mallinfo();
+    printf("@MEM heap %lu KB: in use %lu KB, free inside %lu KB; never claimed %lu KB\n", (unsigned long)mi.arena / 1024,
+           (unsigned long)mi.uordblks / 1024, (unsigned long)mi.fordblks / 1024, (unsigned long)wp2_heap_free() / 1024);
+}
+// every loop round: a gap over STALL_MS with the screen on at both ends is a stall; log it and who ran
+static void stall_check(void)
+{
+    static bool was_locked = true;
+    bool locked = fig_locked();
+    if (!thr_loop[0]) {
+        thr_snap_t *p = heap_caps_calloc(2, sizeof *p, MALLOC_CAP_SPIRAM);
+        if (!p) return;
+        thr_loop[0] = p; thr_loop[1] = p + 1;
+    }
+    thr_sample(thr_loop[1]);
+    uint32_t gap = thr_loop[1]->at - thr_loop[0]->at;
+    static uint32_t pauses_seen;
+    bool paused_between = pauses_seen != wp2_pauses;
+    pauses_seen = wp2_pauses;
+    if (!locked && !was_locked && !paused_between && !in.paused && thr_loop[0]->n && gap > STALL_MS) {
+        ESP_LOGW("cpu", "stall: figOS's loop away %lu ms; the CPU meanwhile:", (unsigned long)gap);
+        thr_report(thr_loop[0], thr_loop[1], 5, false);
+    }
+    thr_snap_t *t = thr_loop[0]; thr_loop[0] = thr_loop[1]; thr_loop[1] = t;
+    was_locked = locked;
+}
+
 bool host_pace(double t_start)
 {
     (void)t_start;
+    stall_check();
     extern uint32_t wp2_frames, vib_until;
     static uint32_t seen;
     bool still = wp2_frames == seen;
@@ -525,6 +626,8 @@ void board_init(void)
     fig_console_add("pkg", pkg_cmd);
     fig_console_add("sramtest", sramtest_cmd);
     fig_console_add("fps", fps_cmd);
+    fig_console_add("threads", threads_cmd);
+    fig_console_add("mem", mem_cmd);
 }
 int board_led_count(void) { return 0; }
 void board_leds(const uint8_t *rgb, int n) { (void)rgb; (void)n; }
@@ -855,11 +958,20 @@ static const struct { float f, d; } NOTES[FIG_SFX_COUNT][3] = {
     [FIG_SFX_ARMED] = { { 1800, 0.02f } }, [FIG_SFX_NOTIFY] = { { 880, 0.07f }, { 880, 0.07f } },
     [FIG_SFX_ALARM] = { { 1046, 0.08f }, { 1319, 0.08f }, { 1568, 0.16f } },
 };
+// The volume is figOS's own, in the samples: the stock's track volume (AUDIO_TRACK_SET_VOLUME) left the sound as loud
+// at every setting on the watch, so the track runs at full and each sample is scaled, on a square law (10 % ≈ -40 dB)
+static float outGain = 0.49f;                   // (70 %, the default)
+void audio_volume(int pct)
+{
+    pct = pct < 0 ? 0 : pct > 100 ? 100 : pct;
+    outGain = (pct / 100.0f) * (pct / 100.0f);
+    wp2_audio_volume(pct ? 100 : 0);
+}
 void wp2_sfx_sound(int kind, float gain)        // (stubs.c fig_sfx: the motor too)
 {
     if (recOn || speechOn || (unsigned)kind >= FIG_SFX_COUNT || !out_room(0)) return;
     outAt = outN = 0;                            // a new sound cuts what's left of the last
-    const float peak = 0.12f * 32767 * gain, k = logf(0.0001f / 0.12f);
+    const float peak = 0.12f * 32767 * gain * outGain, k = logf(0.0001f / 0.12f);
     for (int n = 0; n < 3 && NOTES[kind][n].f > 0; n++) {
         float f = NOTES[kind][n].f, d = NOTES[kind][n].d;
         int len = (int)(d * AUDIO_RATE), total = (int)((d + 0.03f) * AUDIO_RATE);
@@ -909,7 +1021,6 @@ static void audio_pump(void)
 static bool audio_busy(void) { return outAt < outN || recOn || (trackOpen && wp2_audio_queued()); }
 
 void audio_init(void) {}
-void audio_volume(int pct) { wp2_audio_volume((uint8_t)(pct < 0 ? 0 : pct > 100 ? 100 : pct)); }
 void audio_rec_start(bool chime)
 {
     if (recOn) return;
@@ -947,8 +1058,8 @@ void audio_play(const int16_t *s, size_t n)
     speechOn = true;
     if (!out_room(0)) return;
     if (n > OUT_MAX - outN) n = OUT_MAX - outN;  // ponytail: past 2 s waiting the rest is dropped; a stream that
-    memcpy(out + outN, s, n * sizeof *s);        // long would need audio_play to wait on audio_pump
-    outN += n;
+    for (size_t i = 0; i < n; i++) out[outN + i] = (int16_t)(s[i] * outGain);   // long would need audio_play to wait
+    outN += n;                                                                // on audio_pump
 }
 void audio_play_end(void) { speechOn = false; liveLevel = -1; }
 float audio_level(void) { return liveLevel; }

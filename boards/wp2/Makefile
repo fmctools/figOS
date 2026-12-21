@@ -29,6 +29,8 @@ CFLAGS += $(if $(FIGOS_LOG),-DWP2_LOG_INFO)
 # changing it again
 FRAME_HZ ?= 30
 CFLAGS += -DFIG_FRAME_HZ=$(FRAME_HZ)
+# the text layers' cache: 512 KB is an ESP32-S3's with 8 MB of PSRAM; figOS's whole heap here is 3.5 MB
+CFLAGS += -D'TEXT_LAYER_BUDGET=(256 * 1024)'
 
 # figOS: drawing, toolkit and system UI (tools/host/Makefile OS_SRCS) without Wi-Fi, figOS Link and QR, which
 # the watch does not have (docs/specs/2026-12-19-figos-firmware-design.md, "Non-goals")
@@ -41,7 +43,7 @@ OS_SRCS = core/gfx.c core/imu.c core/watch.c core/place.c core/shapes.c core/sha
           sys/recovery_ui.c sys/store_api.c sys/fig_err.c sys/wasm_apps.c \
           core/recstore.c core/store.c core/logring.c core/hwinfo.c core/cdinfo.c
 # the apps that need nothing the watch lacks (Weather and Controller need the network, Lamp the LEDs)
-APPS = timer orbit pomodoro tiles level tiltmaze notes
+APPS = timer orbit pomodoro tiles level tiltmaze notes flashlight
 APP_DIRS = $(addprefix $(FIGOS)/apps/,$(APPS))
 APP_SRCS = $(foreach d,$(APP_DIRS),$(wildcard $(d)/*.c))
 PLATFORM_SRCS = $(wildcard $(CURDIR)/*.c)

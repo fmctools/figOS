@@ -25,6 +25,12 @@ static inline float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 
 static int volume = 7, volumeBefore = 7, brightness = 8;
 static bool dnd;
+// Vibration (Settings › Vibration, a board with a motor): what a notification and an alarm buzz with. Off, Weak (35 %:
+// the lightest this ERM still turns), Standard and Strong (the stock's 250/255 for 300 ms and 255/255 for 700 ms)
+static const struct { const char *name; float k; int ms; } VIB[] = { { "Off", 0, 0 }, { "Weak", 0.35f, 300 },
+                                                                      { "Standard", 0.98f, 300 }, { "Strong", 1, 700 } };
+#define NVIB (int)(sizeof VIB / sizeof VIB[0])
+static int vib = 2;
 
 void fig_device_apply(void)
 {
@@ -32,6 +38,7 @@ void fig_device_apply(void)
     if (settings_get("vol", b, sizeof b)) volume = atoi(b);
     if (settings_get("bright", b, sizeof b)) brightness = atoi(b);
     dnd = settings_get("dnd", b, sizeof b) && b[0] == '1';
+    if (settings_get("vib", b, sizeof b) && b[0] >= '0' && b[0] < '0' + NVIB) vib = b[0] - '0';
     if (volume < 0 || volume > 10) volume = 7;
     if (brightness < 1 || brightness > 8) brightness = 8;
     audio_volume(volume * 10);
@@ -48,6 +55,9 @@ void fig_volume_set(int v)
 }
 bool fig_dnd(void) { return dnd; }
 void fig_dnd_set(bool on) { dnd = on; settings_set("dnd", on ? "1" : "0"); }
+int fig__vib(void) { return vib; }
+void fig__vib_set(int v) { char b[2] = { (char)('0' + v), 0 }; vib = v; settings_set("vib", b); }
+void fig__vib_buzz(int times) { fig_vibrate(VIB[vib].ms * times, VIB[vib].k); }
 void fig_mute_toggle(void)
 {
     if (volume) { volumeBefore = volume; fig_volume_set(0); }
@@ -128,7 +138,7 @@ extern bool board_phone_link(void);                     // (qs.c)
 
 // The rows this board shows (fig_hw.h): Volume is Lights on a board with LEDs and no speaker; Battery only with one.
 // sRow[k] is the row shown k-th (1…), sN how many with the header.
-static int sRow[12], sN;
+static int sRow[13], sN;
 static bool lightsRow(void) { return !fig_has(FIG_HW_SPEAKER) && fig_has(FIG_HW_LEDS); }
 static void settings_rows(void)
 {
@@ -138,6 +148,7 @@ static void settings_rows(void)
         if (i == 3 && !fig_has(FIG_HW_SPEAKER) && !fig_has(FIG_HW_LEDS)) continue;
         if (i == 5 && !fig_has(FIG_HW_BATTERY)) continue;
         sRow[sN++] = i;
+        if (i == 3 && fig_has(FIG_HW_VIBRATE)) sRow[sN++] = 12;   // Vibration, beside the sound
     }
     sRow[sN++] = 11;                                     // Date & time, last (sys/datetime_ui.c)
 }
@@ -160,7 +171,8 @@ static void settings_fill(void)
     const struct { int icon; const char *label; } rows[] = { { 0 }, { FIG_ICON_BLUETOOTH, "Bluetooth" }, { FIG_ICON_DEVICES, "Connected devices" },
         { FIG_ICON_VOLUME, "Volume" }, { FIG_ICON_LIGHT_MODE, "Display" }, { FIG_ICON_BATTERY, "Battery" }, { FIG_ICON_PLAY, "Gestures" },
         { FIG_ICON_INFO, "About" }, { FIG_ICON_WATCH, "Face" }, { FIG_ICON_APPS, "Apps" }, { FIG_ICON_SETTINGS, "System" },
-        { FIG_ICON_SCHEDULE, "Date & time" } };
+        { FIG_ICON_SCHEDULE, "Date & time" }, { FIG_ICON_NOTIFICATIONS, "Vibration" } };
+    snprintf(S.sub[12], sizeof S.sub[12], "%s", VIB[vib].name);
     { extern void fig__datetime_row_line(char *out, size_t n); fig__datetime_row_line(S.sub[11], sizeof S.sub[11]); }
     snprintf(S.sub[6], sizeof S.sub[6], "Take the tour");
     snprintf(S.sub[8], sizeof S.sub[8], "%s", fig__face_name());            // Face: the current one (an app's name too)
@@ -190,7 +202,8 @@ static void settings_tap(float x, float y)
     extern const fig_screen_t FIG_SCREEN_SYSTEM;
     extern const fig_screen_t FIG_SCREEN_LIGHTS;
     extern const fig_screen_t FIG_SCREEN_DATETIME;
-    static const fig_screen_t *to[] = { NULL, NULL, &FIG_SCREEN_LINK, &FIG_SCREEN_VOLUME, &FIG_SCREEN_DISPLAY, &FIG_SCREEN_BATTERY, NULL, &FIG_SCREEN_ABOUT, NULL, &FIG_SCREEN_APPS, &FIG_SCREEN_SYSTEM, &FIG_SCREEN_DATETIME };
+    extern const fig_screen_t FIG_SCREEN_VIBRATION;
+    static const fig_screen_t *to[] = { NULL, NULL, &FIG_SCREEN_LINK, &FIG_SCREEN_VOLUME, &FIG_SCREEN_DISPLAY, &FIG_SCREEN_BATTERY, NULL, &FIG_SCREEN_ABOUT, NULL, &FIG_SCREEN_APPS, &FIG_SCREEN_SYSTEM, &FIG_SCREEN_DATETIME, &FIG_SCREEN_VIBRATION };
     int k = fig_list_hit(&S.L, x, y);
     if (k < 1 || k >= sN) return;
     int i = sRow[k];
@@ -204,6 +217,38 @@ static void settings_tap(float x, float y)
 static bool settings_drag(int p, int axis, float dx, float dy, float v) { return fig_list_drag(&S.L, p, axis, dy); }
 const fig_screen_t FIG_SCREEN_SETTINGS = { .name = "settings", .time = true, .enter = settings_enter, .step = settings_step,
                                          .draw = settings_draw, .press = settings_press, .tap = settings_tap, .drag = settings_drag };
+
+// ----- Vibration: one radio row a level; a pick buzzes once at it -----
+
+static rows_t *Vp;
+static void vib_fill(void)
+{
+    memset(Vp->kind, 0, sizeof Vp->kind);
+    Vp->head = "Vibration";
+    for (int k = 0; k < NVIB; k++)
+        Vp->b[1 + k] = (fig_button_t){ .icon = -1, .label = VIB[k].name, .kind = vib == k ? FIG_BTN_TONAL : FIG_BTN_CONTAINER,
+                                       .trailing = vib == k ? FIG_TRAIL_RADIO_ON : FIG_TRAIL_RADIO_OFF };
+}
+static void vib_enter(void)
+{
+    if (!Vp) Vp = heap_caps_calloc(1, sizeof(rows_t), MALLOC_CAP_SPIRAM);
+    if (!Vp) return;
+    vib_fill(); rows_layout(Vp, 1 + NVIB);
+}
+static void vib_step(float dt) { if (Vp) { vib_fill(); fig_list_step(&Vp->L, dt); } }
+static void vib_draw(const fig_xf_t *f, float a) { if (Vp) fig_list_draw(&Vp->L, f, a); }
+static void vib_press(float x, float y, bool d) { if (Vp) fig_list_press(&Vp->L, x, y, d); }
+static void vib_tap(float x, float y)
+{
+    int i = Vp ? fig_list_hit(&Vp->L, x, y) : -1;
+    if (i < 1 || i > NVIB) return;
+    fig_sfx(FIG_SFX_CLICK);
+    fig__vib_set(i - 1);
+    fig__vib_buzz(1);
+}
+static bool vib_drag(int p, int axis, float dx, float dy, float v) { return Vp && fig_list_drag(&Vp->L, p, axis, dy); }
+const fig_screen_t FIG_SCREEN_VIBRATION = { .name = "vibration", .time = true, .enter = vib_enter, .step = vib_step,
+                                            .draw = vib_draw, .press = vib_press, .tap = vib_tap, .drag = vib_drag };
 
 // ----- Display: Brightness (the M pill as a row: it drags in place) and Screen off after (radio rows) -----
 
