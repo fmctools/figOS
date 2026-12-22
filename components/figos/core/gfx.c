@@ -280,6 +280,9 @@ void gfx_log_stats_quiet(void) { memset(&st, 0, sizeof st); }
 
 void gfx_log_stats(void) { if (!gfx_stats_hold) gfx_log_stats_now(); }
 
+#ifndef gfx_trunc
+bool gfx_trunc;
+#endif
 void gfx_log_stats_now(void)
 {
     gfx_stats_t s = st;
@@ -718,6 +721,7 @@ static void snap_run(uint8_t *drow, int x0, int x1, const uint8_t *srow, int32_t
     if (sx >= hi) return;
     int n = (hi - sx + step - 1) / step;
     if (n > x1 - x0) n = x1 - x0;
+    uint32_t was = 0, now = 0;                                     // the last pixel, before and after: most are like it
     const bool four = step <= 81920;                               // 4 frame pixels take 5 of the picture's at most
     for (uint8_t *d = drow + x0 * 3; n > 0; n--, sx += step, d += 3) {
         const uint8_t *p = srow + (sx >> 16) * 3;
@@ -728,7 +732,11 @@ static void snap_run(uint8_t *drow, int x0, int x1, const uint8_t *srow, int32_t
             memcpy(&v, p, 4);
             if (!(v & 0xFFFFFF)) continue;
         }
-        if (w < 256) v = (((v & 0xFF00FF) * w >> 8) & 0xFF00FF) | (((v & 0xFF00) * w >> 8) & 0xFF00);
+        if (w < 256) {
+            v &= 0xFFFFFF;
+            if (v != was) { was = v; now = gfx_grey((((v & 0xFF00FF) * w >> 8) & 0xFF00FF) | (((v & 0xFF00) * w >> 8) & 0xFF00)); }
+            v = now;
+        }
         d[0] = (uint8_t)v; d[1] = (uint8_t)(v >> 8); d[2] = (uint8_t)(v >> 16);
     }
 }
@@ -977,6 +985,7 @@ void gfx_cov_row(int x, int y, const uint8_t *cov, int n, uint32_t rgb, int alph
     }
     if (n <= 0) return;
     if (lsnap_on) lsnap_mark(x, y, x + n, y + 1);
+    rgb = gfx_grey(rgb);
     const uint32_t cr = (rgb >> 16) & 255, cg = (rgb >> 8) & 255, cb = rgb & 255, crb = cr | cb << 16;
     uint8_t *p = fb + (y * FIG_W + x) * 3;
     for (int i = 0; i < n; i++, p += 3) {
@@ -989,7 +998,8 @@ void gfx_cov_row(int x, int y, const uint8_t *cov, int n, uint32_t rgb, int alph
         uint32_t k = ((v + (v >> 7)) * (uint32_t)alpha) >> 8;     // 0…256 (255 at full alpha is 256: the colour exactly)
         if (k >= 256) { p[0] = cr; p[1] = cg; p[2] = cb; continue; }
         uint32_t ik = 256 - k, rb = ((p[0] | (uint32_t)p[2] << 16) * ik + crb * k + 0x800080) >> 8;   // red and blue in one
-        p[1] = (p[1] * ik + cg * k + 128) >> 8;
+        rb = gfx_level(rb);
+        p[1] = gfx_level((p[1] * ik + cg * k + 128) >> 8);
         p[0] = rb; p[2] = rb >> 16;
     }
 }
@@ -1037,17 +1047,17 @@ void gfx_scale_row(int y, int x0, int x1, int k)
     if (k <= 0) { memset(p, 0, n); return; }
     // (v·k + 128) >> 8 for every byte (0 stays 0), four bytes a word: two bytes a multiply in 16-bit lanes, so a
     // full-screen fade is a quarter of the multiplies and no per-byte branch (it was 40 ms of a frame in PSRAM)
-    while (n && ((uintptr_t)p & 3)) { *p = (uint8_t)((*p * k + 128) >> 8); p++; n--; }
+    while (n && ((uintptr_t)p & 3)) { *p = (uint8_t)gfx_level((*p * k + 128) >> 8); p++; n--; }
     uint32_t *w = (uint32_t *)p;
     for (; n >= 4; n -= 4, w++) {
         uint32_t v = *w;
         if (!v) continue;
         uint32_t lo = ((v & 0x00FF00FF) * k + 0x00800080) >> 8 & 0x00FF00FF;
         uint32_t hi = (((v >> 8) & 0x00FF00FF) * k + 0x00800080) & 0xFF00FF00;
-        *w = lo | hi;
+        *w = gfx_level(lo | hi);
     }
     p = (uint8_t *)w;
-    for (; n; n--, p++) *p = (uint8_t)((*p * k + 128) >> 8);
+    for (; n; n--, p++) *p = (uint8_t)gfx_level((*p * k + 128) >> 8);
 }
 
 void gfx_scale_rect(int x0, int y0, int x1, int y1, int k)

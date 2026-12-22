@@ -26,6 +26,24 @@ void gfx__cov_clip_set_px(int y0, int y1);   // (what gfx_cov_clip_get gives bac
 void gfx_init(void);
 /// The frame itself: 8-bit RGB, row after row (for drawing that writes it directly; call gfx_touch for what's drawn).
 uint8_t *gfx_rgb(void);
+/// The panel takes the frame's top 5, 6 and 5 bits as they are, no dither (the watch: its LCDC reads the RGB888 frame). A
+/// grey's channels then step at different moments of a fade, each by 4–8 levels, and it goes green, blue, red. So there
+/// a near-grey is drawn as the panel's nearest true grey (gfx_grey) and every blend of greys stays one (gfx_level).
+#ifndef gfx_trunc                 // (boards/wp2/Makefile: 1, a constant; the simulator: --whole)
+extern bool gfx_trunc;
+#endif
+/// Each byte's low 3 bits from its high ones: equal channels then show equal, green's sixth bit included.
+static inline uint32_t gfx_level(uint32_t v) { return gfx_trunc ? (v & 0xF8F8F8F8) | (v >> 5 & 0x07070707) : v; }
+/// 0xRRGGBB (or 0xBBGGRR) with a chroma of 12 or less as the nearest grey shown: the schemes' neutrals (up to 8), and
+/// a pale colour far enough into its fade (at 8 levels a step its tint can only flip from hue to hue there).
+static inline uint32_t gfx_grey(uint32_t c)
+{
+    if (!gfx_trunc) return c;
+    int a = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+    if (a - g > 12 || g - a > 12 || g - b > 12 || b - g > 12 || a - b > 12 || b - a > 12) return c;
+    uint32_t l = (uint32_t)(((a + 2 * g + b) / 4 * 31 + 127) / 255);
+    return (l << 3 | l >> 2) * 0x010101u;
+}
 /// Start a frame: everything drawn last frame is cleared to black.
 void gfx_begin(void);
 /// Mark a pixel rectangle as drawn this frame (it will be sent, and cleared next frame).

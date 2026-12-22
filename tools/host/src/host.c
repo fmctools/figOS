@@ -1179,7 +1179,7 @@ static int ncolourSeen;
 static void colour_shot(const char *name, const uint8_t *panel, const uint8_t *frame888)
 {
     colour_problem_t P[4];
-    int n = colour_check(panel, frame888, FIG_W, FIG_H, P, 4);
+    int n = colour_check(panel, host_whole ? NULL : frame888, FIG_W, FIG_H, P, 4);   // (--whole: no dither to check)
     for (int i = 0; i < n; i++) {
         char key[64], base[48];                   // once per check, shot (a film's frames: the film) and colour
         snprintf(base, sizeof base, "%s", name);
@@ -1588,7 +1588,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--seed") && i + 1 < argc) seed = strtoull(argv[++i], NULL, 10);
         else if (!strcmp(argv[i], "--check")) opt.check = true;
         else if (!strcmp(argv[i], "--fresh")) { opt.fresh = true; gfx_skip_off = true; }   // the reference: every frame drawn and sent
-        else if (!strcmp(argv[i], "--whole")) host_whole = true;
+        else if (!strcmp(argv[i], "--whole")) host_whole = gfx_trunc = true;
         else if (!strcmp(argv[i], "--hashes") && i + 1 < argc) opt.hashes = fopen(argv[++i], "w");
         else if (!strcmp(argv[i], "--dump-frame") && i + 1 < argc) { if (opt.ndump < 64) opt.dump[opt.ndump++] = atoi(argv[++i]); }
         else if (!strcmp(argv[i], "--tol") && i + 1 < argc) tol = atoi(argv[++i]);
@@ -1636,7 +1636,13 @@ int main(int argc, char **argv)
         host_task_start(main_task, "main", 1, NULL);
         r = host_sim(pos[0]);                     // the window and/or the control socket, until quit
     }
-    else if (!strcmp(argv[1], "run") && npos >= 1) r = cmd_run(pos[0]);
+    else if (!strcmp(argv[1], "run") && npos >= 1) {
+        r = cmd_run(pos[0]);
+        if (host_whole && host_tinted > 8000) {      // (edges and coloured text have some: 6,000 at most, 2026-12-22)
+            printf("FAIL greys shown with a tint: %d px of one frame (gfx.h, gfx_trunc)\n", host_tinted);
+            r = 1;
+        }
+    }
     else if (!strcmp(argv[1], "model") && npos >= 1) r = cmd_model(pos[0]);
     else if (!strcmp(argv[1], "colour") && npos >= 1) r = cmd_colour(pos, npos);
     else if (!strcmp(argv[1], "sheet")) r = cmd_sheet(opt.out ? opt.out : "sheet.png");

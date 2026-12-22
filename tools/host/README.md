@@ -109,7 +109,8 @@ build/figos-host run scenarios/p2-face.scn --out /tmp/f --dump-frame 120 --dump-
 `--check` fails the run when a frame starts with pixels left in the buffer after `gfx_begin` (something was drawn
 outside the rectangles gfx sends and clears; the first such frame is written as `stale-frameNNNN.png`), or when the
 firmware logs an error (`ESP_LOGE`). `--hashes FILE` writes a CRC of the panel for every frame. `--fresh` clears the
-whole buffer and resends the whole frame every frame. `--whole` plays a board that shows whole buffers (the watch): the
+whole buffer and resends the whole frame every frame. `--whole` plays a board that shows whole buffers (the watch, its
+channels cut to RGB565 with no dither; over 8,000 px of greys shown with a tint in one frame fail the run): the
 panel is the last buffer given, and a pixel that changed outside the area given with it is an error. `-v` prints the firmware's logs.
 
 ## Tests (`make test`, `test.sh`)

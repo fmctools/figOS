@@ -169,9 +169,9 @@ static void blit(const cglyph_t *g, int ox, int oy, int cr, int cg, int cb, int 
             int k = (src[i] * a256) >> 8;
             if (!k) continue;
             int q = 255 - k;
-            p[0] = (uint8_t)((cr * k + p[0] * q + 127) / 255);
-            p[1] = (uint8_t)((cg * k + p[1] * q + 127) / 255);
-            p[2] = (uint8_t)((cb * k + p[2] * q + 127) / 255);
+            p[0] = (uint8_t)gfx_level((cr * k + p[0] * q + 127) / 255);
+            p[1] = (uint8_t)gfx_level((cg * k + p[1] * q + 127) / 255);
+            p[2] = (uint8_t)gfx_level((cb * k + p[2] * q + 127) / 255);
         }
     }
 }
@@ -282,6 +282,8 @@ void fig_curved_draw(const fig_curved_style_t *st, const char *text, fig_color_t
     if (gfx_op_skip()) return;
     int cr = (int)(fminf(fmaxf(c.r, 0), 1) * 255 + 0.5f), cg = (int)(fminf(fmaxf(c.g, 0), 1) * 255 + 0.5f);
     int cb = (int)(fminf(fmaxf(c.b, 0), 1) * 255 + 0.5f), a256 = (int)(fminf(a, 1) * 256);
+    const uint32_t shown = gfx_grey((uint32_t)(cr << 16 | cg << 8 | cb));
+    cr = shown >> 16; cg = shown >> 8 & 255; cb = shown & 255;
     float pen = 0;
     uint32_t prev = 0;
     while (*s) {

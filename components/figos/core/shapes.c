@@ -214,13 +214,18 @@ void shape_clip_rows(const int16_t *x0, const int16_t *x1, int y0, int y1)
 
 static paint_t paint_f(fig_color_t c, float a)
 {
-    paint_t p = { shape_u8(c.r), shape_u8(c.g), shape_u8(c.b), shape_u8(a), 0 };
+    uint32_t v = gfx_grey((uint32_t)shape_u8(c.r) << 16 | shape_u8(c.g) << 8 | shape_u8(c.b));
+    paint_t p = { v >> 16, v >> 8, v, shape_u8(a), 0 };
     float q = a * 65280.0f + 0.5f;
     p.aq = a <= 0 ? 0 : a >= 1 ? 65280 : (uint32_t)q;
     return p;
 }
 
-static paint_t paint_c(shape_col c) { return (paint_t){ c.r, c.g, c.b, c.a, (uint32_t)c.a << 8 }; }
+static paint_t paint_c(shape_col c)
+{
+    uint32_t v = gfx_grey((uint32_t)c.r << 16 | c.g << 8 | c.b);
+    return (paint_t){ v >> 16, v >> 8, v, c.a, (uint32_t)c.a << 8 };
+}
 
 // coverage (0…4096) × the paint's alpha → an 8-bit alpha, rounded once
 static inline uint32_t alpha_of(const paint_t *p, uint32_t cov) { return (cov * p->aq + (1u << 19)) >> 20; }
@@ -317,8 +322,10 @@ static void fill_rgb(uint8_t *p, int n, uint8_t r, uint8_t g, uint8_t b)
 static void blend_run(uint8_t *p, int n, uint32_t r, uint32_t g, uint32_t b, uint32_t a)
 {
     uint32_t k = 255 - a, rba = (r | b << 16) * a + 0x800080, ga = g * a, t = (rba + (rba >> 8 & 0xFF00FF)) >> 8;
-    const uint32_t br = t & 0xFF, bg = shape_div255(ga), bb = t >> 16 & 0xFF;
+    const uint32_t over = gfx_grey((t & 0xFF) | shape_div255(ga) << 8 | (t & 0xFF0000));
+    const uint32_t br = over & 0xFF, bg = over >> 8 & 0xFF, bb = over >> 16;
     const uint32_t w0 = br | bg << 8 | bb << 16 | br << 24, w1 = bg | bb << 8 | br << 16 | bg << 24, w2 = bb | br << 8 | bg << 16 | bb << 24;
+    uint32_t was = 0, now = over;                                // the last pixel, before and after: most are like it
     while (n > 0) {
         int m = n;
         if (n >= 4) {
@@ -331,10 +338,13 @@ static void blend_run(uint8_t *p, int n, uint32_t r, uint32_t g, uint32_t b, uin
             }
         }
         for (n -= m; m > 0; m--, p += 3) {
-            t = (p[0] | (uint32_t)p[2] << 16) * k + rba;            // red and blue in one: shape_div255 of each half
-            t = (t + (t >> 8 & 0xFF00FF)) >> 8;
-            p[1] = shape_div255(ga + p[1] * k);
-            p[0] = t; p[2] = t >> 16;
+            const uint32_t v = p[0] | p[1] << 8 | (uint32_t)p[2] << 16;
+            if (v != was) {
+                was = v;
+                t = (v & 0xFF00FF) * k + rba;                       // red and blue in one: shape_div255 of each half
+                now = gfx_grey(((t + (t >> 8 & 0xFF00FF)) >> 8 & 0xFF00FF) | shape_div255(ga + p[1] * k) << 8);
+            }
+            p[0] = now; p[1] = now >> 8; p[2] = now >> 16;
         }
     }
 }
@@ -523,9 +533,9 @@ static void circ_aa(ctx_t *c, int y, float py, const circ_t *k, float cx, float 
             if (a >= 255) { q[0] = p->r; q[1] = p->g; q[2] = p->b; }
             else if (a) {
                 uint32_t ka = 255 - a;
-                q[0] = shape_div255(p->r * a + q[0] * ka);
-                q[1] = shape_div255(p->g * a + q[1] * ka);
-                q[2] = shape_div255(p->b * a + q[2] * ka);
+                q[0] = gfx_level(shape_div255(p->r * a + q[0] * ka));
+                q[1] = gfx_level(shape_div255(p->g * a + q[1] * ka));
+                q[2] = gfx_level(shape_div255(p->b * a + q[2] * ka));
             }
         }
         x += n;
@@ -741,9 +751,9 @@ static void arc(ctx_t *c, float cx, float cy, float r, float w, float a0, float 
                 if (a >= 255) { q[0] = p->r; q[1] = p->g; q[2] = p->b; }
                 else if (a) {
                     uint32_t k = 255 - a;
-                    q[0] = shape_div255(p->r * a + q[0] * k);
-                    q[1] = shape_div255(p->g * a + q[1] * k);
-                    q[2] = shape_div255(p->b * a + q[2] * k);
+                    q[0] = gfx_level(shape_div255(p->r * a + q[0] * k));
+                    q[1] = gfx_level(shape_div255(p->g * a + q[1] * k));
+                    q[2] = gfx_level(shape_div255(p->b * a + q[2] * k));
                 }
             }
         }
@@ -823,20 +833,21 @@ static void flush_row(ctx_t *c, int y, const paint_t *p)
         uint8_t *q = at(c, a, y), *ab = c->abuf;
         for (int x = a; x < b;) {
             uint32_t v = ab[x];
-            if (v >= 255) {
+            if (v >= 255 || (v && v == p->a8)) {            // inside
                 int e = x + 1;
-                while (e < b && ab[e] >= 255) ab[e++] = 0;
+                while (e < b && ab[e] == v) ab[e++] = 0;
                 ab[x] = 0;
-                fill_rgb(q, e - x, p->r, p->g, p->b);
+                if (v >= 255) fill_rgb(q, e - x, p->r, p->g, p->b);
+                else blend_run(q, e - x, p->r, p->g, p->b, v);
                 q += 3 * (e - x); x = e;
                 continue;
             }
             if (v) {
                 ab[x] = 0;
                 uint32_t k = 255 - v;
-                q[0] = shape_div255(p->r * v + q[0] * k);
-                q[1] = shape_div255(p->g * v + q[1] * k);
-                q[2] = shape_div255(p->b * v + q[2] * k);
+                q[0] = gfx_level(shape_div255(p->r * v + q[0] * k));
+                q[1] = gfx_level(shape_div255(p->g * v + q[1] * k));
+                q[2] = gfx_level(shape_div255(p->b * v + q[2] * k));
             }
             x++; q += 3;
         }
@@ -1011,11 +1022,12 @@ static void poly(ctx_t *c, const float *xy, int n, const paint_t *p)
         uint8_t *q = at(c, lo, y);
         for (int x = lo; x < hi;) {
             uint32_t v = ab[x];
-            if (v == 16 && lut[16] >= 255) {
+            if (v == 16 && lut[16]) {                       // inside
                 int e = x + 1;
                 while (e < hi && ab[e] == 16) ab[e++] = 0;
                 ab[x] = 0;
-                fill_rgb(q, e - x, p->r, p->g, p->b);
+                if (lut[16] >= 255) fill_rgb(q, e - x, p->r, p->g, p->b);
+                else blend_run(q, e - x, p->r, p->g, p->b, lut[16]);
                 q += 3 * (e - x); x = e;
                 continue;
             }
@@ -1023,9 +1035,9 @@ static void poly(ctx_t *c, const float *xy, int n, const paint_t *p)
                 ab[x] = 0;
                 uint32_t a = lut[v], k = 255 - a;
                 if (a) {
-                    q[0] = shape_div255(p->r * a + q[0] * k);
-                    q[1] = shape_div255(p->g * a + q[1] * k);
-                    q[2] = shape_div255(p->b * a + q[2] * k);
+                    q[0] = gfx_level(shape_div255(p->r * a + q[0] * k));
+                    q[1] = gfx_level(shape_div255(p->g * a + q[1] * k));
+                    q[2] = gfx_level(shape_div255(p->b * a + q[2] * k));
                 }
             }
             x++; q += 3;

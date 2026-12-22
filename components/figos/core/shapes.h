@@ -35,9 +35,9 @@ static inline void shape_blend_px(uint8_t *p, uint8_t r, uint8_t g, uint8_t b, u
     if (a >= 255) { p[0] = r; p[1] = g; p[2] = b; return; }
     if (!a) return;
     uint32_t k = 255 - a;
-    p[0] = shape_div255(r * a + p[0] * k);
-    p[1] = shape_div255(g * a + p[1] * k);
-    p[2] = shape_div255(b * a + p[2] * k);
+    p[0] = gfx_level(shape_div255(r * a + p[0] * k));
+    p[1] = gfx_level(shape_div255(g * a + p[1] * k));
+    p[2] = gfx_level(shape_div255(b * a + p[2] * k));
 }
 
 /// One pixel with a premultiplied colour (pr, pg, pb already × a) over it; saturates.

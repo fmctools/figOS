@@ -68,7 +68,8 @@ repository is Apache-2.0 (NOTICE).
   KNOB callback makes it the knob object), a 10 ms LVGL timer, the RES heap above the stock's floor as figOS's C heap
   (2.5-3.5 MiB) and a thread at priority 14 that runs figOS's coroutine scheduler.
 - **Display.** figOS's RGB888 frame is posted to the surface as is; the LCDC converts it (cmf-watch-sdk docs/recon.md,
-  "figOS firmware, RGB888 frames"). figOS's thread queues the frame and posts the view a message; the UI thread posts
+  "figOS firmware, RGB888 frames"), cutting each channel to RGB565 with no dither, so figOS draws greys as greys the
+  panel has (`gfx_trunc`, core/gfx.h; else a fading grey goes green, blue and red). figOS's thread queues the frame and posts the view a message; the UI thread posts
   it and gives the buffers their stock fields back once the composer is done. The display driver's draw buffers count
   one more free for each frame the composer is done with, and only LVGL's flush takes one back, so figOS's frames push
   that count past "all free"; the view's destroy (`0x1018F760`) waits for exactly "all free" and hung the UI thread for

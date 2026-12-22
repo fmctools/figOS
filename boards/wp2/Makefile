@@ -29,6 +29,8 @@ CFLAGS += $(if $(FIGOS_LOG),-DWP2_LOG_INFO)
 # changing it again
 FRAME_HZ ?= 30
 CFLAGS += -DFIG_FRAME_HZ=$(FRAME_HZ)
+# the LCDC cuts figOS's RGB888 to the panel's RGB565 without a dither: greys are kept grey as they're drawn (core/gfx.h)
+CFLAGS += -Dgfx_trunc=1
 # the text layers' cache: 512 KB is an ESP32-S3's with 8 MB of PSRAM; figOS's whole heap here is 3.5 MB
 CFLAGS += -D'TEXT_LAYER_BUDGET=(256 * 1024)'
 
