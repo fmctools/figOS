@@ -24,6 +24,8 @@ __attribute__((weak)) int board_hr_read(bool *worn) { *worn = false; return 0; }
 __attribute__((weak)) void board_gps_power(bool on) { (void)on; }
 __attribute__((weak)) bool board_gps_read(fig_gps_t *out) { (void)out; return false; }
 __attribute__((weak)) bool board_health(fig_health_day_t *day, fig_sleep_t *sleep) { (void)day; (void)sleep; return false; }
+__attribute__((weak)) void board_measure(fig_measure_t what, bool on) { (void)what; (void)on; }
+__attribute__((weak)) int board_measure_read(fig_measure_t what) { (void)what; return -1; }
 __attribute__((weak)) bool board_media(fig_media_t *out) { (void)out; return false; }
 __attribute__((weak)) bool board_media_cmd(fig_media_cmd_t cmd) { (void)cmd; return false; }
 __attribute__((weak)) bool board_weather(fig_weather_t *out) { (void)out; return false; }
@@ -42,6 +44,7 @@ typedef struct {
 typedef struct {
     hold_t hr, gps;
     fig_hr_t hrv;
+    int hr_last;                         // the last bpm read, kept when the sensor stops (fig_health_day_t.hr_last)
     fig_gps_t gpsv;
     double mediaAt, weatherAt, healthAt; // when each was last read (a cache of a second, a second, 5 s)
     bool media_ok, weather_ok, health_ok;
@@ -49,9 +52,17 @@ typedef struct {
     fig_weather_t weather;
     fig_health_day_t day;
     fig_sleep_t sleep;
+    struct {                             // the one measurement (fig_measure_*)
+        const fig_app_t *app;
+        fig_measure_t what;
+        fig_measure_state_t state;
+        int value;
+        double since, next;              // when it started, when it's read next
+    } ms;
     struct {                             // what `watch` plays instead of the board
         uint32_t hw;                     // FIG_HW_* played
         int bpm; bool worn;
+        int measure;                     // board_measure_read's answer, 3 s after the start
         fig_gps_t gps;
         bool linked;
         fig_media_t media;
@@ -139,15 +150,16 @@ static int health_gate(const fig_app_t *app)
         W->health_ok = true;
         memset(&W->day, 0, sizeof W->day);
         memset(&W->sleep, 0, sizeof W->sleep);
-        if (played(FIG_HW_HEALTH)) { W->day = W->inj.day; W->sleep = W->inj.sleep; }
+        if (played(FIG_HW_HEALTH)) { W->day = W->inj.day; W->sleep = W->inj.sleep; W->day.hr_last = played(FIG_HW_HEART) ? W->inj.bpm : 0; }
         else if (!board_health(&W->day, &W->sleep)) { memset(&W->day, 0, sizeof W->day); memset(&W->sleep, 0, sizeof W->sleep); W->day.kcal = W->day.kcal_goal = W->day.steps = W->day.steps_goal = W->day.dist_m = -1; }
+        if (W->day.hr_last) W->hr_last = W->day.hr_last;
     }
     return FIG_OK;
 }
 int fig_health_today(const fig_app_t *app, fig_health_day_t *out)
 {
     int r = health_gate(app);
-    if (r == FIG_OK) *out = W->day;
+    if (r == FIG_OK) { *out = W->day; out->hr_last = W->hr_last; }
     return r;
 }
 int fig_health_sleep(const fig_app_t *app, fig_sleep_t *out)
@@ -211,12 +223,64 @@ void fig_vibrate(int ms, float strength)
     else board_vibrate(strength, ms);
 }
 
+// ----- a measurement -----
+#define MEASURE_S(what) ((what) == FIG_MEASURE_SPO2 ? 60 : 90)   // given up after (the stock's own stress test ends sooner)
+static void measure_end(fig_measure_state_t state)
+{
+    if (W->ms.state != FIG_MEASURE_RUNNING) return;
+    W->ms.state = state;
+    if (!played(FIG_HW_HEALTH)) board_measure(W->ms.what, false);
+    W->health_ok = false;                // the records have it: read them again
+}
+int fig_measure_start(const fig_app_t *app, fig_measure_t what)
+{
+    int r = health_gate(app);
+    if (r != FIG_OK) return r;
+    if (W->ms.state == FIG_MEASURE_RUNNING) {
+        if (W->ms.app != app) return FIG_ERR_BUSY;
+        if (W->ms.what == what) return FIG_OK;
+        measure_end(FIG_MEASURE_IDLE);
+    }
+    double now = fig_now();
+    W->ms.app = app; W->ms.what = what; W->ms.state = FIG_MEASURE_RUNNING; W->ms.value = 0;
+    W->ms.since = now; W->ms.next = now + 1;
+    if (!played(FIG_HW_HEALTH)) board_measure(what, true);
+    return FIG_OK;
+}
+void fig_measure_stop(const fig_app_t *app)
+{
+    if (!W || !app || W->ms.app != app) return;
+    measure_end(FIG_MEASURE_IDLE);
+    W->ms.state = FIG_MEASURE_IDLE;
+}
+fig_measure_state_t fig_measure_get(const fig_app_t *app, int *value)
+{
+    if (!W || !app || W->ms.app != app || fig_permission(app, FIG_PERM_HEALTH) != FIG_PERM_ALLOWED) return FIG_MEASURE_IDLE;
+    if (value && W->ms.state == FIG_MEASURE_DONE) *value = W->ms.value;
+    return W->ms.state;
+}
+static void measure_frame(double now)
+{
+    if (W->ms.state != FIG_MEASURE_RUNNING) return;
+    if (W->screenOff || fig_permission(W->ms.app, FIG_PERM_HEALTH) != FIG_PERM_ALLOWED) { measure_end(FIG_MEASURE_IDLE); return; }
+    if (now < W->ms.next) return;
+    W->ms.next = now + 1;
+    int v = !played(FIG_HW_HEALTH) ? board_measure_read(W->ms.what) : now - W->ms.since >= 3 ? W->inj.measure : 0;
+    if (v > 0) {
+        W->ms.value = v;                 // (never logged: personal data)
+        if (played(FIG_HW_HEALTH)) *(W->ms.what == FIG_MEASURE_SPO2 ? &W->inj.day.spo2_last : &W->inj.day.stress_last) = v;
+        measure_end(FIG_MEASURE_DONE);
+    } else if (v == -2) measure_end(FIG_MEASURE_OFF_WRIST);
+    else if (v < 0 || now - W->ms.since >= MEASURE_S(W->ms.what)) measure_end(FIG_MEASURE_FAILED);
+}
+
 // ----- the frame loop -----
 void fig__watch_screen(bool on) { if (W) W->screenOff = !on; }
 
 void fig__watch_frame(double now)
 {
     if (!W) return;
+    measure_frame(now);
     bool want = hold_want(&W->hr, FIG_PERM_HEALTH);
     if (want != W->hr.on) {
         W->hr.on = want;
@@ -230,6 +294,7 @@ void fig__watch_frame(double now)
         bool worn = false;
         int bpm = played(FIG_HW_HEART) ? (worn = W->inj.worn, W->inj.bpm) : board_hr_read(&worn);
         W->hrv = (fig_hr_t){ .bpm = worn ? bpm : 0, .worn = worn, .t = now };   // (never logged: personal data)
+        if (W->hrv.bpm) W->hr_last = W->hrv.bpm;
     }
     want = hold_want(&W->gps, FIG_PERM_LOCATION);
     if (want != W->gps.on) {
@@ -256,6 +321,7 @@ void fig__watch_frame(double now)
 //   watch phone on | off                         watch media playing|paused TITLE|ARTIST | off
 //   watch weather TEMP CODE CITY | off           watch health KCAL GOAL BPM_LO BPM_HI [STEPS GOAL] | off
 //   watch vibrate on | off                       (fig_vibrate logged instead of buzzing)
+//   watch measure VALUE | fail | off-wrist | off (a measurement's answer; with `watch health`)
 static void day_fill(fig_health_day_t *d, int kcal, int goal, int lo, int hi, int steps, int steps_goal)
 {
     memset(d, 0, sizeof *d);
@@ -264,10 +330,12 @@ static void day_fill(fig_health_day_t *d, int kcal, int goal, int lo, int hi, in
     static const uint8_t PART[FIG_HEALTH_HOURS] = { [7] = 6, 14, 9, 3, 4, 12, 8, 2, 3, 5, 10, 16, 8 };   // % of the day by hour (7:00 … 19:00)
     for (int h = 0; h < FIG_HEALTH_HOURS; h++) {
         d->hr_lo[h] = (uint8_t)lo; d->hr_hi[h] = (uint8_t)(lo + (hi - lo) * (h % 6 + 1) / 6);
-        d->spo2_lo[h] = 95; d->spo2_hi[h] = 98;
         d->steps_h[h] = (uint16_t)(steps * PART[h] / 100); d->kcal_h[h] = (uint16_t)(kcal * PART[h] / 100);
+        if (!hi) continue;               // (never worn: no oxygen, no stress)
+        d->spo2_lo[h] = (uint8_t)(94 + h % 3); d->spo2_hi[h] = (uint8_t)(97 + h % 3);
         d->stress_lo[h] = (uint8_t)(15 + h % 4 * 5); d->stress_hi[h] = (uint8_t)(35 + h % 5 * 8);
     }
+    if (hi) { d->spo2_last = 97; d->stress_last = 42; }
 }
 static void sleep_fill(fig_sleep_t *s)
 {
@@ -354,9 +422,11 @@ static void cmd_watch(const char *a0, const char *rest0)
             sleep_fill(&W->inj.sleep);
         } else { printf("@ERR watch health KCAL GOAL BPM_LO BPM_HI [STEPS GOAL] | off\n"); return; }
         W->health_ok = false;
+    } else if (!strcmp(what, "measure")) {
+        W->inj.measure = !strcmp(arg, "off-wrist") ? -2 : !strcmp(arg, "fail") ? -1 : atoi(arg);
     } else if (!strcmp(what, "vibrate")) {
         if (off) W->inj.hw &= ~FIG_HW_VIBRATE; else W->inj.hw |= FIG_HW_VIBRATE;
-    } else { printf("@ERR watch hr|gps|phone|media|weather|health|vibrate …\n"); return; }
+    } else { printf("@ERR watch hr|gps|phone|media|weather|health|measure|vibrate …\n"); return; }
     printf("@OK watch %s %s\n", what, off ? "off" : "played");
 }
 

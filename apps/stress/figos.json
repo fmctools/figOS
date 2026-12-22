@@ -1,0 +1,1 @@
+{ "id": "stress", "name": "Stress", "symbol": "STRESS_APP", "seed": "0xD97757", "needs": ["health"] }

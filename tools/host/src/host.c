@@ -27,6 +27,7 @@
 #include "third_party/stb_truetype.h"
 #include "fig_os.h"
 #include "fig_home.h"
+#include "fig_perm_int.h"
 #include "textview.h"
 #include "host_sem.h"
 #include "host_colour.h"
@@ -443,6 +444,15 @@ static void run_line(char *line)
     }
     else if (!strcmp(cmd, "home")) { fig_dialogs_close_now(); fig_nav_jump(NULL); fig__home_reset(); }
     else if (!strcmp(cmd, "tour")) { fig_dialogs_close_now(); fig_nav_jump(NULL); fig__home_reset(); fig_tour_start(); }
+    else if (!strcmp(cmd, "perm")) {             // perm APP_ID mic|health|location on|off: its switch in Settings › Apps
+        char id[32], kind[12], v[4];
+        if (sscanf(args, "%31s %11s %3s", id, kind, v) != 3) bad(line);
+        const fig_app_t *app = NULL;
+        for (int i = 0; i < fig_app_count(); i++) if (!strcmp(fig_app_at(i)->id, id)) app = fig_app_at(i);
+        int k = !strcmp(kind, "mic") ? FIG_PERM_MIC : !strcmp(kind, "health") ? FIG_PERM_HEALTH : !strcmp(kind, "location") ? FIG_PERM_LOCATION : -1;
+        if (!app || k < 0) bad(line);
+        fig__perm_set(app, (fig_perm_kind_t)k, !strcmp(v, "on") ? FIG_PERM_ALLOWED : FIG_PERM_DENIED);
+    }
     else if (!strcmp(cmd, "notify")) {           // notify APP_ID TITLE|TEXT: a notification from that app (no tap action: its on_open)
         char id[32] = "", rest[280] = "";
         if (sscanf(args, "%31s %279[^\n]", id, rest) < 1) bad(line);

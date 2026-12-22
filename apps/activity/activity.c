@@ -20,7 +20,6 @@ static void enter(void)
 {
     dragging = false;
     fig_spring_init(&pg, (float)page, FIG_SPRING_WEAR_STANDARD_FAST_SPATIAL, 0.001f);
-    fig_permission_request(&ACTIVITY_APP, FIG_PERM_HEALTH, NULL, NULL);     // (asks only while there's no answer yet)
 }
 static void step(float dt)
 {
@@ -84,10 +83,9 @@ static void draw(const fig_xf_t *f, float a)
 {
     const fig_theme_t *th = fig_theme();
     if (!allowed()) {
-        bool no = fig_permission(&ACTIVITY_APP, FIG_PERM_HEALTH) == FIG_PERM_DENIED;
         fig_icon(f, FIG_ICON_STEPS, FIG_REF_C, 160, FIG_ICON_SIZE_XL, th->outline, a);
-        fig_text_mid(&FIG_TYPE_TITLE_SMALL, no ? "Health data is off" : "Needs health data", f, FIG_REF_C, 232, th->onSurface, a);
-        fig_text_mid(&FIG_TYPE_BODY_MEDIUM, no ? "Allow it in Settings \u203A Apps" : "Tap to allow", f, FIG_REF_C, 270, th->onSurfaceVariant, a);
+        fig_text_mid(&FIG_TYPE_TITLE_SMALL, "Health data is off", f, FIG_REF_C, 232, th->onSurface, a);
+        fig_text_mid(&FIG_TYPE_BODY_MEDIUM, "Allow it in Settings \u203A Apps", f, FIG_REF_C, 270, th->onSurfaceVariant, a);
         return;
     }
     for (int p = 0; p < NPAGES; p++) {
@@ -108,13 +106,6 @@ static void draw(const fig_xf_t *f, float a)
 
 static void go_page(int p) { if (p != page) { page = p; fig_sfx(FIG_SFX_CLICK); } fig_spring_to(&pg, (float)page); }
 static void press(float x, float y, bool down) { if (down) { downX = x; downY = y; } }
-static void tap(float x, float y)
-{
-    (void)x; (void)y;
-    if (fig_permission(&ACTIVITY_APP, FIG_PERM_HEALTH) != FIG_PERM_ASK) return;
-    fig_sfx(FIG_SFX_CLICK);
-    fig_permission_request(&ACTIVITY_APP, FIG_PERM_HEALTH, NULL, NULL);
-}
 static bool drag(int phase, int axis, float dx, float dy, float v)          // (as Flashlight's pages)
 {
     (void)dy;
@@ -146,7 +137,7 @@ static bool rotary(int n)
 }
 
 static const fig_screen_t MAIN = { .name = "activity", .app = &ACTIVITY_APP, .enter = enter, .step = step, .draw = draw,
-                                   .press = press, .tap = tap, .drag = drag, .rotary = rotary, .swipe = FIG_SWIPE_CONTENT };
+                                   .press = press, .drag = drag, .rotary = rotary, .swipe = FIG_SWIPE_CONTENT };
 
 static void on_open(void)
 {
@@ -154,8 +145,54 @@ static void on_open(void)
     fig_nav_push(&MAIN, FIG_ENTER_PUSH);
 }
 
+// ----- the face: steps and calories (toward their goals where the slot has a ring), distance -----
+static bool today(fig_comp_data_t *d, int icon, fig_health_day_t *t)
+{
+    d->icon = icon;
+    return allowed() && fig_health_today(&ACTIVITY_APP, t) == FIG_OK;       // (false: "--"; a tap opens the app)
+}
+static bool amount(fig_comp_data_t *d, int v, int goal, const char *unit)      // (no unit drawn: the icon says it, and five digits fill a slot)
+{
+    if (v < 0) return false;
+    if (v < 10000) count(d->text, sizeof d->text, v);
+    else snprintf(d->text, sizeof d->text, "%d.%dk", v / 1000, v % 1000 / 100);
+    d->max = goal > 0 ? goal : 1;
+    d->value = goal > 0 ? v : 0;
+    snprintf(d->desc, sizeof d->desc, "%d %s", v, unit);
+    return true;
+}
+static bool steps_get(fig_comp_type_t type, fig_comp_data_t *d)
+{
+    (void)type;
+    fig_health_day_t t;
+    return today(d, FIG_ICON_STEPS, &t) && amount(d, t.steps, t.steps_goal, "steps");
+}
+static bool kcal_get(fig_comp_type_t type, fig_comp_data_t *d)
+{
+    (void)type;
+    fig_health_day_t t;
+    return today(d, FIG_ICON_FIRE, &t) && amount(d, t.kcal, t.kcal_goal, "kcal");
+}
+static bool dist_get(fig_comp_type_t type, fig_comp_data_t *d)
+{
+    (void)type;
+    fig_health_day_t t;
+    if (!today(d, FIG_ICON_STRAIGHTEN, &t) || t.dist_m < 0) return false;
+    snprintf(d->text, sizeof d->text, "%d.%d", t.dist_m / 1000, t.dist_m % 1000 / 100);
+    snprintf(d->title, sizeof d->title, "km");
+    snprintf(d->desc, sizeof d->desc, "%s km", d->text);
+    return true;
+}
+static void open_steps(void) { page = STEPS; on_open(); }                   // (the distance is on its page)
+static void open_kcal(void) { page = KCAL; on_open(); }
+#define COUNTED (FIG_COMP_T(FIG_COMP_RANGED_VALUE) | FIG_COMP_T(FIG_COMP_SHORT_TEXT))
+static const fig_comp_provider_t C_STEPS = { .id = "activity.steps", .name = "Steps", .types = COUNTED, .get = steps_get, .on_tap = open_steps };
+static const fig_comp_provider_t C_DIST = { .id = "activity.dist", .name = "Distance", .types = FIG_COMP_T(FIG_COMP_SHORT_TEXT), .get = dist_get, .on_tap = open_steps };
+static const fig_comp_provider_t C_KCAL = { .id = "activity.kcal", .name = "Calories", .types = COUNTED, .get = kcal_get, .on_tap = open_kcal };
+static const fig_comp_provider_t *const ACTIVITY_COMPS[] = { &C_STEPS, &C_DIST, &C_KCAL, NULL };
+
 extern const fig_app_icon_t ACTIVITY_ICON;     // activity_icon.c (tools/gen-app-icons.py, design/round-shell/icons/activity.svg)
 const fig_app_t ACTIVITY_APP = {
     .id = "activity", .name = "Activity", .icon = FIG_ICON_STEPS, .icon_image = &ACTIVITY_ICON, .seed = 0xF3AE07,
-    .needs = FIG_HW_HEALTH, .on_open = on_open,
+    .needs = FIG_HW_HEALTH, .on_open = on_open, .complications = ACTIVITY_COMPS,
 };

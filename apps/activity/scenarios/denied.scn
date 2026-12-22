@@ -1,16 +1,8 @@
-# Activity: the permission put away and asked again, then refused
+# Activity: health data turned off in Settings
 console watch health 320 500 52 148 8432 10000
+perm activity health off
 open activity
-wait 0.8
-expect dialog
-swipe back
 wait 1
-expect text Tap to allow
-shot 01-asks-again
-tap 233 270
-wait 0.8
-expect dialog
-tap 160 357
-wait 1
+expect no-dialog
 expect text Health data is off
-shot 02-denied
+shot 01-denied

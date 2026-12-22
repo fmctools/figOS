@@ -721,6 +721,12 @@ static void test_watch(void)
     extern void host_console(const char *cmd, const char *a);
     extern void fig__perm_set(const fig_app_t *app, fig_perm_kind_t kind, fig_perm_t v);
     static const fig_app_t A = { .id = "watch-unit", .name = "W" };
+    static const fig_app_t B = { .id = "watch-builtin", .name = "B", .needs = FIG_HW_HEALTH };
+    CHECK(fig_permission(&A, FIG_PERM_HEALTH) == FIG_PERM_ASK, "an app that doesn't declare health data asks");
+    CHECK(fig_permission(&B, FIG_PERM_HEALTH) == FIG_PERM_ALLOWED && fig_permission(&B, FIG_PERM_LOCATION) == FIG_PERM_ASK, "a built-in health app has health data, and nothing else");
+    fig__perm_set(&B, FIG_PERM_HEALTH, FIG_PERM_DENIED);
+    CHECK(fig_permission(&B, FIG_PERM_HEALTH) == FIG_PERM_DENIED, "until it's turned off");
+    fig__perm_set(&B, FIG_PERM_HEALTH, FIG_PERM_ASK);
     fig__watch_init();
     fig_hr_t h;
     fig_gps_t g;
@@ -753,7 +759,23 @@ static void test_watch(void)
     CHECK(fig_health_today(&A, &d) == FIG_ERR_UNSUPPORTED, "no records on this board");
     host_console("watch", "health 300 500 55 120 8000 10000");
     CHECK(fig_health_today(&A, &d) == FIG_OK && d.kcal == 300 && d.kcal_goal == 500 && d.hr_max == 120, "today's records");
+    CHECK(d.hr_last == 72, "the last reading outlives the sensor and the wrist (%d)", d.hr_last);
     CHECK(d.steps == 8000 && d.steps_goal == 10000 && d.steps_h[8] == 1120 && d.kcal_h[8] == 42, "steps, by hour too");
+    int v = 0;
+    const double t0 = fig_now();             // (a measurement counts from fig_now)
+    host_console("watch", "measure 96");
+    CHECK(fig_measure_start(&A, FIG_MEASURE_SPO2) == FIG_OK, "SpO2: measuring");
+    fig__watch_frame(t0 + 1);
+    CHECK(fig_measure_get(&A, &v) == FIG_MEASURE_RUNNING, "no answer after a second");
+    fig__watch_frame(t0 + 4);
+    CHECK(fig_measure_get(&A, &v) == FIG_MEASURE_DONE && v == 96, "96 %% (%d)", v);
+    host_console("watch", "measure off");
+    fig_measure_start(&A, FIG_MEASURE_STRESS);
+    fig__watch_frame(t0 + 100);
+    CHECK(fig_measure_get(&A, &v) == FIG_MEASURE_FAILED, "stress: gives up without an answer");
+    fig_measure_start(&A, FIG_MEASURE_STRESS);
+    fig__watch_screen(false); fig__watch_frame(t0 + 101); fig__watch_screen(true);
+    CHECK(fig_measure_get(&A, &v) == FIG_MEASURE_IDLE, "the screen off stops it");
     fig_media_t m;
     CHECK(!fig_media_get(&m) || !m.available, "no media yet");
     host_console("watch", "media playing Song Two|The Artist");

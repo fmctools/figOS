@@ -57,9 +57,8 @@ static void key_of(const fig_app_t *app, fig_perm_kind_t kind, char k[16])
     snprintf(k, 16, "pm%08x%c", (unsigned)h, "mhl"[kind]);
 }
 
-fig_perm_t fig_permission(const fig_app_t *app, fig_perm_kind_t kind)
+static fig_perm_t kept(const fig_app_t *app, fig_perm_kind_t kind)       // the user's answer; ASK: none
 {
-    if (!app || kind < 0 || kind >= FIG_PERM_KINDS) return FIG_PERM_DENIED;
     perm_t *p = pm();
     for (int i = 0; p && i < p->ncache; i++) if (p->cache[i].app == app && p->cache[i].kind == kind) return (fig_perm_t)p->cache[i].v;
     char k[16];
@@ -68,6 +67,16 @@ fig_perm_t fig_permission(const fig_app_t *app, fig_perm_kind_t kind)
     fig_perm_t r = secret_get(k, &v, 1) == 1 && (v == FIG_PERM_ALLOWED || v == FIG_PERM_DENIED) ? (fig_perm_t)v : FIG_PERM_ASK;
     if (p && p->ncache < (int)(sizeof p->cache / sizeof p->cache[0])) { p->cache[p->ncache].app = app; p->cache[p->ncache].kind = (uint8_t)kind; p->cache[p->ncache].v = (uint8_t)r; p->ncache++; }
     return r;
+}
+
+// A built-in app made for health data (its .needs) has it without a question: it came with the system. The switch in
+// Settings › Apps still turns it off. An installed app always asks.
+static bool builtin_health(const fig_app_t *app) { return app->needs & (FIG_HW_HEART | FIG_HW_HEALTH) && !fig__wasm_is(app); }
+fig_perm_t fig_permission(const fig_app_t *app, fig_perm_kind_t kind)
+{
+    if (!app || kind < 0 || kind >= FIG_PERM_KINDS) return FIG_PERM_DENIED;
+    fig_perm_t r = kept(app, kind);
+    return r == FIG_PERM_ASK && kind == FIG_PERM_HEALTH && builtin_health(app) ? FIG_PERM_ALLOWED : r;
 }
 
 void fig__perm_set(const fig_app_t *app, fig_perm_kind_t kind, fig_perm_t v)

@@ -2,7 +2,8 @@
 // measures and keeps them). `fig_has(FIG_HW_HEART)` says there's a heart-rate sensor, `fig_has(FIG_HW_HEALTH)` that
 // the system keeps the records; a board without them answers FIG_ERR_UNSUPPORTED.
 //
-// Personal data: an app asks once (FIG_PERM_HEALTH, the system's dialog), never logs it and never sends it off the
+// Personal data: an installed app asks once (FIG_PERM_HEALTH, the system's dialog; a built-in one with FIG_HW_HEART or
+// FIG_HW_HEALTH in its .needs has it from the start, with its switch in Settings › Apps), never logs it and never sends it off the
 // device without the user saying so. fig_hr_start and fig_health_today ask by themselves the first time.
 //
 //   enter:   fig_hr_start(&APP);                     // FIG_OK: measuring, or asking the user (it starts once allowed)
@@ -39,9 +40,13 @@ bool fig_hr_get(const struct fig_app *app, fig_hr_t *out);
 typedef struct {
     int kcal, kcal_goal;                 // active calories burned today and the daily goal (-1: unknown)
     int hr_min, hr_max;                  // today's heart rate range, bpm (0: none)
+    int hr_last;                         // the latest reading, an app's or the system's own, bpm (0: none yet)
     uint8_t hr_lo[FIG_HEALTH_HOURS], hr_hi[FIG_HEALTH_HOURS];         // each hour's lowest and highest bpm
     uint8_t spo2_lo[FIG_HEALTH_HOURS], spo2_hi[FIG_HEALTH_HOURS];     // blood oxygen, %
-    uint8_t stress_lo[FIG_HEALTH_HOURS], stress_hi[FIG_HEALTH_HOURS]; // stress, 1…100
+    int spo2_last;                       // today's latest, % (0: none yet)
+    uint8_t stress_lo[FIG_HEALTH_HOURS], stress_hi[FIG_HEALTH_HOURS]; // stress, 1…99: under 30, 60 and 80 the system's levels
+    int stress_last;                     // the latest (0: none yet). On the Watch Pro 2 much of it is yesterday's sleep and
+                                         // steps (docs/wp2-health.md): a score, not how someone feels now
     int steps, steps_goal, dist_m;       // steps today, the daily goal, metres walked (-1: unknown)
     uint16_t steps_h[FIG_HEALTH_HOURS], kcal_h[FIG_HEALTH_HOURS];     // each hour's steps and active calories
 } fig_health_day_t;
@@ -62,3 +67,27 @@ typedef struct {
 int fig_health_today(const struct fig_app *app, fig_health_day_t *out);
 /// The last night's sleep; the same answers.
 int fig_health_sleep(const struct fig_app *app, fig_sleep_t *out);
+
+// ----- measuring now: blood oxygen or stress, as the system's own screens do it -----
+// One at a time, for one app; it takes up to a minute (oxygen) or a minute and a half (stress) of a still wrist.
+// It stops by itself with an answer, when it can't get one, and when the screen turns off: keep the screen on
+// (fig_screen_keep_on) while it runs, and stop it when your screen goes away. The result is also in the day's records.
+//
+//   tap:   fig_measure_start(&APP, FIG_MEASURE_SPO2);
+//   step:  int v; if (fig_measure_get(&APP, &v) == FIG_MEASURE_DONE) … v % …
+//
+// Scenarios play it: `console watch measure 97` (the answer after 3 s), `fail`, `off-wrist`, `off` (none comes).
+typedef enum { FIG_MEASURE_SPO2, FIG_MEASURE_STRESS } fig_measure_t;
+typedef enum {
+    FIG_MEASURE_IDLE,                    // not started by this app, or stopped
+    FIG_MEASURE_RUNNING,
+    FIG_MEASURE_DONE,                    // *value
+    FIG_MEASURE_FAILED,                  // no answer in time
+    FIG_MEASURE_OFF_WRIST,               // the watch isn't on the wrist
+} fig_measure_state_t;
+/// FIG_OK: measuring. FIG_ERR_DENIED: health data isn't allowed (asked now if it never was). FIG_ERR_BUSY: another app
+/// is measuring. FIG_ERR_UNSUPPORTED: no health records on this device.
+int fig_measure_start(const struct fig_app *app, fig_measure_t what);
+void fig_measure_stop(const struct fig_app *app);
+/// How the app's last measurement is going; *value (may be NULL) is written when it is FIG_MEASURE_DONE.
+fig_measure_state_t fig_measure_get(const struct fig_app *app, int *value);
