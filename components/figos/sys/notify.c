@@ -1,7 +1,8 @@
 // Notifications: a card that slides down from the top over whatever shows (spring 350/0.75), with a sound, for 4 s; a
 // tap opens it (the app's on_tap), a swipe up puts it away. One at a time; a new one replaces the one showing.
 // Every notification is also kept, newest first, for the notifications list left of the watch face (home.c): the last
-// FIG_NOTES_MAX; opening one (from the card or the list) removes it, as Wear's auto-cancel does.
+// FIG_NOTES_MAX; opening one (from the card or the list) removes it, as Wear's auto-cancel does. One with nothing to
+// open (no on_tap, no app of figOS's: a phone's message) opens as a screen with its whole text, and stays in the list.
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -14,6 +15,7 @@
 #include "fig_device.h"
 #include "figos.h"
 #include "fig_list_detail.h"
+#include "fig_textview.h"
 #include "widgets.h"
 
 #define C 233.0f
@@ -48,9 +50,9 @@ static void keep(const fig_app_t *app, const char *title, const char *text, void
     nrecs++; unread++; version++;
 }
 
-void fig_note_keep(const char *title, const char *text, time_t wall)
+void fig_note_keep(const fig_app_t *app, const char *title, const char *text, time_t wall)
 {
-    keep(NULL, title, text, NULL, NULL, NULL, 0);
+    keep(app, title, text, NULL, NULL, NULL, 0);
     if (recs && nrecs && wall) recs[0].n.wall = wall;
 }
 
@@ -71,6 +73,38 @@ void fig_note_dismiss(int i)
 
 void fig_notes_clear(void) { nrecs = 0; unread = 0; version++; }
 
+// ----- a notification read whole: its app's icon, the title, the app and the time, the text -----
+
+static fig_textview_t *TV;           // ponytail: ~70 KB of PSRAM kept from the first one read; free it on leaving if short
+static const fig_app_t *readApp;
+static char readMeta[64];
+
+static void read_header(fig_textview_t *tv, const fig_xf_t *f, float a, float y)
+{
+    fig__set_theme(fig_theme_for_seed(fig_app_seed(readApp)));
+    fig_app_icon(f, a * fmaxf(0, fminf(1, (y + 24) / 56)), readApp, C, y, 56);   // fades as it leaves at the top
+    fig__set_theme(NULL);
+}
+static void read_raw(bool on, float x, float y, double t) { fig_textview_touch(TV, on, x, y, t); }
+static void read_step(float dt) { fig_textview_step(TV, dt); }
+static void read_draw(const fig_xf_t *f, float a) { fig_textview_draw(TV, f, a); }
+static const fig_screen_t READ = { .name = "notification", .step = read_step, .draw = read_draw, .raw = read_raw };
+
+static void read_note(const fig_note_t *n)
+{
+    if (!TV) {
+        TV = fig_textview_alloc(NULL);
+        if (!TV) return;
+        TV->title_first_line = true; TV->meta = readMeta; TV->header_h = 40; TV->draw_header = read_header;
+    }
+    char when[16], s[sizeof n->title + sizeof n->text + 1];
+    fig_note_when(n, when, sizeof when);
+    readApp = n->app;
+    snprintf(readMeta, sizeof readMeta, "%s \xC2\xB7 %s", n->app ? n->app->name : "System", when);
+    fig_textview_set(TV, s, snprintf(s, sizeof s, "%s\n%s", n->title, n->text));
+    if (fig_nav_top() != &READ) fig_nav_push(&READ, FIG_ENTER_PUSH);
+}
+
 static void run_tap(const fig_app_t *app, void (*tap)(void *), void *arg)
 {
     if (tap) tap(arg);
@@ -80,6 +114,7 @@ static void run_tap(const fig_app_t *app, void (*tap)(void *), void *arg)
 void fig_note_open(int i)
 {
     if (i < 0 || i >= nrecs) return;
+    if (!recs[i].tap && !(recs[i].n.app && recs[i].n.app->on_open)) { read_note(&recs[i].n); return; }
     rec_t r = recs[i];                                         // a copy: the tap may notify again
     static uint8_t data[32];                                   // the data the tap is handed lives here meanwhile
     memcpy(data, r.data, sizeof data);
@@ -105,7 +140,7 @@ void fig_note_when(const fig_note_t *n, char *out, int len)
 
 static struct {
     const fig_app_t *app;
-    char title[48], text[120];
+    char title[64], text[184];
     uint32_t id;                     // its kept copy
     bool on;
     double t;

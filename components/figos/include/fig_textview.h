@@ -39,6 +39,7 @@
 //   struck through), the level while the mic is live, three dots (or a label: "Waiting for your Mac") after;
 //   fig_textview_resolve puts the words in (a space before and after where the words around need one), tinted 1.6 s, the
 //   cursor after them, as one undo step. Changes elsewhere move it with them.
+// - The knob scrolls it, a line and a half a detent, while there is no cursor or selection.
 // - Read only (editable false): no cursor, no tools; a tap calls on_readonly_tap.
 // - Scenario words (host and board console): `text tap WORD|AT`, `text hold WORD|AT`, `text handle start|end|caret DX DY`,
 //   `text where WORD|AT` (prints the point). WORD: the first occurrence (its middle; WORD#2 the second); AT: a byte offset.
@@ -68,6 +69,10 @@ struct fig_textview {
     void (*on_mic)(fig_textview_t *tv, int ev);                         // FIG_TV_MIC_*: the mic tool
     void (*on_readonly_tap)(fig_textview_t *tv);
     void *ctx;
+    /// Room for a header of the app's above the text (px; 0: none; set before fig_textview_set), drawn by draw_header
+    /// with its top at y, which scrolls with the text. A view with one is for reading: no room for the tools under it.
+    float header_h;
+    void (*draw_header)(struct fig_textview *tv, const fig_xf_t *f, float a, float y);
     // ----- the view's own -----
     struct fig_tv_priv *p;
 };

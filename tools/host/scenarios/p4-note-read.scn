@@ -1,0 +1,36 @@
+# A notification with nothing to open (a phone's message): a tap shows its whole text, and it stays in the list
+wait 1.5
+notify - Anna|Привет! Встречаемся в семь у входа в парк, возьми, пожалуйста, зонт: обещают дождь. Билеты у меня.
+wait 0.8
+shot note-card
+tap 233 120
+wait 1.0
+expect screen notification
+expect text Anna
+shot note-read
+knob +3
+wait 1.0
+shot note-read-end
+swipe right
+wait 1.0
+expect screen face
+# still in the list, opened from there too; the back swipe comes to the list
+swipe right
+wait 1.2
+expect text Anna
+tap 233 220
+wait 1.0
+expect screen notification
+drag 233 380 233 100 0.3
+wait 1.5
+swipe back
+wait 1.0
+expect screen face
+expect text Anna
+shot note-kept
+# a short one doesn't scroll
+notify - Goal reached|10000 steps
+wait 0.8
+tap 233 120
+wait 1.0
+shot note-read-short

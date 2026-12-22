@@ -35,6 +35,7 @@ static const char *TAG = "textview";
 #define META_GAP 46.0f                   // under the title: the meta line
 #define PARA_GAP 10.0f
 #define BOTTOM_PAD 250.0f                // room under the last line, so it can scroll above the tools
+#define HEADER_PAD 96.0f                 // … with a header (reading only, no tools): just clear of the glass's curve
 #define MAXL 1600                        // lines
 // gestures
 #define SLOP 16.0f
@@ -94,6 +95,7 @@ struct fig_tv_priv {
     undo_t *u[UNDO_MAX]; int nu;
     const fig_text_style_t *body, *title, *meta;
     bool title_first;                    // tv->title_first_line as laid out
+    float header;                        // tv->header_h as laid out
 };
 
 static fig_textview_t *focus;            // the one drawn last (scenario words)
@@ -142,12 +144,14 @@ static void add_line(struct fig_tv_priv *p, int s, int e, bool title, bool para_
     l->x = title ? C - l->w / 2 : COL;
 }
 
+static float bottom_pad(const struct fig_tv_priv *p) { return p->header > 0 ? HEADER_PAD : BOTTOM_PAD; }
+
 /// The tops of the lines (scroll 0) for the line pitch now; the meta line's y; the text's height.
 static void place_lines(struct fig_tv_priv *p)
 {
-    float y = TOP, lh = p->lh.value;
+    float y = TOP + p->header, lh = p->lh.value;
     bool hadTitle = false;
-    p->metaY = TOP;
+    p->metaY = y;
     for (int i = 0; i < p->nl; i++) {
         line_t *l = &p->L[i];
         p->ly[i] = y;
@@ -156,7 +160,7 @@ static void place_lines(struct fig_tv_priv *p)
         if (l->para_end) y += l->title ? META_GAP : PARA_GAP;
     }
     if (!hadTitle) p->metaY = -1;
-    p->height = y + BOTTOM_PAD;
+    p->height = y + bottom_pad(p);
 }
 
 /// One paragraph s…e, wrapped from y (title: to the glass's chord at each line's resting y; body: the column).
@@ -217,7 +221,7 @@ static void relayout_from(struct fig_tv_priv *p, int from)
     }
     p->nl = keep;
     place_lines(p);
-    float y = keep ? p->height - BOTTOM_PAD : TOP;
+    float y = keep ? p->height - bottom_pad(p) : TOP + p->header;
     int s = from;
     for (;;) {
         int e = s;
@@ -716,6 +720,7 @@ void fig_textview_draw(fig_textview_t *tv, const fig_xf_t *f, float a)
     struct fig_tv_priv *p = tv->p;
     focus = tv;
     const fig_theme_t *th = fig_theme();
+    if (tv->draw_header && p->header > 0 && p->scroll < TOP + p->header) tv->draw_header(tv, f, a, TOP - p->scroll);
     // the meta line under the title (not part of the text)
     if (tv->meta && tv->meta[0] && p->metaY > 0) {
         float my = p->metaY - p->scroll + 4;
@@ -1052,11 +1057,23 @@ uint8_t fig_textview_swipe(const fig_textview_t *tv) { return tv && tv->p && edi
 
 // ----- the frame -----
 
+static bool rotary(void *ctl, int d)
+{
+    struct fig_tv_priv *p = ((fig_textview_t *)ctl)->p;
+    float from = p->autoScroll ? p->to.target : p->scroll, to = clampf(from + d * 1.5f * LH_READ, 0, max_scroll(p));
+    if (to == from) return false;
+    if (!p->autoScroll) fig_spring_snap(&p->to, p->scroll);
+    fig_spring_to(&p->to, to);
+    p->autoScroll = true; p->vel = 0; p->scrollShow = 1;
+    return true;
+}
+
 void fig_textview_step(fig_textview_t *tv, float dt)
 {
     if (!tv || !tv->p) return;
     struct fig_tv_priv *p = tv->p;
     p->now = fig_now();
+    if (!editing(tv) && !p->P.down) fig_rotary_offer(tv, rotary);
     if (tv->title_first_line != p->title_first) { p->title_first = tv->title_first_line; relayout_from(p, 0); }
     if (!tv->editable && (p->caret >= 0 || p->sb > p->sa)) { p->caret = -1; p->sa = p->sb = 0; }
     // hold: the word under the finger, and moving on extends it
@@ -1169,7 +1186,7 @@ bool fig_textview_set(fig_textview_t *tv, const char *s, int n)
     p->scroll = 0; p->vel = 0; p->autoScroll = false; p->toolsOn = false;
     memset(&p->P, 0, sizeof p->P); p->D.kind = K_NONE;
     fig_spring_snap(&p->lh, LH_READ); fig_spring_snap(&p->tools, 0); fig_spring_snap(&p->handlesA, 0); fig_spring_snap(&p->la, 0);
-    p->title_first = tv->title_first_line;
+    p->title_first = tv->title_first_line; p->header = tv->header_h;
     relayout_from(p, 0);
     p->lastState = FIG_TV_IDLE;
     return !cut;
