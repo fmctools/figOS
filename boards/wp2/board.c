@@ -20,6 +20,7 @@
 #include "fig_gfx.h"
 #include "fig_notify.h"
 #include "phone_apps.h"
+#include "phone_names.h"
 #include "fig_store_int.h"
 #include "figos.h"
 #include "freertos/task.h"
@@ -112,13 +113,34 @@ static void utf8_cut(char *s, size_t n)
     s[k] = 0;
 }
 
+// The app a message came from. One the stock doesn't know (type 0xFF) carries its bundle id at its end, e[3] bytes up to
+// e[251] (firmware/stub message()): it gets that app's name, with the bell. The notifications keep the pointer.
+// ponytail: 32 names in one run, the apps after them are "Notification"; reuse the ones no notification has if it fills
+static const fig_app_t *note_app(const uint8_t *e)
+{
+    static fig_app_t named[32];
+    static char names[32][24];
+    const fig_app_t *app = phone_app(e[1]);
+    char id[64], name[24];
+    if (e[1] != 0xFF || !e[3] || e[3] >= sizeof id) return app;
+    memcpy(id, e + 251 - e[3], e[3]);
+    id[e[3]] = 0;
+    phone_name(id, name, sizeof name);
+    if (!name[0]) return app;
+    for (int i = 0; i < 32; i++) {
+        if (!names[i][0]) { strcpy(names[i], name); named[i] = *app; named[i].name = names[i]; }
+        if (!strcmp(names[i], name)) return &named[i];
+    }
+    return app;
+}
+
 static void post(uint8_t *e, bool live)
 {
     e[0x43] = e[251] = 0;
     char *title = (char *)e + 8, *text = (char *)e + 0x44;
     utf8_cut(title, 0x3C);
     utf8_cut(text, sizeof ((fig_note_t *)0)->text);
-    const fig_app_t *app = e[0] ? phone_app(e[1]) : NULL;   // (a goal's, goal_note: the watch's own)
+    const fig_app_t *app = e[0] ? note_app(e) : NULL;   // (a goal's, goal_note: the watch's own)
     if (!title[0]) snprintf(title, 0x3C, "%s", app ? app->name : "Notification");
     if (live) { extern void fig__wake_now(void); fig__wake_now(); fig_notify(app, title, text, NULL, NULL); }   // (figOS's own screen-off too)
     else fig_note_keep(app, title, text, (time_t)(e[4] | e[5] << 8 | e[6] << 16 | (uint32_t)e[7] << 24));   // (UTC seconds)
@@ -151,15 +173,13 @@ static bool goal_note(uint8_t *e)
     return true;
 }
 
-// The stock shows an app's notifications only with its type's bit set in this mask (user block 0 + 0xA24; the phone app
-// writes it whole, the default is 0xFF's alone). The apps given a type of their own (phone_apps.py BUNDLES) were 0xFF
-// before: they pass as it does, or they'd be dropped with the app whose type they took.
-static void filter_follow(void)
+// The stock drops an app's notifications unless its type's bit is set in this mask (user block 0 + 0xA24: Nothing X's
+// switches; the default is only the apps the stock doesn't know). figOS shows every app's: what the phone sends is chosen
+// on the phone. Set at each poll: the phone app writes the mask whole when it connects.
+static void filter_open(void)
 {
     volatile uint8_t *mask = (volatile uint8_t *)0x3800821C;
-    if (!(mask[0xFF >> 3] >> 7 & 1)) return;
-    for (const uint8_t *t = PHONE_TYPES_TAKEN; *t != 0xFF; t++)
-        if (!(mask[*t >> 3] >> (*t & 7) & 1)) mask[*t >> 3] |= (uint8_t)(1 << (*t & 7));
+    for (int i = 0; i < 32; i++) if (mask[i] != 0xFF) mask[i] = 0xFF;
 }
 
 // true when it posted a card (the frame loop should draw it)
@@ -177,7 +197,7 @@ static bool notes_poll(void)
     if (pending && !in.paused && (awake || !woke)) { pending = false; post(e, true); return true; }   // the card
     if (wp2_millis() - at < NOTE_POLL_MS) return false;
     at = wp2_millis();
-    filter_follow();
+    filter_open();
     if (!started) {                                     // what came before figOS: in the list, oldest first, quietly
         started = true;
         for (int r = 10; r >= 1; r--) if (wp2_message(r, e) && e[1] != HEALTH) post(e, false);
