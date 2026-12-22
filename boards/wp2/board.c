@@ -31,18 +31,20 @@
 #include "wp2_platform.h"
 #include "text.h"
 
-// ----- the CPU clock: the stock's DVFS keeps the core at 64-86 MHz on the face (levels 20/30); figOS draws on the CPU,
-// so while it's on screen it holds the top level, 60 (128 MHz, docs/recon.md "figOS firmware, DVFS"). JX402 1.0.0.73.
-// While the stock has the levels locked both calls do nothing and answer 0 as if they had: not asked then, the next
-// frame or input asks again (taken as held, figOS drew at 64-86 MHz till its next rest).
+// ----- the CPU clock: the stock's DVFS keeps the core at 94 MHz on the face (level 30); figOS draws on the CPU, so it
+// takes the top level, 60 (187 MHz on the watch, 128 in the emulator), once and never gives it back. Each step down
+// retimes the PSRAM (clock, delay chain, 0x38000000) while the CPU runs from it, and on the watch one now and then goes
+// wrong: figOS gave the level back after a second without a frame, three steps each time, and crashed there at random
+// (pc 0x44C = 1100, the new voltage in mV; lr 0x38000061). With 60 held no one's request moves the clock.
+// ponytail: costs battery with the screen off (deep sleep stops the clocks anyway); if it shows, give it back only there.
+// While the stock has the levels locked the call does nothing and answers 0 as if it had: the next frame asks again.
 #define DVFS_LOCKED (*(volatile const uint8_t *)0x380530FBu)
-static uint32_t drew_at;   // the last input or frame sent: the top level is held only while figOS draws
-static void boost(bool on)
+static void hold_clock(void)
 {
     static bool held;
-    if (on == held || DVFS_LOCKED) return;
-    held = on;
-    ((int (*)(int, const char *))(on ? 0x10121D91 : 0x10121DB9))(60, "figos");   // soc_dvfs_set_level / unset_level
+    if (held || DVFS_LOCKED) return;
+    held = true;
+    ((int (*)(int, const char *))0x10121D91)(60, "figos");   // soc_dvfs_set_level
 }
 
 volatile uint32_t wp2_pauses;   // PAUSEs seen (a stall that spans one isn't one: board.c stall_check)
@@ -265,8 +267,6 @@ static void sramtest_cmd(const char *a, const char *rest)
     b.px = heap_caps_malloc(b.n, MALLOC_CAP_SPIRAM);
     if (!b.px) { printf("@ERR sramtest: no memory for a frame\n"); return; }
     memset(b.px, 0x40, b.n);
-    boost(true);                                                   // the clock figOS draws at (given back 1 s after)
-    drew_at = wp2_millis() | 1;
     uint32_t r[3];
     if (!wp2_bench_start((uint32_t)(uintptr_t)bench_blend, BENCH_COPY, (uint32_t)(uintptr_t)&b)) {
         printf("@ERR sramtest: busy\n");
@@ -503,9 +503,6 @@ void wp2_input_poll(uint32_t timeout_ms)
 {
     struct wp2_event ev;
     extern uint32_t vib_until;                  // stubs.c fig_sfx
-    // ponytail: a second without a frame gives the clock back to the stock's DVFS (the face at rest, a still screen);
-    // held all the time it is the one thing that differed from the AOD, where an OTA went through
-    if (drew_at && wp2_millis() - drew_at > 1000 && !DVFS_LOCKED) { drew_at = 0; boost(false); }
     // ponytail: paused (a stock popup on top, the screen off) every figOS task waits here till RESUME; a figOS
     // timer due meanwhile runs late. Drawing on into a dropped frame took the CPU from the stock popup.
     // The wait is cut into NOTE_POLL_MS steps so a notification shows within a step, paused too.
@@ -528,8 +525,6 @@ void wp2_input_poll(uint32_t timeout_ms)
             break;
         }
         until = wp2_millis();                           // one came: the rest without waiting
-        // the clock up before the first frame of what the input starts, not after it
-        if (ev.kind <= WP2_BUTTON && !in.paused) { drew_at = wp2_millis() | 1; boost(true); }
         switch (ev.kind) {
         case WP2_TOUCH_DOWN:
             if (finger()) touch_push(false, false, 0, 0);           // its lift was lost
@@ -553,13 +548,13 @@ void wp2_input_poll(uint32_t timeout_ms)
         case WP2_CROWN: in.crown += ev.delta; in.knob += in.crown / KNOB_DIV; in.crown %= KNOB_DIV; break;
         case WP2_BUTTON: in.button_until = wp2_millis() + BUTTON_HOLD_MS; break;
         case WP2_COVER: { extern void fig__lock_now(void); fig__lock_now(); } break;
-        case WP2_PAUSE: in.paused = true; in.cancel = in.on; in.qn = 0; in.on = false; wp2_pauses++; boost(false); rtw_pauses++; break;
+        case WP2_PAUSE: in.paused = true; in.cancel = in.on; in.qn = 0; in.on = false; wp2_pauses++; rtw_pauses++; break;
         // the stock drew over the panel meanwhile (or LVGL refreshed the view): every pixel again, nothing kept
         // the panel on again: a raise of the wrist (with the AOD on, figOS wakes as the AOD ends), a tap or the button
         // the stock read, a popup gone; figOS's own lock ends with it, or the stock's lit panel shows its black
         // (unlocked, the stock asleep without the AOD: the screen-off timer counts from now, not from before it slept)
         case WP2_RESUME: { extern void fig__wake_glance(void); extern void fig__screen_timer_reset(double);
-                           fig__wake_glance(); fig__screen_timer_reset(fig_now()); } rtw_resumes++; rtw_resumed_at = wp2_millis(); in.paused = false; boost(true); gfx_invalidate(); { extern void fig__wake_now(void); fig__wake_now(); } break;
+                           fig__wake_glance(); fig__screen_timer_reset(fig_now()); } rtw_resumes++; rtw_resumed_at = wp2_millis(); in.paused = false; gfx_invalidate(); { extern void fig__wake_now(void); fig__wake_now(); } break;
         }
     }
 }
@@ -786,7 +781,7 @@ static void emoji_load(void)
 
 void board_init(void)
 {
-    boost(true);
+    hold_clock();
     emoji_load();
     fig_console_add("pkg", pkg_cmd);
     fig_console_add("sramtest", sramtest_cmd);
@@ -816,14 +811,13 @@ uint32_t board_te_count(int64_t *t_rise) { if (t_rise) *t_rise = 0; return 0; }
 bool board_te_wait(int waiter, uint32_t n, int timeout_ms) { (void)waiter; (void)n; (void)timeout_ms; return false; }
 int board_te_period_us(void) { return 0; }
 void board_pmu_longpress(bool on) { (void)on; }
-// the AOD: figOS locks and draws its ambient face; the CPU back to the stock's clock meanwhile
+// the AOD: figOS locks and draws its ambient face
 bool board_ambient(void)
 {
     bool a = wp2_ambient();
     static bool was;
     if (was && !a) { extern void fig__wake_glance(void); fig__wake_glance(); }   // the AOD ended: a raise, or a touch (its input ends the glance)
     was = a;
-    if (a || in.paused) boost(false);   // (the next frame takes it again: board_lcd_frame)
     return a;
 }
 void board_pmu_guard(void) {}
@@ -1101,8 +1095,7 @@ bool board_lcd_frame(const uint8_t *f, int x0, int y0, int x1, int y1)
 {
     extern uint32_t wp2_frames;
     wp2_frames++;
-    drew_at = wp2_millis() | 1;
-    if (!in.paused) boost(true);
+    hold_clock();
     int rc;
     while ((rc = wp2_present_rgb(f, x0, y0, x1 - 1, y1 - 1)) == 1) vTaskDelay(1);
     while (rc == 0 && wp2_rgb_busy()) vTaskDelay(1);
