@@ -128,7 +128,8 @@ in a type role and alignment, `text_width`, `icon`, the EdgeButton), colours onl
 everything figos_app.h marks 2026-12-22: the top bar's menu, the crown, sounds, notifications, the faces, the tilt). An install is refused when the module imports anything else, or something by the wrong signature.
 
 An app that exports `frame` is loaded at boot and stays (it has background work); one with `start` alone is loaded at
-boot, runs it and is unloaded at once, so apps' memory at boot doesn't add up; the others when opened, and unloaded 30 s after their screen goes (PSRAM back). An app's statics live in its linear memory, so they last while it's loaded;
+boot, runs it and is unloaded at once, so apps' memory at boot doesn't add up; the others when opened, and unloaded 30 s after their screen goes (PSRAM back), or
+at once when another app opens or installs and there's no memory for it (the text cache goes then too). An app's statics live in its linear memory, so they last while it's loaded;
 what must survive goes in the store, as AGENTS.md says for every app.
 
 ### The sandbox
@@ -138,7 +139,8 @@ what must survive goes in the store, as AGENTS.md says for every app.
   pointer the app hands the OS comes with its length, and WAMR checks the whole range against the app's memory before
   the host function runs (the `*~` signatures in sys/wasm_apps.c): a bad one is a trap, never a read or write outside.
   Strings are copied out and NUL-terminated by the OS; numbers that would draw nonsense (NaN, ±1e5) draw nothing.
-- **Linear memory** is at most 4 pages (256 KB), checked after instantiation; the operand stack is 8 KB.
+- **Linear memory** is at most 4 pages (256 KB), checked after instantiation; the operand stack is 8 KB. `build.sh` exports
+  `__heap_base` and `__data_end`, so WAMR gives an app only its statics and stack of its first page (Tilt Maze 28 KB, not 64).
 - **Time.** Each callback may run 1.5 million WebAssembly instructions (WAMR's instruction metering) and 250 ms (checked
   at each host call). Past either, the call traps.
 - **A trap** (out of bounds, `unreachable`, the operand stack, a division by zero, the budget) ends the call where it
