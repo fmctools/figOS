@@ -129,7 +129,7 @@ static void shorts_build(void)
     nshort = 0;
     for (int i = 0; shorts && i < fig_app_count() && nshort < NSHORT; i++) {
         const fig_app_t *a = fig_app_at(i);
-        if (!a->icon_image || own_short(a)) continue;
+        if (!a->icon_image || !a->on_open || own_short(a)) continue;
         struct short_s *e = &shorts[nshort];
         e->app = a;
         snprintf(e->id, sizeof e->id, "%s.app", a->id);
@@ -1534,7 +1534,23 @@ const fig_screen_t FIG_SCREEN_COMPLICATIONS = { .name = "complications", .time =
 void fig__face_set(const char *code)
 {
     init();
-    for (int i = 0; i < NFACES; i++) if (!strcmp(code, FACES[i].code)) { set_face(i); fig__face_leave(); fig_spring_snap(&M.zoom, 1); fig_spring_snap(&M.editK, 0); }
+    for (int i = 0; i < NFACES; i++) if (!strcmp(code, FACES[i].code)) { fig_face_app_set(NULL, false); set_face(i); fig__face_leave(); fig_spring_snap(&M.zoom, 1); fig_spring_snap(&M.editK, 0); }
+}
+
+/// The console's `faces` (FMC Companion's list): what the picker offers, each by the words `face` takes: "@FACE md
+/// \"Modular\"", "@FACE app dial \"Dial\", on" (the one shown), then "@FACE N faces".
+void fig__face_list(void)
+{
+    init();
+    int o[MAXOFFER], n = offered(o);
+    const fig_app_t *fa = fig_face_app();
+    for (int i = 0; i < n; i++) {
+        const fig_app_t *a = o[i] < NFACES ? NULL : fig_app_at(o[i] - NFACES);
+        bool on = a ? a == fa : !fa && o[i] == curFace;
+        printf("@FACE %s%s \"%s\"%s\n", a ? "app " : "", a ? a->id : FACES[o[i]].code, entry_name(o[i]), on ? ", on" : "");
+    }
+    printf("@FACE %d faces\n", n);
+    fflush(stdout);
 }
 
 // ===== an app as the watch face (fig_app_t.face_screen; setting "face.app"): the root of the stack becomes its screen,

@@ -284,12 +284,12 @@ int wasm_test(void)
         CHECK(face && !fig__wasm_install(face, na, 0, id, sizeof id), "analog");
         fig__wasm_test_reboot();
         const fig_app_t *a = fig__app_any("analog"), *t;
-        CHECK(a && a->face_draw && !a->face_screen, "a face after a restart");
+        CHECK(a && a->face_draw && !a->face_screen && !a->on_open, "a face after a restart, nothing to open");
         fig_face_app_set(a, true);
         CHECK(a && fig_face_app() == a, "chosen");
         CHECK(!fig__wasm_install(face, na, 0, id, sizeof id) && fig_face_app() == a, "an update keeps it");
         CHECK(!fig__wasm_uninstall("analog") && !fig_face_app(), "removed: the OS's face");
-        CHECK(!fig__wasm_install(tally, nt, 0, id, sizeof id) && (t = fig__app_any(id)) && !t->face_draw, "tally is no face");
+        CHECK(!fig__wasm_install(tally, nt, 0, id, sizeof id) && (t = fig__app_any(id)) && !t->face_draw && t->on_open, "tally is no face, and opens");
         free(face);
     }
 

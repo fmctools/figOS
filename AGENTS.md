@@ -1241,6 +1241,7 @@ supports them, `bin/figos dev --target board`.
 | `leds`, `leds on\|off`, `expect leds lit N\|dark` (host) | a board with LEDs: what they were sent (`ok leds RRGGBB …`, as the board's console) / shots also as `NAME.leds.png` (the LEDs glowing round the glass at their places; the contact sheet and films too; on by default, `--no-leds` from the start) / how many are lit now; the window shows them always |
 | `alloc fail internal\|psram\|any N` (host) | the next N allocations from that pool return NULL, as when the board's memory runs out |
 | `face md\|bd\|co\|cd\|picker\|edit\|leave\|reload\|app ID\|off` | a face at once, the picker, the editor; an app as the face, or a face again (board too) |
+| `console faces` | the faces the picker offers, by the words `face` takes, and the one shown (`@FACE app dial "Dial", on`): FMC Companion's list |
 | `perm ID mic\|health\|location on\|off` (host) | the app's switch in Settings › Apps |
 | `set KEY VALUE`, `set APP/KEY VALUE`, `console CMD ARGS` (host) | a system setting, or an app's (`-`: empty); an app's console command (`console timer 600 272 run`, `console stopwatch 95 run`) |
 | `info`, `log N`, `budgets` (dev only) | the screen on top, the last log lines, the budgets so far |
@@ -1407,7 +1408,8 @@ FIG_EXPORT(draw) void draw(void)                        // 466 × 466 coordinate
   `app stats ID` on the board's console: each callback's calls and time (µs, average and most).
 - A watch face: export `face_draw()` (`wasm-apps/analog`, `wasm-apps/dial`). It draws the whole glass from the time (`fig_clock`, `fig_date`,
   `fig_clock_24h`, `fig_battery`); the user picks it by holding the face. The OS keeps the touches and draws the unread
-  dot (16, 233) and the ongoing chip (233, 428) over it (design/os/face-model.md §9).
+  dot (16, 233) and the ongoing chip (233, 428) over it (design/os/face-model.md §9). Without a `draw()` it is a face
+  only: in the picker and Settings › Apps, not in the launcher.
 - Its icon: the glyph named in `FIG_APP`, or artwork as a built-in app's: `python3 tools/gen-app-icons.py NAME --svg
   NAME.svg --out wasm-apps/NAME/NAME.icon` and `FIG_ICON("NAME.icon");` after `FIG_APP` (`wasm-apps/tiltmaze`).
 - No libc I/O: string.h and math.h link from wasi-sdk's libc, printf doesn't (`fig_itoa`, `fig_log`).

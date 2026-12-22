@@ -578,7 +578,7 @@ static void app_tap(float x, float y)
     if (i < 1) return;
     fig_sfx(FIG_SFX_CLICK);
     if (i == rowFace) fig_face_app_set(appShown, fig_face_app() != appShown);   // the user's choice: no question asked
-    else if (i == rowOpen) { fig_nav_jump(NULL); if (fig_nav_root() != appShown->face_screen) appShown->on_open(); }
+    else if (i == rowOpen) { fig_nav_jump(NULL); if (appShown->on_open && fig_nav_root() != appShown->face_screen) appShown->on_open(); }
     else for (int k = 0; k < FIG_PERM_KINDS; k++) if (i == rowPerm[k])
         fig__perm_set(appShown, (fig_perm_kind_t)k, fig_permission(appShown, (fig_perm_kind_t)k) == FIG_PERM_ALLOWED ? FIG_PERM_DENIED : FIG_PERM_ALLOWED);
 }
