@@ -467,7 +467,7 @@ static void buttons(double tn)
 // ----- the developer kit's board commands (the simulator's words): info, open APP, home -----
 // They run on the console's task; open and home are handed to the frame loop.
 
-static volatile int devReq;                      // 1 open (devApp), 2 home, 3 tour, 4 notify, 5 face, 6 lock, 7 wake
+static volatile int devReq;                      // 1 open (devApp), 2 home, 3 tour, 4 notify, 5 face, 6 lock, 7 wake, 8 faces
 static const fig_app_t *volatile devApp;
 
 static void cmd_info(const char *a, const char *b)
@@ -544,6 +544,7 @@ static void cmd_face(const char *a, const char *b)
     snprintf(devFace, sizeof devFace, "%s%s%s", a ? a : "", b ? " " : "", b ? b : "");
     devReq = 5; printf("@OK face %s\n", devFace);
 }
+static void cmd_faces(const char *a, const char *b) { (void)a; (void)b; devReq = 8; }
 void fig__face_command(const char *s)
 {
     extern void fig__face_set(const char *code);
@@ -567,6 +568,7 @@ static void dev_requests(double tn)
     if (!r) return;
     devReq = 0;
     if (r == 6) { lock(tn); return; }
+    if (r == 8) { extern void fig__face_list(void); fig__face_list(); return; }     // (the screen stays as it is)
     wake(tn);
     if (r == 7) return;
     if (r == 5) { fig__face_command(devFace); return; }
@@ -579,7 +581,7 @@ static void dev_requests(double tn)
     fig_dialogs_close_now();
     fig_nav_jump(NULL);
     fig__home_reset();
-    if (r == 1 && devApp && fig_nav_root() != devApp->face_screen) { const void *b = fig__blame_push(devApp); devApp->on_open(); fig__blame_pop(b); }
+    if (r == 1 && devApp && devApp->on_open && fig_nav_root() != devApp->face_screen) { const void *b = fig__blame_push(devApp); devApp->on_open(); fig__blame_pop(b); }
     if (r == 3) fig_tour_start();
 }
 
@@ -1080,6 +1082,7 @@ void fig_run(void)
     fig_console_add("trace", cmd_trace);
     fig_console_add("notify", cmd_notify);
     fig_console_add("face", cmd_face);
+    fig_console_add("faces", cmd_faces);
     { extern void fig__clock_init(void); fig__clock_init(); }   // the time: its zone, a restart's, `clock` and `time` (sys/clock.c)
 #ifndef HOST
     fig_console_add("heap", cmd_heap);

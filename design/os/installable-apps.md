@@ -116,7 +116,8 @@ Settings › Apps, `open ID`), with one screen. Its callbacks are exports, each 
 a `fig_app_t` call into the right instance without a context pointer.
 
 An app that exports `face_draw` is a watch face too, offered in the face picker (design/os/face-model.md §9; added
-2026-12-22 with the imports `clock_24h` and `battery`; an older figOS never offers it, and refuses an app that uses those imports).
+2026-12-22 with the imports `clock_24h` and `battery`; an older figOS never offers it, and refuses an app that uses those imports). One with
+`face_draw` and no `draw` is a face only: it has no `on_open`, so the launcher leaves it out (Settings › Apps has it).
 
 Its imports (module `figos`) are a subset of the `fig_` API: drawing (`fill_rrect`, `fill_circle`, `arc`, `line`, `text`
 in a type role and alignment, `text_width`, `icon`, the EdgeButton), colours only as theme roles, the screen

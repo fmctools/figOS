@@ -39,21 +39,26 @@ static inline float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 
 static bool listMode;
 
-// ----- the entries: every app, then Settings -----
+// ----- the entries: every app that opens (an installed watch face that's nothing else has no on_open), then Settings -----
 
 #define MAXE 56                           // every app (48: built-in and installed), Settings, the placeholders
 static int nE;
 // Debug only, for measuring the grid's scroll (design/os/performance.md): the setting "dbg.grid" N adds N placeholder
 // entries after Settings (bin/figos-board set dbg.grid 20; 0 or unset: none, as shipped). Read when the launcher opens.
 static int nPh;
-static int ent_count(void) { int n = fig_app_count() + 1 + nPh; return n > MAXE ? MAXE : n; }
-static bool ent_ph(int i) { return i > fig_app_count(); }
-static const fig_app_t *ent_app(int i) { return i < fig_app_count() ? fig_app_at(i) : NULL; }   // NULL: Settings (or a placeholder)
+static const fig_app_t *ent_app(int i)     // NULL: Settings (or a placeholder)
+{
+    for (int k = 0; k < fig_app_count(); k++) if (fig_app_at(k)->on_open && i-- == 0) return fig_app_at(k);
+    return NULL;
+}
+static int ent_apps(void) { int n = 0; while (ent_app(n)) n++; return n; }
+static int ent_count(void) { int n = ent_apps() + 1 + nPh; return n > MAXE ? MAXE : n; }
+static bool ent_ph(int i) { return i > ent_apps(); }
 static const char *ent_name(int i)
 {
     static char ph[2][16];                 // two: the A–Z sort compares two names
     static int w;
-    if (ent_ph(i)) { w ^= 1; snprintf(ph[w], sizeof ph[w], "Entry %02d", i - fig_app_count()); return ph[w]; }
+    if (ent_ph(i)) { w ^= 1; snprintf(ph[w], sizeof ph[w], "Entry %02d", i - ent_apps()); return ph[w]; }
     const fig_app_t *a = ent_app(i);
     return a ? a->name : "Settings";
 }
@@ -65,7 +70,7 @@ static void ent_open(int i, float cx, float cy, float r)
     fig_sfx(FIG_SFX_CLICK);
     fig_nav_open_from(cx, cy, r);
     const fig_app_t *a = ent_app(i);
-    if (a) { if (a->on_open) a->on_open(); }
+    if (a) a->on_open();
     else fig_nav_push(&FIG_SCREEN_SETTINGS, FIG_ENTER_PUSH);
     fig_nav_open_from(0, 0, 0);
 }

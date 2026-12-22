@@ -69,7 +69,7 @@ typedef struct {
     uint8_t bg;                            // it exports frame() or start(): loaded at boot, not only when opened
     char id[FIG_WASM_ID_MAX + 1];
     char name[24];
-    uint8_t face;                          // it exports face_draw(): a watch face (a record from before it: 0, its padding)
+    uint8_t face;                          // it exports face_draw(): a watch face (a record from before it: 0, its padding); 2: and no draw(), a face only
     uint32_t version;                      // the store's build number (a WP2A header's u32 at 0x20); 0: none given
 } manifest_t;                              // (appended: a record written before it is shorter, and reads as version 0)
 #define MAGIC 0x31415746u
@@ -787,7 +787,7 @@ static void t_draw(slot_t *s, const fig_xf_t *f, float a)
         return;
     }
     curF = f; curA = a;
-    call(s, s->fn[X_DRAW] ? X_DRAW : X_FACE_DRAW, 0, NULL);   // (only a face: opened, it shows that)
+    call(s, s->fn[X_DRAW] ? X_DRAW : X_FACE_DRAW, 0, NULL);   // (only a face, installed before m.face 2: opened, it shows that)
     curF = NULL;
 }
 /// Its watch face, loaded when it's first drawn (on the home, or in the picker). false: the OS's face shows instead.
@@ -923,12 +923,19 @@ static const struct {
     R(16), R(17), R(18), R(19), R(20), R(21), R(22), R(23), R(24), R(25), R(26), R(27), R(28), R(29), R(30), R(31),
 };
 
+/// Its face for the picker; a face only (m.face 2) doesn't open, so the launcher leaves it out.
+static void face_fill(slot_t *s)
+{
+    int k = (int)(s - S);
+    s->app.face_draw = s->m.face ? TR[k].face_draw : NULL;
+    s->app.on_open = s->m.face == 2 ? NULL : TR[k].open;
+}
 static void slot_fill(slot_t *s)
 {
     int k = (int)(s - S);
     s->app = (fig_app_t){ .id = s->m.id, .name = s->m.name, .icon = s->m.icon, .seed = s->m.seed,
-                          .on_frame = TR[k].frame, .on_open = TR[k].open,
-                          .face_draw = s->m.face ? TR[k].face_draw : NULL };
+                          .on_frame = TR[k].frame };
+    face_fill(s);
     s->scr = (fig_screen_t){ .name = s->m.id, .app = &s->app, .enter = TR[k].enter, .step = TR[k].step, .draw = TR[k].draw,
                              .tap = TR[k].tap, .press = TR[k].press, .drag = TR[k].drag, .top_press = TR[k].top_press,
                              .edge_action = TR[k].edge_action, .edge_tap = TR[k].edge_tap, .top_bar = t_bar, .rotary = t_rotary };
@@ -1054,6 +1061,7 @@ static const char *open_module(slot_t *s, uint8_t *code, uint32_t size, bool run
     }
     return NULL;
 }
+static uint8_t face_kind(const slot_t *s) { return !s->fn[X_FACE_DRAW] ? 0 : s->fn[X_DRAW] ? 1 : 2; }
 static bool load(slot_t *s)
 {
     if (s->inst) return true;
@@ -1065,6 +1073,7 @@ static bool load(slot_t *s)
     if (!s->art) art_set(s, b, s->m.size);
     const char *why = open_module(s, b, s->m.size, true);
     if (why) { ESP_LOGW(TAG, "%s: %s", s->m.id, why); s->noMem = why == NO_MEM; s->damaged = !s->noMem; return false; }
+    if (s->m.face == 1 && face_kind(s) == 2) { s->m.face = 2; face_fill(s); }   // (a record from before 2)
     if (s->fn[X_FACE] && s->fn[X_FRAME] && !s->app.complications) { s->app.complications = s->provs; fig_comp_changed(NULL); }
     return true;
 }
@@ -1226,7 +1235,7 @@ const char *fig__wasm_install(const uint8_t *bytes, uint32_t size, uint32_t vers
             bad = open_module(&t, c, size, false);
         }
         if (bad) return bad;
-        m.face = t.fn[X_FACE_DRAW] != NULL;
+        m.face = face_kind(&t);
         m.bg = t.fn[X_FRAME] || t.fn[X_START];
         unload(&t);
     }
@@ -1275,7 +1284,7 @@ const char *fig__wasm_install(const uint8_t *bytes, uint32_t size, uint32_t vers
         old->m = m;
         old->damaged = old->badFace = false; old->retryAt = 0;
         if (!m.face) fig_face_app_set(&old->app, false);      // (it was the face, and can't be now)
-        old->app.face_draw = m.face ? TR[old - S].face_draw : NULL;
+        face_fill(old);
         old->app.name = old->m.name; old->app.icon = old->m.icon; old->app.seed = old->m.seed;
         art_set(old, bytes, size);
         ESP_LOGI(TAG, "%s: updated (%lu bytes, v%lu)", m.id, (unsigned long)size, (unsigned long)version);

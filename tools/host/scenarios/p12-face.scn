@@ -42,14 +42,18 @@ expect text Analog
 shot 04-picker-again
 press top
 wait 1
-# opened as an app: the same drawing
-open analog
-wait 1
-expect screen analog
-home
-wait 1
 # an update keeps it the face; removed, the OS's face is back
 console app file ../../wasm-apps/analog/analog.wasm
+wait 1
+expect setting face.app analog
+expect text 82%
+# chosen from the phone (FMC Companion): `faces` lists them, `face md` leaves the app's, `face app ID` is it again
+console faces
+wait 0.1
+face md
+wait 1
+expect text SAT
+face app analog
 wait 1
 expect setting face.app analog
 expect text 82%
