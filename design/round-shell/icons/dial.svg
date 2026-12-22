@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+<!-- figOS dial (wasm-apps/dial): the face's hands at 10:09 on its amber -->
+<circle id="disc" cx="96" cy="96" r="96" fill="#F3AE07"/>
+<circle cx="96" cy="96" r="66" fill="#FFC94A"/>
+<path d="M96 96 L60 74" stroke="#3F2B00" stroke-width="24" stroke-linecap="round"/>
+<path d="M96 96 L142 68" stroke="#FFFFFF" stroke-width="11" stroke-linecap="round"/>
+<circle cx="96" cy="96" r="7" fill="#F3AE07"/>
+</svg>
