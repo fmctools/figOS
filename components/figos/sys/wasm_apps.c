@@ -37,6 +37,7 @@
 #include "recovery.h"
 #include "settings.h"
 #include "store.h"
+#include "text.h"
 #include "wasm_export.h"
 
 static const char *TAG = "apps";
@@ -1216,10 +1217,14 @@ const char *fig__wasm_install(const uint8_t *bytes, uint32_t size, uint32_t vers
         slot_t t;
         memset(&t, 0, sizeof t);
         t.m = m;
-        uint8_t *c = heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
-        if (!c) return "no memory to check it";
-        memcpy(c, bytes, size);
-        const char *bad = open_module(&t, c, size, false);
+        const char *bad = NO_MEM;
+        for (int i = 0; i < 2 && bad == NO_MEM; i++) {
+            if (i) text_flush();                     // short of memory: the text cache gives way (drawn again as needed)
+            uint8_t *c = heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
+            if (!c) continue;
+            memcpy(c, bytes, size);
+            bad = open_module(&t, c, size, false);
+        }
         if (bad) return bad;
         m.face = t.fn[X_FACE_DRAW] != NULL;
         m.bg = t.fn[X_FRAME] || t.fn[X_START];

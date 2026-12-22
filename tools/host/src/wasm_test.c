@@ -88,6 +88,9 @@ int wasm_test(void)
             if (why) { refused++; CHECK(strstr(why, "memory") && !strstr(why, "256 KB"), "install with %d KB: %s", kb, why); }
         }
         CHECK(!why && refused > 1, "installed once there was room (%d refusals)", refused);
+        extern void host_alloc_fail(int pool, int n);
+        host_alloc_fail(1, 1);                       // short once: the text cache goes and it installs
+        CHECK(!(why = fig__wasm_install(v1, n1, 0, id, sizeof id)), "install after one failed allocation: %s", why);
         fig__wasm_test_reboot();
         for (int kb = 0; v < 0 && kb < 4096; kb += 2) {
             host_heap_pools(1024, kb, 1024);
