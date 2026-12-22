@@ -132,7 +132,8 @@ figOS's installed apps (WebAssembly in WAMR's sandbox: design/os/installable-app
 fast interpreter, Thumb with the soft-float calling convention, on a one-thread platform (boards/wp2/wamr/). They are
 installed over the stub's host channel: each MSG (0x90A5) to the running slot is one line of figOS's console, run on
 figOS's thread (board.c `link_poll`, at most 250 ms after it came); the console's "@" answers come back as EVENTs
-(syscalls.c `_write`; "@OK app data" stays on the watch). The lines are the console's `app` command, so the same as over
+(syscalls.c `_write`; "@OK app data" stays on the watch). A MSG that starts with `R1` is no line but a reply of the
+phone's services to an installed app (`fig__wasm_phone`); its requests go out as EVENTs (`board_phone_rpc`). The lines are the console's `app` command, so the same as over
 a cable to the other boards:
 
 ```bash

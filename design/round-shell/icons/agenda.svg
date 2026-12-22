@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+  <!-- Calendar: a month's page, today marked -->
+  <circle id="disc" cx="96" cy="96" r="96" fill="#B5402C"/>
+  <rect x="42" y="46" width="108" height="106" rx="24" fill="#FFEDE8"/>
+  <path d="M42 80V70a24 24 0 0 1 24-24h60a24 24 0 0 1 24 24v10Z" fill="#FF9A85"/>
+  <rect x="64" y="34" width="14" height="26" rx="7" fill="#FFEDE8"/>
+  <rect x="114" y="34" width="14" height="26" rx="7" fill="#FFEDE8"/>
+  <circle cx="68" cy="101" r="8" fill="#D9A69B"/>
+  <circle cx="96" cy="101" r="8" fill="#D9A69B"/>
+  <circle cx="124" cy="101" r="8" fill="#D9A69B"/>
+  <circle cx="68" cy="129" r="8" fill="#D9A69B"/>
+  <circle cx="104" cy="127" r="16" fill="#B5402C"/>
+</svg>

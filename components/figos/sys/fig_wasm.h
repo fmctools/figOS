@@ -27,6 +27,8 @@ const char *fig__wasm_uninstall(const char *id);
 int fig__wasm_count(void);
 /// a is an installed app's.
 bool fig__wasm_is(const struct fig_app *a);
+/// A reply from the phone's services (R1A…; the board, on the frame loop's thread): kept for the app that asked.
+void fig__wasm_phone(const void *msg, int n);
 /// The console's `app …` (fig_console_fn).
 void fig__wasm_console(const char *a, const char *rest);
 /// (os.c) An app leaves the list (an installed app removed): its screens must be gone already.

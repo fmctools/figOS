@@ -14,6 +14,8 @@
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_log.h"
+#include "fig_err.h"
+#include "fig_phone.h"
 #include "gfx.h"
 #include "host.h"
 #include "freertos/FreeRTOS.h"
@@ -45,6 +47,9 @@ esp_err_t esp_lcd_panel_draw_bitmap(esp_lcd_panel_handle_t p, int x0, int y0, in
     host_panel_px += (x1 - x0) * (y1 - y0);
     return ESP_OK;
 }
+
+// the phone's services: a request goes nowhere, the scenario plays the replies (`console app phone HEX`)
+int board_phone_rpc(const void *msg, int n) { (void)msg; (void)n; return fig_phone_linked() ? FIG_OK : FIG_ERR_OFFLINE; }
 
 // --whole: a board that shows the frame itself (board_lcd_frame, as the CMF Watch Pro 2), and reads all of it, not only
 // the area it was given: every frame's buffer must then be the whole picture. A pixel that changed outside the area is an

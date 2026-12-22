@@ -25,6 +25,9 @@
 //   FIG_EXPORT(menu_count) int menu_count(int m)       // the menu under its top bar's button (fig_top_bar): m 0, and
 //   FIG_EXPORT(menu_item) int menu_item(int m, int i)  //   its submenus 1…7. menu_item gives the row (fig_menu_row) and
 //   FIG_EXPORT(menu_pick) void menu_pick(int m, int i) //   returns FIG_ROW_*; all three, or there is no button. 32 rows
+//   FIG_EXPORT(list_row) void list_row(int i, float w, float h, float r, int pressed) { … }   // its list (fig_list):
+//                                                      //   row i drawn in its own coordinates, (0, 0) … (w, h)
+//   FIG_EXPORT(list_tap) void list_tap(int i) { … }    // a tap on row i (tap() has the taps beside the rows)
 //   FIG_EXPORT(face) void face(void) { … }             // a watch face asks for its value: fig_face_value (nothing: an
 //                                                      //   empty slot). Only an app with a frame()
 //   FIG_EXPORT(face_draw) void face_draw(void) { … }   // the app is a watch face too: it draws the whole glass, from the
@@ -74,6 +77,9 @@ enum {
     FIG_C_SEED, FIG_C_SUCCESS_CONTAINER,   // (figOS of 2026-12-22 on; an older one draws them black)
     FIG_C_COUNT
 };
+/// A colour that is the user's content (their calendar's, a photo's), 0xRRGGBB, in place of a role. The app's own parts
+/// take the roles. (With fig_list and the phone's services: an older figOS refuses those apps.)
+#define FIG_RGB(rgb) (1 << 24 | (rgb))
 // ----- type roles (Wear's type scale) -----
 enum {
     FIG_T_DISPLAY_LARGE, FIG_T_DISPLAY_MEDIUM, FIG_T_DISPLAY_SMALL, FIG_T_TITLE_LARGE, FIG_T_TITLE_MEDIUM, FIG_T_TITLE_SMALL,
@@ -211,6 +217,25 @@ FIG_IMPORT(imu_stop) void fig_imu_stop(void);
 /// The acceleration in g, in the screen's axes: x to 3 o'clock, y to 12, z out of the glass. 1: read, 0: none yet
 FIG_IMPORT(imu_get) int fig_imu_get(float *xyz, int bytes);
 FIG_IMPORT(vibrate) void fig_vibrate(int ms, float strength);           // one buzz (≤ 2000 ms, 0…1); nothing without a motor
+// ----- all from here to the helpers: figOS with the phone's services (an older one refuses an app that uses them) -----
+/// Wear's list for the round screen, over what draw() drew: the OS scrolls it (a finger, the crown), shrinks its rows at
+/// the edges and shows the scroll indicator. rows: each one's height, 414 wide with corners of 36 (r in list_row; a shape
+/// drawn 0, 0, w, h, r fits), or minus the height of a header, 320 wide with none; 64 rows at most, none: no list. top:
+/// the row to begin at, -1 to stay where it is. Not in draw(). Vertical drags are the list's, not drag()'s.
+FIG_IMPORT(list) void fig_list(const int *rows, int bytes, int top);
+/// Text wrapped to w in at most `lines` lines (the last ends in …), its box's top-left at (x, y). Its height; outside
+/// draw() it only measures (a row's height).
+FIG_IMPORT(text_box) float fig_text_box(int type, const char *s, int n, float x, float y, float w, int lines, int align, int color, float alpha);
+/// The phone's services (the calendar, …): FMC Companion's mini-app RPC, protocol R1 (its docs/miniapp-rpc.md). send: a
+/// request, "R1Q" id method args, ≤ 128 bytes, only while its screen shows; the OS tells the phone which app asks, and the
+/// user allows it there. FIG_OK (on its way: no promise of an answer), FIG_ERR_BUSY (try in a moment), FIG_ERR_OFFLINE …
+/// recv: the next reply ("R1A" …) for this app: its length, 0 for none yet. Ask it each step(). "R1C" (3 bytes) comes on
+/// its own: the user changed the app's settings on the phone (storage.get, 0x60, reads them); it may get lost, so read them
+/// in enter() too.
+#define FIG_PHONE_MSG 128
+#define FIG_ERR_BUSY (-7)
+FIG_IMPORT(phone_send) int fig_phone_send(const void *msg, int n);
+FIG_IMPORT(phone_recv) int fig_phone_recv(void *msg, int cap);
 
 // ----- helpers (no libc needed) -----
 static inline int fig_strlen(const char *s) { int n = 0; while (s[n]) n++; return n; }

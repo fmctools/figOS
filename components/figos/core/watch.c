@@ -26,6 +26,7 @@ __attribute__((weak)) bool board_gps_read(fig_gps_t *out) { (void)out; return fa
 __attribute__((weak)) bool board_health(fig_health_day_t *day, fig_sleep_t *sleep) { (void)day; (void)sleep; return false; }
 __attribute__((weak)) void board_measure(fig_measure_t what, bool on) { (void)what; (void)on; }
 __attribute__((weak)) int board_measure_read(fig_measure_t what) { (void)what; return -1; }
+__attribute__((weak)) int board_phone_rpc(const void *msg, int n) { (void)msg; (void)n; return FIG_ERR_UNSUPPORTED; }
 __attribute__((weak)) bool board_media(fig_media_t *out) { (void)out; return false; }
 __attribute__((weak)) bool board_media_cmd(fig_media_cmd_t cmd) { (void)cmd; return false; }
 __attribute__((weak)) bool board_weather(fig_weather_t *out) { (void)out; return false; }

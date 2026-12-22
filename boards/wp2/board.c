@@ -215,6 +215,11 @@ static bool notes_poll(void)
     return notes_poll();
 }
 bool board_phone_link(void) { return wp2_phone_link(); }
+int board_phone_rpc(const void *msg, int n)
+{
+    int r = wp2_link_send(msg, (uint32_t)n);
+    return r == 0 ? FIG_OK : r == -11 ? FIG_ERR_BUSY : FIG_ERR_OFFLINE;   // (-107: no host listens)
+}
 
 // ----- the console over BLE: each host message (MSG) is one line of figOS's console (fig_console_add's commands:
 // `app begin SIZE CRC [VERSION]`, `app data OFFSET BASE64`, `app end`, `app remove ID`, `app list`), run on figOS's thread; the
@@ -243,6 +248,11 @@ static bool link_poll(void)
     while ((n = wp2_link_recv(line, sizeof line - 1)) > 0) {
         line[n] = 0;
         any = true;
+        if (n >= 2 && line[0] == 'R' && line[1] == '1') {   // the phone's services answering an app: no console line
+            fig__wasm_phone(line, n);
+            link_until = wp2_millis() + LINK_AWAKE_MS;
+            continue;
+        }
         char *cmd = strtok(line, " "), *a = strtok(NULL, " "), *b = strtok(NULL, "");
         int i = 0;
         for (; cmd && i < ncmds; i++) if (!strcmp(cmd, cmds[i].name)) { cmds[i].fn(a, b); break; }

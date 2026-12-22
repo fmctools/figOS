@@ -201,6 +201,11 @@ int wasm_test(void)
     CHECK(badsig && fig__wasm_install(badsig, nb, 0, id, sizeof id) != NULL, "an export with the wrong signature");
     free(badsig);
     CHECK(fig__wasm_test_keys("") == 0, "refusals wrote nothing");
+    // the phone's services: an app can't say it's another one, and only the one that shows may ask
+    uint8_t *ph = slurp("tools/wasm/test/phone.wasm", &nb);
+    CHECK(ph && !fig__wasm_install(ph, nb, 0, id, sizeof id) && fig__wasm_test_call("phone", "probe") == 1, "phone_send's refusals");
+    fig__wasm_uninstall("phone");
+    free(ph);
 
     // the sandbox: the bad app's three faults are traps; the OS and the other app go on
     CHECK(!fig__wasm_install(tally, nt, 0, id, sizeof id) && !fig__wasm_install(crash, nc, 0, id, sizeof id), "tally and crash");
