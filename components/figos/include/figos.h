@@ -95,6 +95,11 @@ typedef struct fig_app {
     /// alpha a. The home stays the OS's (the pages, the pulls, the long press, the unread dot at 9 o'clock and the
     /// ongoing chip at 6 over it). false: it can't now, and the OS's own face shows. Goes before face_screen.
     bool (*face_draw)(const fig_xf_t *f, float a);
+    /// The same face on an always-on display (the screen off, the panel lit): drawn once a minute and shown until the
+    /// next, so no seconds; few lit pixels on black, an AMOLED spends on each. The theme's
+    /// colours are at 60 % there. NULL or false: the OS's time and
+    /// date instead.
+    bool (*face_aod)(const fig_xf_t *f, float a);
     /// Its icon as rendered artwork (ui/app_icon.h: tools/gen-app-icons.py makes it from an SVG): the launcher, the
     /// notifications, its tile, Settings and the ongoing chip draw it. NULL: draw_icon, else .icon on a disc.
     const fig_app_icon_t *icon_image;

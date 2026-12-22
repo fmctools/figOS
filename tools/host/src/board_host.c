@@ -91,6 +91,8 @@ esp_lcd_panel_handle_t board_lcd(void) { return &the_panel; }
 esp_lcd_panel_io_handle_t board_lcd_io(void) { return &the_io; }
 int host_brightness = 100;               // (shots are darkened by it: the screen-off timer's dim shows)
 void board_brightness(int pct) { host_brightness = pct; }
+bool host_ambient;                                                             // the scenario's `ambient on`: an always-on display
+bool board_ambient(void) { return host_ambient; }
 void board_screen(bool on) { if (!on) memset(host_panel, 0, sizeof(uint16_t) * FIG_W * FIG_H); }   // asleep: dark
 void board_pmu_longpress(bool on) { (void)on; }
 void board_pmu_guard(void) {}
