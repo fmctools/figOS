@@ -8,6 +8,7 @@
 #include <math.h>
 
 #include "fig_err.h"
+#include "gfx.h"
 #include "logring.h"
 #include "part.h"
 #include "recovery.h"
@@ -790,8 +791,37 @@ static void test_watch(void)
     for (const char *off[] = { "hr off", "gps off", "health off", "media off", "weather off" }, **o = off; o < off + 5; o++) host_console("watch", *o);
 }
 
+// the watch's dither (gfx.h, gfx_trunc), as its LCDC shows it: greys stay greys, their mean moves with every step of a
+// fade, a second pass changes nothing
+static void test_dither(void)
+{
+    static uint8_t f[4 * FIG_W * 3], once[sizeof f];
+    const int y = FIG_H / 2 & ~3;                        // (the middle: whole rows inside the glass)
+    uint8_t *frame = f - y * FIG_W * 3;
+    float last = -1;
+    int tint = 0, twice = 0, back = 0, far = 0;
+    for (int v = 0; v < 256; v++) {
+        memset(f, v, sizeof f);
+        gfx__dither(frame, 0, y, FIG_W, y + 4);
+        memcpy(once, f, sizeof f);
+        gfx__dither(frame, 0, y, FIG_W, y + 4);
+        twice += memcmp(once, f, sizeof f) != 0;
+        float sum = 0;
+        for (int i = 0; i < 4 * FIG_W; i++) {
+            const uint8_t *p = f + i * 3;
+            tint += p[0] >> 3 != p[2] >> 3 || abs((p[0] >> 3 << 3 | p[0] >> 5) - (p[1] >> 2 << 2 | p[1] >> 6)) > 4;
+            sum += p[0] >> 3 << 3 | p[0] >> 5;
+        }
+        sum /= 4 * FIG_W;
+        back += sum < last; far += fabsf(sum - v) > 1.5f;
+        last = sum;
+    }
+    CHECK(!tint && !twice && !back && !far, "dither: %d px tinted, %d greys changed by a second pass, %d darker than the one before, %d off", tint, twice, back, far);
+}
+
 int sys_test(void)
 {
+    test_dither();
     test_watch();
     test_leds();
     test_policy();

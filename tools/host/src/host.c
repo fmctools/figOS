@@ -1647,13 +1647,7 @@ int main(int argc, char **argv)
         host_task_start(main_task, "main", 1, NULL);
         r = host_sim(pos[0]);                     // the window and/or the control socket, until quit
     }
-    else if (!strcmp(argv[1], "run") && npos >= 1) {
-        r = cmd_run(pos[0]);
-        if (host_whole && host_tinted > 8000) {      // (edges and coloured text have some: 6,000 at most, 2026-12-22)
-            printf("FAIL greys shown with a tint: %d px of one frame (gfx.h, gfx_trunc)\n", host_tinted);
-            r = 1;
-        }
-    }
+    else if (!strcmp(argv[1], "run") && npos >= 1) r = cmd_run(pos[0]);
     else if (!strcmp(argv[1], "model") && npos >= 1) r = cmd_model(pos[0]);
     else if (!strcmp(argv[1], "colour") && npos >= 1) r = cmd_colour(pos, npos);
     else if (!strcmp(argv[1], "sheet")) r = cmd_sheet(opt.out ? opt.out : "sheet.png");
