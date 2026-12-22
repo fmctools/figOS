@@ -149,7 +149,8 @@ void fig_notify(const fig_app_t *app, const char *title, const char *text, void 
 /// The same, with up to 32 bytes of data copied into the notification: on_tap gets a pointer to that copy, so
 /// it stays right for as long as the notification is kept. The last 20 are kept in the notifications list (a swipe
 /// right on the watch face), newest first; a tap there (or on the arriving card) calls on_tap and removes it; on_tap
-/// NULL: the app's on_open. Tapped from the list, the app should push its screen (fig_nav_depth() == 1: from the face).
+/// NULL: the app's on_open; with neither, its whole text opens and it stays in the list. Tapped from the list, the app
+/// should push its screen (fig_nav_depth() == 1: from the face).
 void fig_notify_with(const fig_app_t *app, const char *title, const char *text, void (*on_tap)(void *data), const void *data, int n);
 
 // ----- the OS -----

@@ -19,6 +19,7 @@
 #include "fig_wasm.h"
 #include "fig_gfx.h"
 #include "fig_notify.h"
+#include "phone_apps.h"
 #include "fig_store_int.h"
 #include "figos.h"
 #include "freertos/task.h"
@@ -96,7 +97,7 @@ static void touch_at(int x, int y)
 #define WAKE_MS 5000
 #define HEALTH 0x29                 // the stock's own health reminders: their popup stays the stock's
 // s cut to under n bytes at a character's start, a sequence the stock cut short dropped too: figOS shows a broken one
-// as U+FFFD, and its card keeps 47 bytes of a title and 119 of a text (Cyrillic is 2 bytes a letter, emoji 4)
+// as U+FFFD (Cyrillic is 2 bytes a letter, emoji 4)
 static void utf8_cut(char *s, size_t n)
 {
     size_t k = strlen(s);
@@ -113,23 +114,14 @@ static void utf8_cut(char *s, size_t n)
 
 static void post(uint8_t *e, bool live)
 {
-    // the stock's app types (docs/recon-cinder-stage3.md "App types"); ponytail: the common ones, the rest unnamed
-    static const struct { uint8_t type; const char *name; } APPS[] = {
-        { 0, "Messages" }, { 8, "WhatsApp" }, { 0x0C, "Telegram" }, { 0x0D, "Messenger" }, { 0x11, "Facebook" },
-        { 0x12, "Instagram" }, { 0x15, "Discord" }, { 0x1B, "Gmail" }, { 0x1D, "Outlook" }, { 0xFD, "Phone" } };
-    const char *app = NULL;
-    for (size_t i = 0; i < sizeof APPS / sizeof APPS[0]; i++) if (APPS[i].type == e[1]) app = APPS[i].name;
     e[0x43] = e[251] = 0;
     char *title = (char *)e + 8, *text = (char *)e + 0x44;
     utf8_cut(title, 0x3C);
-    utf8_cut(text, 208);
-    char t[48];
-    if (app) snprintf(t, sizeof t, title[0] ? "%s \xC2\xB7 %s" : "%s", app, title);
-    else snprintf(t, sizeof t, "%s", title[0] ? title : "Notification");
-    utf8_cut(t, sizeof t);
-    utf8_cut(text, 120);
-    if (live) { extern void fig__wake_now(void); fig__wake_now(); fig_notify(NULL, t, text, NULL, NULL); }   // (figOS's own screen-off too)
-    else fig_note_keep(t, text, (time_t)(e[4] | e[5] << 8 | e[6] << 16 | (uint32_t)e[7] << 24));   // (UTC seconds)
+    utf8_cut(text, sizeof ((fig_note_t *)0)->text);
+    const fig_app_t *app = e[0] ? phone_app(e[1]) : NULL;   // (a goal's, goal_note: the watch's own)
+    if (!title[0]) snprintf(title, 0x3C, "%s", app ? app->name : "Notification");
+    if (live) { extern void fig__wake_now(void); fig__wake_now(); fig_notify(app, title, text, NULL, NULL); }   // (figOS's own screen-off too)
+    else fig_note_keep(app, title, text, (time_t)(e[4] | e[5] << 8 | e[6] << 16 | (uint32_t)e[7] << 24));   // (UTC seconds)
 }
 
 // A daily goal met: the stock's goal check (0x100C9BD4) opens no popup in this firmware (pack.py GOAL_POPUPS); it
@@ -152,12 +144,22 @@ static bool goal_note(uint8_t *e)
     uint32_t goal;
     memcpy(&goal, (const void *)(0x38019D54 + 4), 4);
     memset(e, 0, 252);
-    e[1] = 0xFF;                                        // no app type of the stock's: the title alone
     int64_t now = wp2_unix_time();
     memcpy(e + 4, &now, 4);
     snprintf((char *)e + 8, 0x3C, "Goal reached");
     snprintf((char *)e + 0x44, 120, WHAT[hit], (unsigned)goal);
     return true;
+}
+
+// The stock shows an app's notifications only with its type's bit set in this mask (user block 0 + 0xA24; the phone app
+// writes it whole, the default is 0xFF's alone). The apps given a type of their own (phone_apps.py BUNDLES) were 0xFF
+// before: they pass as it does, or they'd be dropped with the app whose type they took.
+static void filter_follow(void)
+{
+    volatile uint8_t *mask = (volatile uint8_t *)0x3800821C;
+    if (!(mask[0xFF >> 3] >> 7 & 1)) return;
+    for (const uint8_t *t = PHONE_TYPES_TAKEN; *t != 0xFF; t++)
+        if (!(mask[*t >> 3] >> (*t & 7) & 1)) mask[*t >> 3] |= (uint8_t)(1 << (*t & 7));
 }
 
 // true when it posted a card (the frame loop should draw it)
@@ -175,6 +177,7 @@ static bool notes_poll(void)
     if (pending && !in.paused && (awake || !woke)) { pending = false; post(e, true); return true; }   // the card
     if (wp2_millis() - at < NOTE_POLL_MS) return false;
     at = wp2_millis();
+    filter_follow();
     if (!started) {                                     // what came before figOS: in the list, oldest first, quietly
         started = true;
         for (int r = 10; r >= 1; r--) if (wp2_message(r, e) && e[1] != HEALTH) post(e, false);

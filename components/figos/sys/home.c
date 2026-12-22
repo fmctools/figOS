@@ -6,8 +6,8 @@
 // motion's zoom); home on the face nudges it (0.94 → 1).
 //
 // The notifications list (Wear's notification cards: the app's icon and name, the time, the title, the text) is a
-// TransformingLazyColumn with "Clear all" as its EdgeButton at the end; a tap opens the app (Wear OS push), a swipe
-// right on a card dismisses it (left is the face); empty: a bell and "No notifications". A notification arriving
+// TransformingLazyColumn with "Clear all" as its EdgeButton at the end; a tap opens the app (Wear OS push), or the whole
+// text of a phone's; a swipe right on a card dismisses it (left is the face); empty: a bell and "No notifications". A notification arriving
 // while the list shows keeps the card you're looking at where it is (the new one goes above it). The face shows a
 // tertiary dot at 9 o'clock while some are unread.
 #include "sem.h"
@@ -253,7 +253,7 @@ static void notes_tap(float x, float y)
     int k = fig_note_find(nid[i]);
     if (k < 0) return;
     fig_sfx(FIG_SFX_CLICK);
-    fig_note_open(k);                                            // its app (pushed over the home), and it's gone
+    fig_note_open(k);                                            // its app (pushed over the home), and it's gone; or its whole text
 }
 
 // ----- tiles: the Wear tile's primary layout (title slot, main slot, EdgeButton) -----

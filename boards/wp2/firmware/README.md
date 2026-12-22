@@ -116,6 +116,10 @@ repository is Apache-2.0 (NOTICE).
   from its RAM (`wp2_phone_link`, `wp2_note`, `wp2_message`); boards/wp2 board.c polls every 250 ms and posts a new
   message as figOS's notification: it lights the panel with a full wake lock, the card and figOS's buzz follow, only
   into the list under do-not-disturb (cmf-watch-sdk docs/recon.md, "figOS firmware, phone link and messages").
+  A tap opens its whole text (what the stock keeps: 181 bytes) and leaves it in the list. Its app's name and icon come
+  from the stock's app type (`phone_apps.c`, made by `phone_apps.py`); the stock knows 31 iPhone apps and doesn't keep
+  which one any other was (a bell), so `pack.py` writes Slack, Mail, Calendar and others over the ids of apps few have
+  (`phone_apps.py` BUNDLES), and board.c lets their types through the stock's filter.
 - **Companion.** The stub answers BLE INFO as every FMC stub does: `StubVersion` (19) on slot `0xFE`, so FMC Companion
   reads a patched watch, not stock. The App Loader slot (`0xFF`) is empty.
 

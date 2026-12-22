@@ -444,11 +444,11 @@ static void run_line(char *line)
     else if (!strcmp(cmd, "home")) { fig_dialogs_close_now(); fig_nav_jump(NULL); fig__home_reset(); }
     else if (!strcmp(cmd, "tour")) { fig_dialogs_close_now(); fig_nav_jump(NULL); fig__home_reset(); fig_tour_start(); }
     else if (!strcmp(cmd, "notify")) {           // notify APP_ID TITLE|TEXT: a notification from that app (no tap action: its on_open)
-        char id[32] = "", rest[200] = "";
-        if (sscanf(args, "%31s %199[^\n]", id, rest) < 1) bad(line);
+        char id[32] = "", rest[280] = "";
+        if (sscanf(args, "%31s %279[^\n]", id, rest) < 1) bad(line);
         const fig_app_t *app = NULL;
         for (int i = 0; i < fig_app_count(); i++) if (!strcmp(fig_app_at(i)->id, id)) app = fig_app_at(i);
-        if (!app) bad(line);
+        if (!app && strcmp(id, "-")) bad(line);   // "-": no app (the system's), nothing to open: its text
         char *bar = strchr(rest, '|');
         if (bar) *bar++ = 0;
         fig_notify(app, rest, bar ? bar : "", NULL, NULL);

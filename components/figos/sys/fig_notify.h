@@ -18,14 +18,14 @@ void fig_notify_touch_cancel(void);
 #define FIG_NOTES_MAX 20
 typedef struct {
     const struct fig_app *app;
-    char title[48], text[120];
+    char title[64], text[184];        // (all the CMF watch keeps of a phone's message: 59 and 181 bytes)
     uint32_t id;                     // unique for the run
     double t;                        // fig_now() when it came
     time_t wall;                     // the wall clock then (≤ 1700000000: not set)
 } fig_note_t;
 int fig_notes_count(void);
 /// Kept in the list only, no card or sound (a board's notifications from before figOS started); wall: when it came.
-void fig_note_keep(const char *title, const char *text, time_t wall);
+void fig_note_keep(const struct fig_app *app, const char *title, const char *text, time_t wall);
 /// Newest first.
 const fig_note_t *fig_note_at(int i);
 /// Its index now, −1 when it's gone.
@@ -35,7 +35,8 @@ uint32_t fig_notes_version(void);
 /// Notifications that came since the list was last seen (the face's dot).
 int fig_notes_unread(void);
 void fig_notes_seen(void);
-/// Opened (its app's tap, then it's removed) / dismissed / all cleared.
+/// Opened: its app's tap, then it's removed; without one (a phone's message) its whole text on a screen of its own, and
+/// it stays in the list / dismissed / all cleared.
 void fig_note_open(int i);
 void fig_note_dismiss(int i);
 void fig_notes_clear(void);

@@ -1214,7 +1214,7 @@ supports them, `bin/figos dev --target board`.
 | Command | |
 | --- | --- |
 | `open ID`, `home` | jump into an app's first screen (from the face) / back to the face |
-| `notify ID TITLE\|TEXT`, `tour` | a notification from that app (board: spaces as `_`) / the gesture tour from the face |
+| `notify ID TITLE\|TEXT`, `tour` | a notification from that app (`-`: none, so a tap shows its text; board: spaces as `_`) / the gesture tour from the face |
 | `tap X Y [S]`, `hold X Y [S]` | a finger for S seconds (0.1 / 1.0) |
 | `drag X0 Y0 X1 Y1 S`, `down X Y`, `move X Y`, `up` | a finger moving |
 | `swipe up\|down\|left\|right\|back` | across the middle (back: from the left edge) |

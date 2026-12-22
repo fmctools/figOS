@@ -5,6 +5,7 @@ Runs in cmf-watch-sdk's environment (uv run --project cmf-watch-sdk), whose wp2a
 
 import argparse
 import re
+import sys
 import tempfile
 from pathlib import Path
 
@@ -12,6 +13,9 @@ from wp2apps import firmware, package, paths
 from wp2apps.cli import ota_image
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from phone_apps import patches  # noqa: E402
+
 OUT = HERE / "target"
 ELF = "thumbv7em-none-eabi/release"
 # shell/build.rs FONTS_AT: NOR after app.bin and its stub, read in place by S.pkg
@@ -54,6 +58,12 @@ def main() -> None:
     firmware.put(app, PAIRED_CLOSE_CLOCK, firmware.thumb_bl(PAIRED_CLOSE_CLOCK, CLOCK_ENTER), firmware.NOP_W)
     for at in GOAL_POPUPS + BATTERY_POPUPS:
         firmware.put(app, at, firmware.thumb_bl(at, MSGBOX_POPUP), firmware.NOP_W)
+    # the bundle ids the notification parser knows: some places given to other apps (../phone_apps.py BUNDLES)
+    for old, new in patches():
+        if app.count(old) != 1 or len(old) != len(new):
+            raise ValueError(f"{old!r}: {app.count(old)} times in app.bin, not once")
+        at = app.index(old)
+        app[at:at + len(old)] = new
     firmware.fix_acth(app)
     firmware.check_acth(app)
     (OUT / "app-wp2.bin").write_bytes(app)
