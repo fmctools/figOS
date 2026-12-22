@@ -14,6 +14,18 @@ battery 12
 wait 2
 expect text 12
 shot 03-low
+# the always-on display: its own face_aod, again on the minute; awake, the face
+console time set 2026-12-22 10:09
+wait 1
+ambient on
+wait 1
+shot 05-aod
+wait 60
+shot 06-aod-next-minute
+ambient off
+wait 2
+expect screen face
+shot 07-awake
 press top
 wait 1
 expect screen apps

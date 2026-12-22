@@ -89,6 +89,7 @@ the fake clock.
 | `expect target WORDS` | a touch target labelled with WORDS is on the screen (a button's label, a list row is `row N`) |
 | `expect leds lit N`, `expect leds dark` | exactly N of the board's LEDs (`host_leds`, what `sys/leds.c` sent this frame) are lit (a channel over 2) / none is; the failure lists each LED's RGB |
 | `knob +N\|-N [S]`, `knob press\|hold [S]\|down\|up` | a board with a knob (caps `"knob"`): N detents (spread over S s, 0.03 s each) / its press (the top button), 80 ms, held 0.8 s (or S), by hand |
+| `ambient on\|off` | the board's always-on display (`board_ambient`): the screen off and the panel lit, the face drawn once a minute; off wakes it |
 | `leds on\|off` | a board with LEDs (caps `"leds"`): each `shot NAME` also writes `NAME.leds.png`, the panel (black outside the glass) in a margin where each LED glows just outside the glass at its own angle round the rim (`fig_leds_angle`), and the contact sheet's cells and `film` strips show them too (`src/leds_view.c`); `NAME.png` stays as it is. On by default; `--no-leds` on the command line turns it off from the start (`--leds` is still accepted and changes nothing) |
 | `frame-ms N` | the frame loop waits N ms between frames instead of 33 (a loop as slow as the board's; `frame-ms 0`: back to 33) |
 

@@ -305,6 +305,7 @@ static void run_line(char *line)
         host_charging = !strcmp(a, "charging");
         fig_comp_changed("sys.battery");          // (on the board the face reads the level every 5 s)
     }
+    else if (!strcmp(cmd, "ambient")) { extern bool host_ambient; host_ambient = !strcmp(args, "on"); }   // the board's always-on display: the screen off, the panel lit
     else if (!strcmp(cmd, "panel-check")) {      // the shadow (`console panel on`) holds exactly what reached the panel
         extern uint16_t *gfx__shadow(void); extern int gfx__burst_count(void); extern uint16_t host_panel[];
         const uint16_t *sh = gfx__shadow();

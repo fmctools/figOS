@@ -239,17 +239,28 @@ static int offered(int *out)
 /// The app that is the face by drawing it (fig_app_t.face_draw: the home stays the OS's), or NULL.
 static const fig_app_t *drawn_face(void) { const fig_app_t *a = fig_face_app(); return a && a->face_draw ? a : NULL; }
 static bool faceDrew;              // its face is what the home shows now (false: the OS's, no slots of which are hidden)
-/// An app's own face through f; false: it drew none (no time yet, or it can't).
-static bool app_face(const fig_app_t *ap, const fig_xf_t *f, float a)
+/// An app's own face through f, or its always-on one (aod); false: it drew none (no time yet, or it can't).
+static bool app_draws(const fig_app_t *ap, bool aod, const fig_xf_t *f, float a)
 {
-    if (!ap || !ap->face_draw || !fig__clock_known()) return false;
-    fig__set_theme(fig_theme_for_seed(fig_app_seed(ap)));
+    bool (*draw)(const fig_xf_t *, float) = !ap ? NULL : aod ? ap->face_aod : ap->face_draw;
+    if (!draw || !fig__clock_known()) return false;
+    const fig_theme_t *th = fig_theme_for_seed(fig_app_seed(ap));
+    fig_theme_t dim;
+    if (aod) {                                  // its colours at 60 %, not its alpha: black over a shape still covers it
+        dim = *th;
+        _Static_assert(sizeof dim % sizeof(fig_color_t) == 0, "a theme is colours only");
+        fig_color_t *c = (fig_color_t *)&dim;
+        for (size_t i = 0; i < sizeof dim / sizeof *c; i++) c[i] = fig_color_dim(c[i], 0.6f);
+        th = &dim;
+    }
+    fig__set_theme(th);
     const void *b = fig__blame_push(ap);
-    bool ok = ap->face_draw(f, a);
+    bool ok = draw(f, a);
     fig__blame_pop(b);
     fig__set_theme(NULL);
     return ok;
 }
+static bool app_face(const fig_app_t *ap, const fig_xf_t *f, float a) { return app_draws(ap, false, f, a); }
 static const char *entry_name(int e) { return e < NFACES ? FACES[e].name : fig_app_at(e - NFACES)->name; }
 
 // ===== slots: who fills each (settings fc.<face>.<slot>; "none": Nothing), and their data =====
@@ -1054,13 +1065,17 @@ static void draw_face(int fi, const fig_xf_t *f, float a, bool live, float outli
 }
 
 /// The ambient face (board_ambient: the panel lit while the screen is off): the face's time and date at 60 %, no
-/// slots, no motion, black around (an AMOLED spends on lit pixels). An app made the face: the built-in first face's.
+/// slots, no motion, black around (an AMOLED spends on lit pixels). An app made the face: its face_aod, else this.
 void fig__face_ambient_draw(void)
 {
     init();
     if (!SC) return;
+    const fig_xf_t f = { 1, 0, 0 };
+    const fig_app_t *fa = drawn_face();
+    if (app_draws(fa, true, &f, 1)) return;
+    if (fa) fig_rrect(&f, 0, 0, FIG_REF_W, FIG_REF_H, 0, (fig_color_t){ 0, 0, 0 }, 1);   // (one that broke half drawn: it would stay a minute)
     ambient = true;
-    draw_face(curFace < NFACES ? curFace : 0, &(fig_xf_t){ 1, 0, 0 }, 0.6f, false, 0);
+    draw_face(curFace < NFACES ? curFace : 0, &f, 0.6f, false, 0);
     ambient = false;
 }
 

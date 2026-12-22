@@ -31,7 +31,11 @@
 //                                                      //   time and its state only (a still face sends nothing). Offered in
 //                                                      //   the face picker; the OS keeps every touch, and draws the unread
 //                                                      //   dot (16, 233) and the running task's chip (233, 428, 52 across)
-//                                                      //   over it. With no draw(), opening the app shows it
+//                                                      //   over it. With no draw(), the app is a face only: not in the launcher
+//   FIG_EXPORT(face_aod) void face_aod(void) { … }     // the same face on the always-on display, the screen off: drawn once a
+//                                                      //   minute (no seconds), the colours at 60 %. Few lit pixels: thin or hollow
+//                                                      //   shapes on black. Without it the OS shows its own time and date (as
+//                                                      //   does a figOS from before 2026-12-23, which ignores it)
 //
 // Rules: as AGENTS.md's for native apps. Colours only as FIG_C_* roles, text only in FIG_T_* roles, never block (a
 // callback has FIG_BUDGET_MS and FIG_BUDGET_OPS), draw from state (a still screen sends nothing). The C library's pure

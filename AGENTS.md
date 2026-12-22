@@ -329,7 +329,7 @@ countdown) and `stopwatch.time` (a count-up), the OS's `sys.battery`.
   `animating()`; a still hero is drawn once: say `fig_comp_changed("<app>.hero")` when its look changes).
 - **A watch face of the app's**: `.face_draw = draw` (`bool draw(const fig_xf_t *f, float a)`, the whole glass): in the
   picker beside the OS's faces; swipes, the long press, the unread dot and the ongoing chip stay the OS's
-  (design/os/face-model.md §9).
+  (design/os/face-model.md §9). Its always-on version: `.face_aod`, the same signature.
 - **The app as the watch face**: `.face_screen = &MAIN`; the user turns it on in Settings › Apps › the app › Use as
   face, or picks it in the face picker; the app may ask with `fig_face_app_request(&APP, on_answer)` (the OS asks
   once, with an AlertDialog). Its screen becomes the root: home, the top button from an app and the launcher's back go
@@ -1237,6 +1237,7 @@ supports them, `bin/figos dev --target board`.
 | `film NAME N [EVERY]` | the next N frames on one strip, each labelled with the estimated ms on the board |
 | `record DIR`, `record stop` | every frame as PNGs; `figos sim APP SCENARIO` records automatically for the GIF/MP4 (60 s at most): `record stop` before a long wait |
 | `battery N [charging]`, `tilt G`, `accel X Y Z`, `shake`, `seed N` | the board's inputs |
+| `ambient on\|off` (host) | an always-on display: the screen off, the panel lit, the face drawn once a minute |
 | `knob +N\|-N [S]`, `knob press\|hold [S]\|down\|up` (host) | a board with a knob (the CrowPanel): N detents over S s / its press (the top button); the window: wheel or `[` `]` turn it, `\` or Enter press it |
 | `leds`, `leds on\|off`, `expect leds lit N\|dark` (host) | a board with LEDs: what they were sent (`ok leds RRGGBB …`, as the board's console) / shots also as `NAME.leds.png` (the LEDs glowing round the glass at their places; the contact sheet and films too; on by default, `--no-leds` from the start) / how many are lit now; the window shows them always |
 | `alloc fail internal\|psram\|any N` (host) | the next N allocations from that pool return NULL, as when the board's memory runs out |
@@ -1410,6 +1411,9 @@ FIG_EXPORT(draw) void draw(void)                        // 466 × 466 coordinate
   `fig_clock_24h`, `fig_battery`); the user picks it by holding the face. The OS keeps the touches and draws the unread
   dot (16, 233) and the ongoing chip (233, 428) over it (design/os/face-model.md §9). Without a `draw()` it is a face
   only: in the picker and Settings › Apps, not in the launcher.
+- Its always-on display: export `face_aod()` too (`wasm-apps/dial`). Drawn once a minute with the screen off, its colours
+  at 60 %: no seconds, thin or hollow shapes on black. Without it the OS's time and date show there. In a scenario:
+  `ambient on`, `shot`, `ambient off`.
 - Its icon: the glyph named in `FIG_APP`, or artwork as a built-in app's: `python3 tools/gen-app-icons.py NAME --svg
   NAME.svg --out wasm-apps/NAME/NAME.icon` and `FIG_ICON("NAME.icon");` after `FIG_APP` (`wasm-apps/tiltmaze`).
 - No libc I/O: string.h and math.h link from wasi-sdk's libc, printf doesn't (`fig_itoa`, `fig_log`).

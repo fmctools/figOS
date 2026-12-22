@@ -217,8 +217,11 @@ At rest a face draws nothing new: the frame loop's probe finds the frame unchang
   the glass, from the time and the app's state only. It gets no touches and has no slots.
 - The root stays the OS's home: its pages, quick settings, the long press to the picker, the wake motion. The OS draws
   the unread dot (16, 233) and the ongoing chip (233, 428) over it.
-- The OS's own face (the last one picked) shows in its place while the time isn't set, when it returns false, and on an
-  always-on display. An installed face that traps is said once ("… stopped"), is the face no more, and the picker shows
+- Its always-on version is `fig_app_t.face_aod` (the same signature; for an installed app, the export `face_aod()`):
+  drawn once a minute while the screen is off and the panel lit (`board_ambient`, the CMF Watch Pro 2 with its AOD on),
+  with the theme's colours at 60 % and full alpha, so black still covers what's under it. No seconds, few lit pixels.
+  Without it the OS's time and date show there. `wasm-apps/dial` has one; `tools/host/scenarios/p12-aod.scn`.
+- The OS's own face (the last one picked) shows in its place while the time isn't set and when it returns false. An installed face that traps is said once ("… stopped"), is the face no more, and the picker shows
   its icon until it's updated or the device restarts.
 - An installed face is loaded when it's first drawn and stays loaded while it's the face (about 86 KB of PSRAM).
 - `wasm-apps/analog` is the example; `tools/host/scenarios/p12-face.scn` is the test.
@@ -238,7 +241,7 @@ At rest a face draws nothing new: the frame loop's probe finds the frame unchang
   shows the time.
 
 ## 10. Not built
-- No ambient (always-on) mode. The screen goes off on lock.
+- No always-on mode of figOS's own: it draws one only where the board keeps the panel lit (`board_ambient`).
 - No complication types beyond the six above (Wear's MONOCHROMATIC_IMAGE, PHOTO_IMAGE, GOAL_PROGRESS and WEIGHTED_ELEMENTS
   are not in the API).
 - No timeline of future data from a provider.

@@ -18,6 +18,21 @@ static float sy(float turn, float r) { return C - r * cosf(turn * 6.2831853f); }
 /// A hand r long from the middle at `turn` (0…1 clockwise from 12).
 static void hand(float turn, float r, float width, int color) { fig_line(C, C, sx(turn, r), sy(turn, r), width, color, 1); }
 
+/// The same as an outline: few lit pixels for the always-on display.
+static void hollow(float turn, float r, float width, int color)
+{
+    fig_line(sx(turn, 24), sy(turn, 24), sx(turn, r), sy(turn, r), width, color, 1);
+    fig_line(sx(turn, 24), sy(turn, 24), sx(turn, r), sy(turn, r), width - 5, FIG_C_BACKGROUND, 1);
+}
+
+static void numerals(int color)
+{
+    for (int i = 1; i <= 12; i++) {
+        char s[12];
+        fig_text(FIG_T_TITLE_MEDIUM, s, fig_itoa(i, s), sx(i / 12.0f, R_NUM), sy(i / 12.0f, R_NUM), FIG_ALIGN_MIDDLE, color, 1);
+    }
+}
+
 static void battery(float x, float y)
 {
     int b = fig_battery();
@@ -48,10 +63,7 @@ FIG_EXPORT(face_draw) void face_draw(void)
     int t = fig_clock();                  // seconds since midnight (the OS calls a face only once the time is known)
     if (t < 0) return;
     float hour = (t % 43200) / 43200.0f;
-    for (int i = 1; i <= 12; i++) {
-        char s[12];
-        fig_text(FIG_T_TITLE_MEDIUM, s, fig_itoa(i, s), sx(i / 12.0f, R_NUM), sy(i / 12.0f, R_NUM), FIG_ALIGN_MIDDLE, FIG_C_ON_SURFACE_VARIANT, 1);
-    }
+    numerals(FIG_C_ON_SURFACE_VARIANT);
     if (fabsf(sinf(hour * 6.2831853f)) > 0.7071f) { date(C, C - R_COMP); battery(C, C + R_COMP); }
     else { date(C + R_COMP + 4, C); battery(C - R_COMP - 4, C); }
 
@@ -63,4 +75,19 @@ FIG_EXPORT(face_draw) void face_draw(void)
     hand((t % 60) / 60.0f, 168, 4, FIG_C_SEED);
     fig_fill_circle(C, C, 10, FIG_C_SEED, 1);
     fig_fill_circle(C, C, 4, FIG_C_BACKGROUND, 1);
+}
+
+/// The always-on display, once a minute: no seconds, no battery, the hands hollow.
+FIG_EXPORT(face_aod) void face_aod(void)
+{
+    int t = fig_clock();
+    if (t < 0) return;
+    float hour = (t % 43200) / 43200.0f, min = (t % 3600) / 3600.0f;
+    numerals(FIG_C_OUTLINE);
+    if (fabsf(sinf(hour * 6.2831853f)) > 0.7071f) date(C, C - R_COMP);
+    else date(C + R_COMP + 4, C);
+    hollow(hour, 104, 28, FIG_C_PRIMARY_DIM);
+    fig_line(sx(min, 24), sy(min, 24), sx(min, 160), sy(min, 160), 20, FIG_C_BACKGROUND, 1);
+    hollow(min, 160, 12, FIG_C_ON_SURFACE);
+    fig_arc(C, C, 8, 4, 0, 360, FIG_C_ON_SURFACE_VARIANT, 1);
 }
