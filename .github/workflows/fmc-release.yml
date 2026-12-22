@@ -5,7 +5,7 @@
 # notes to give (generated from the commits since the live release's tag figos-vN; the first release needs the notes
 # input); otherwise it skips.
 # Tested on a real watch: run fmc-tested.yml on the draft before approving promote, which keeps the draft's `tested`.
-# promote (manual runs from main only, environment fmc-prod, the owner's approval): the draft's bytes onto the live
+# promote (from main only, environment fmc-prod: it waits for the owner's approval): the draft's bytes onto the live
 # record (FMC_LIVE_PATCHED_FIGOS), the draft deleted, a figos-vN tag and a GitHub release without the image.
 # The image is the vendor's firmware patched: it never leaves FMC (no artifact, no release asset).
 name: FMC release
@@ -93,9 +93,9 @@ jobs:
 
   promote:
     needs: draft
-    # a push only drafts; fmc-prod deploys from main only
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.draft.outputs.draft != ''
-    concurrency: fmc-promote
+    # no concurrency group: a run nobody approved would hold it and block the newer build's. Approving an older run is
+    # refused: a newer build replaced the draft's image, and promote checks its sha256
+    if: github.ref == 'refs/heads/main' && needs.draft.outputs.draft != ''
     runs-on: ubuntu-24.04
     environment: fmc-prod
     permissions:
