@@ -1,0 +1,26 @@
+# Taps right after a motion. A back or home motion's last 5 % ends at a touch, and the touch is the screen's (it was
+# dropped till the spring had settled, 0.6 s). A finger on a gliding list stops it, and opens no row.
+wait 1.0
+button bottom press
+wait 1.2
+tap 363 112
+wait 1.0
+expect screen settings
+tap 233 320 0.1
+wait 1.0
+expect screen volume
+swipe back
+wait 0.2
+tap 233 320 0.1
+wait 1.0
+expect screen volume
+swipe back
+wait 1.0
+expect screen settings
+drag 233 380 233 180 0.1
+wait 0.1
+tap 233 320 0.06
+wait 1.0
+expect screen settings
+expect still
+shot stopped

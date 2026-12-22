@@ -138,7 +138,9 @@ The OS's own gestures settle as follows:
   motion ends at once and the touch is the screen's. A catch that doesn't move gives the sheet back to where it was
   going.
 - A finger landing during a push or an open from an icon ends the motion at once, and the touch goes to the new screen.
-  A finger landing during a back or the home motion is ignored for the whole gesture.
+  A finger landing during a back or the home motion is ignored for the whole gesture, but for its last 5 %: the motion
+  ends there and the touch is the screen's.
+- A finger landing on a gliding list or the launcher's grid stops it. Over 100 px/s its lift isn't a tap; a drag is one.
 - A cancel (the screen locks; a dialog, a notification or the tour takes the finger; the stack changes under it through
   `show_face`, `show_launcher` or a jump) springs the gesture back to where it started and ignores the rest of the
   touch. A cancel never commits.

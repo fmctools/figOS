@@ -55,6 +55,7 @@ void gfx_invalidate(void);
 /// The panel's timing split and present-interval stats since the last call, to the log.
 void gfx_log_stats(void);
 void gfx_log_stats_quiet(void);   // the same, reset without logging
+extern char gfx_speed[96];        // the last logged window with 20 frames or more, in a line (Settings › About on a board with board_diag)
 void gfx_log_stats_now(void);     // even while a measuring window holds them
 extern volatile bool gfx_stats_hold;
 /// One row of RGB888 (column x, row y) to w panel pixels (RGB565, dithered, byte-swapped): the scan-out's conversion.

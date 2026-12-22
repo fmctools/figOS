@@ -31,6 +31,8 @@ uint32_t board_caps(void);
 #define BOARD_BTN_BOTTOM_DEG 128.0f
 /// The board's name, as Settings › About shows it.
 const char *board_name(void);
+/// How the last run ended and how fast frames go, for a photo of Settings › About (default, weak: none, no row)
+bool board_diag(char *out, int n);
 /// The knob (a rotary encoder): detents turned since the last call, clockwise positive; 0 without one.
 int board_knob_take(void);
 /// The knob's own press (the CrowPanel's knob is also a button; the OS reads it as the top button: board_top).

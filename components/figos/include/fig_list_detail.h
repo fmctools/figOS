@@ -27,6 +27,7 @@ void fling_start(fling_t *f, float velocity, float density);
 float fling_step(fling_t *f, float dt);
 /// Its velocity now, px/s.
 float fling_velocity(const fling_t *f);
+#define FIG_GLIDE_TAP 100.0f   // px/s: gliding slower than this looks still, and a tap on it is one
 // t0 is the first sample's time (s); t[] counts from it. A float holds a gesture's seconds exactly, but not days of
 // uptime, so the times are kept small.
 typedef struct { double t0; float t[VT_SAMPLES], p[VT_SAMPLES]; int n, head; } vtrack_t;

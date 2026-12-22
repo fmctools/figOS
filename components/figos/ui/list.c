@@ -222,6 +222,15 @@ bool fig_list_drag(fig_list_t *L, int phase, int axis, float dy)
     return true;
 }
 
-void fig_list_press(fig_list_t *L, float x, float y, bool down) { L->pressed = down ? fig_list_hit(L, x, y) : -1; }
+void fig_list_press(fig_list_t *L, float x, float y, bool down)
+{
+    if (down && L->sl.fling.on) {                  // a finger stops the glide; a fast one's lift is no tap
+        extern void fig__nav_tap_off(void);
+        float v = fling_velocity(&L->sl.fling);
+        L->sl.fling.on = false;
+        if (fabsf(v) > FIG_GLIDE_TAP) { L->pressed = -1; fig__nav_tap_off(); return; }
+    }
+    L->pressed = down ? fig_list_hit(L, x, y) : -1;
+}
 
 bool fig_list_at_top(const fig_list_t *L) { return L->sl.at_top && L->sl.over.value <= 0.5f; }

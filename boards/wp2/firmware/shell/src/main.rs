@@ -70,6 +70,7 @@ const HANG_MS: u32 = 20_000;
 const FLAG_CLICKABLE: u32 = 2;
 const PRESSED: u32 = 1;
 const PRESSING: u32 = 2;
+const PRESS_LOST: u32 = 3; // the stock took the finger: no RELEASED follows
 const RELEASED: u32 = 8;
 const KNOB: u32 = 0x2D; // vendor event: param points to the i32 crown step
 
@@ -94,6 +95,8 @@ static ASLEEP: AtomicBool = AtomicBool::new(false);
 // the finger's last down or move point (x << 16 | y as u16): the lift's point is off by up to 80 px on the watch
 static LAST_AT: AtomicU32 = AtomicU32::new(0);
 static MOVE_QUEUED: AtomicBool = AtomicBool::new(false);
+// the touch a move belongs to: queued before a lift, it must not read the next touch's point
+static TOUCH_NO: AtomicU32 = AtomicU32::new(0);
 static KEEP_ON: AtomicBool = AtomicBool::new(false);
 static WAKE_HELD: AtomicBool = AtomicBool::new(false);
 // UI thread: figOS was started (or failed to: once)
@@ -214,7 +217,7 @@ fn layout(view_id: u32, data: *mut c_void) {
     let hit = stock!(LV_IMG_CREATE, fn(Obj) -> Obj)(scr);
     stock!(LV_OBJ_SET_SIZE, fn(Obj, i32, i32))(hit, 466, 466);
     stock!(LV_OBJ_ADD_FLAG, fn(Obj, u32))(hit, FLAG_CLICKABLE);
-    for filter in [PRESSED, PRESSING, RELEASED, KNOB] {
+    for filter in [PRESSED, PRESSING, PRESS_LOST, RELEASED, KNOB] {
         stock!(LV_OBJ_ADD_EVENT_CB, fn(Obj, Cb, u32, *mut c_void) -> *mut c_void)(hit, input, filter, null_mut());
     }
     stock!(LV_DISP_ADD_KNOB_OBJ, fn(Obj))(hit);
@@ -358,10 +361,10 @@ extern "C" fn input(e: *mut c_void) {
         }
         return;
     }
-    if code != PRESSED && code != PRESSING && code != RELEASED {
+    if code != PRESSED && code != PRESSING && code != PRESS_LOST && code != RELEASED {
         return;
     }
-    let (x, y) = if code == RELEASED {
+    let (x, y) = if code == RELEASED || code == PRESS_LOST {
         let at = LAST_AT.load(Ordering::Relaxed);
         ((at >> 16) as i16, at as i16)
     } else {
@@ -374,14 +377,16 @@ extern "C" fn input(e: *mut c_void) {
     let at = (x as u16 as u32) << 16 | y as u16 as u32;
     match code {
         PRESSED => {
-            LAST_AT.store(at, Ordering::Relaxed);
+            TOUCH_NO.fetch_add(1, Ordering::Release); // before LAST_AT (wp2_event reads them the other way round)
+            MOVE_QUEUED.store(false, Ordering::Release);
+            LAST_AT.store(at, Ordering::Release);
             to_figos(Event { kind: TOUCH_DOWN, x, y, ..Event::default() });
         }
         PRESSING => {
             // one move queued at most, its point read when figOS takes it (wp2_event): a slow frame gets where the
             // finger is now, and the queue keeps room for the lift
             if LAST_AT.swap(at, Ordering::Relaxed) != at && !MOVE_QUEUED.swap(true, Ordering::AcqRel)
-                && !to_figos(Event { kind: TOUCH_MOVE, ..Event::default() })
+                && !to_figos(Event { kind: TOUCH_MOVE, x, y, delta: TOUCH_NO.load(Ordering::Relaxed) as i16, ..Event::default() })
             {
                 MOVE_QUEUED.store(false, Ordering::Release);
             }
@@ -440,7 +445,7 @@ fn hang_tick() {
         return;
     }
     log(c"[figos] hung: no sign of life for %u ms, restarting\n", now.wrapping_sub(BEAT.load(Ordering::Relaxed)));
-    stock!(SYS_REBOOT, fn(u32))(0);
+    stock!(SYS_REBOOT, fn(u32))(70); // (the reason board.c board_diag shows)
 }
 
 fn wake(on: bool) {
@@ -530,17 +535,23 @@ extern "C" fn wp2_event(timeout_ms: u32, out: &mut Event) -> bool {
         }
         if let Some(mut e) = QUEUE.pop() {
             if e.kind == TOUCH_MOVE {
-                MOVE_QUEUED.store(false, Ordering::Release);
-                let at = LAST_AT.load(Ordering::Relaxed);
-                (e.x, e.y) = ((at >> 16) as i16, at as i16);
+                let mine = || TOUCH_NO.load(Ordering::Acquire) as i16 == e.delta;
+                if mine() {
+                    MOVE_QUEUED.store(false, Ordering::Release);
+                }
+                let at = LAST_AT.load(Ordering::Acquire);
+                if mine() {
+                    (e.x, e.y) = ((at >> 16) as i16, at as i16);
+                }
             }
             *out = e;
             return true;
         }
-        if millis().wrapping_sub(start) >= timeout_ms {
+        let spent = millis().wrapping_sub(start);
+        if spent >= timeout_ms {
             return false;
         }
-        sleep(5);
+        sleep((timeout_ms - spent).min(5)); // (5 ms for 1 asked made every frame's wait longer)
     }
 }
 

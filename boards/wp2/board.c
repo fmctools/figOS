@@ -33,11 +33,14 @@
 
 // ----- the CPU clock: the stock's DVFS keeps the core at 64-86 MHz on the face (levels 20/30); figOS draws on the CPU,
 // so while it's on screen it holds the top level, 60 (128 MHz, docs/recon.md "figOS firmware, DVFS"). JX402 1.0.0.73.
-static uint32_t drew_at;   // the last frame sent: the top level is held only while figOS draws (board_lcd_frame)
+// While the stock has the levels locked both calls do nothing and answer 0 as if they had: not asked then, the next
+// frame or input asks again (taken as held, figOS drew at 64-86 MHz till its next rest).
+#define DVFS_LOCKED (*(volatile const uint8_t *)0x380530FBu)
+static uint32_t drew_at;   // the last input or frame sent: the top level is held only while figOS draws
 static void boost(bool on)
 {
     static bool held;
-    if (on == held) return;
+    if (on == held || DVFS_LOCKED) return;
     held = on;
     ((int (*)(int, const char *))(on ? 0x10121D91 : 0x10121DB9))(60, "figos");   // soc_dvfs_set_level / unset_level
 }
@@ -46,9 +49,13 @@ volatile uint32_t wp2_pauses;   // PAUSEs seen (a stall that spans one isn't one
 
 // ----- input: the bridge's events turned into the state figOS polls once a frame -----
 static struct {
-    bool down, up_pending;          // a release figOS has not seen pressed yet still reads as pressed once
-    int x, y;
+    // what the finger did, one entry a frame (board_touch), moves merged into one: a lift and the next touch within one
+    // slow frame read as the finger jumping there, a scroll where a tap was
+    struct { int16_t x, y; bool on, start; } q[16];
+    int qn;
+    bool on, cancel;                // what figOS saw last; a pause took the finger, its lift never comes
     int x0, y0;                     // the down point
+    uint32_t t0; int far;           // when, and how far from it the finger went (px)
     bool drag;                      // the finger left TAP_ZONE: points pass as they come
     int knob, crown;                // detents for figOS; crown steps not yet a detent
     uint32_t button_until;          // the button press reads as held until then (the stock sends presses, not holds)
@@ -61,12 +68,22 @@ static struct {
 // small scroll. Till the finger leaves this zone figOS sees the down point. A drag starts with a TAP_ZONE jump.
 #define TAP_ZONE 24
 
+static bool finger(void) { return in.qn ? in.q[in.qn - 1].on : in.on; }   // down, as the stock last said
+static void touch_push(bool on, bool start, int x, int y)
+{
+    if (on && !start && in.qn && in.q[in.qn - 1].on && !in.q[in.qn - 1].start) in.qn--;
+    if (in.qn == 16) memmove(in.q, in.q + 1, sizeof in.q[0] * --in.qn);
+    in.q[in.qn].x = (int16_t)x; in.q[in.qn].y = (int16_t)y; in.q[in.qn].on = on; in.q[in.qn++].start = start;
+}
+// the last touches, ms down / px away (Diagnostics): what TAP_ZONE is tuned by
+static struct { uint16_t ms, px; } touches[6];
 static void touch_at(int x, int y)
 {
     int dx = x - in.x0, dy = y - in.y0;
-    if (!in.drag && dx * dx + dy * dy > TAP_ZONE * TAP_ZONE) in.drag = true;
-    in.x = in.drag ? x : in.x0;
-    in.y = in.drag ? y : in.y0;
+    int d = (int)sqrtf((float)(dx * dx + dy * dy));
+    if (d > in.far) in.far = d;
+    if (d > TAP_ZONE) in.drag = true;
+    if (in.drag) touch_push(true, false, x, y);
 }
 
 // ----- the phone: its notifications as figOS's own, from the stock's message list (ANCS or the phone app fill it).
@@ -263,6 +280,115 @@ static void sramtest_cmd(const char *a, const char *rest)
     }
     heap_caps_free(b.px);
 }
+// ----- how the last run ended (Settings › About › Diagnostics, console `diag`). The stock's reboot reason 0x10148D74:
+// type 0 a restart asked for (reason 70: figOS hung, main.rs hang_tick), 1 and 3 a key or power, 4 none of the known, a
+// watchdog among them, 5 the power controller's. And its coredump partition, written by its fatal error handler and
+// overwritten by the next one: 'C' 'D', u16 version, u32 size; at 0x1000 Zephyr's dump: 'Z' 'E' (12 bytes, reason at +8),
+// blocks 'A' (u16 version, u16 size; r0-r3 r12 lr pc xpsr sp) and 'M' (u16 version, u32 start, u32 end, bytes: the
+// thread, name +0x78; its stack; and the stock's own record of the first fault, FAULT_REC: the thread's name +0x80, pc
+// and call chain +0xA0, right even when its handler faulted again, which the registers then tell). Shown are code addresses alone: the rest of a stack may hold personal data.
+// Stock addresses are app.bin's, F+ ones the figOS image's (figos-shell ELF), if it loaded where it was then -----
+extern int32_t figos_view(uint32_t, uint32_t, void *);
+#define FAULT_REC 0x3801E460u
+#define IMAGE_MAX 0x110000u
+#define IMAGE_BASE ((uint32_t)(uintptr_t)figos_view & ~1u)
+static bool code_at(uint32_t a) { return (a >= 0x10000200u && a < 0x10270000u) || (a >= IMAGE_BASE + 4 && a < IMAGE_BASE + 0x100000u); }
+static bool return_addr(uint32_t w)                 // follows a bl or a blx
+{
+    if (!(w & 1) || !code_at(w & ~1u)) return false;
+    const uint16_t *p = (const uint16_t *)(uintptr_t)(w & ~1u);
+    return ((p[-2] & 0xF800) == 0xF000 && (p[-1] & 0xD000) == 0xD000) || (p[-1] & 0xFF87) == 0x4780;
+}
+static int put_addr(char *out, int n, uint32_t a)
+{
+    bool own = a >= IMAGE_BASE && a < IMAGE_BASE + IMAGE_MAX;
+    return snprintf(out, n, own ? " F+%lx" : " %lx", (unsigned long)(own ? a - IMAGE_BASE : a));
+}
+static uint32_t rd32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
+/// The dump d of n bytes as a line; false: not a dump
+static uint8_t peek8(uint32_t a);
+static bool dump_line(const uint8_t *d, uint32_t n, char *out, int cap)
+{
+    if (n < 12 || d[0] != 'Z' || d[1] != 'E') return false;
+    uint32_t r[9] = { 0 };
+    char name[17] = "?";
+    const uint8_t *stack = NULL, *end = NULL, *rec = NULL;
+    for (uint32_t at = 12; at + 5 <= n;) {
+        if (d[at] == 'A') {
+            uint32_t len = d[at + 3] | d[at + 4] << 8;
+            if (len < sizeof r || at + 5 + len > n) break;
+            memcpy(r, d + at + 5, sizeof r);
+            at += 5 + len;
+        } else if (d[at] == 'M' && at + 11 <= n) {
+            uint32_t a = rd32(d + at + 3), b = rd32(d + at + 7);
+            const uint8_t *m = d + at + 11;
+            if (b < a || b - a > n - at - 11) break;
+            if (a == FAULT_REC && b - a >= 0xC4) rec = m;
+            else if (b - a >= 0x88 && b - a < 0x200) {                        // the thread
+                int i = 0;
+                for (; i < 16 && m[0x78 + i] >= 32 && m[0x78 + i] < 127; i++) name[i] = (char)m[0x78 + i];
+                name[i] = 0;
+                if (!i) snprintf(name, sizeof name, a >= IMAGE_BASE && a < IMAGE_BASE + IMAGE_MAX ? "figOS" : "%08lx", (unsigned long)a);
+            } else if (!stack || (r[8] >= a && r[8] < b)) {              // its stack: from sp, or all (a fault in an interrupt)
+                stack = m + (r[8] >= a && r[8] < b ? r[8] - a : 0);
+                end = m + (b - a);
+            }
+            at += 11 + (b - a);
+        } else break;
+    }
+    int k = snprintf(out, cap, "Crash %lu in %s:", (unsigned long)rd32(d + 8), name);
+    int found = 0;
+    if (rec && rd32(rec + 0xA0)) {
+        for (int i = 0; i < 9 && k < cap - 14 && rd32(rec + 0xA0 + i * 4); i++) k += put_addr(out + k, cap - k, rd32(rec + 0xA0 + i * 4));
+        return true;
+    }
+    if (k < cap) k += put_addr(out + k, cap - k, r[6]);
+    if (k < cap) k += put_addr(out + k, cap - k, r[5] & ~1u);
+    for (; stack && stack + 4 <= end && found < 16 && k < cap - 14; stack += 4) {
+        if (!return_addr(rd32(stack))) continue;
+        k += put_addr(out + k, cap - k, rd32(stack) & ~1u);
+        found++;
+    }
+    return true;
+}
+bool board_diag(char *out, int n)
+{
+    uint16_t type = 0;
+    uint8_t reason = 0, h[16];
+    ((void (*)(uint16_t *, uint8_t *))0x10148D75)(&type, &reason);
+    // the clock now (state 0x3802A24C: the level's index +0x18, the table +0x20, 14 bytes a level, CPU MHz at +2), and
+    // what it gives: a million turns of a loop, 256 KB copied in PSRAM
+    uint32_t mhz = 0;
+    memcpy(&mhz, (const uint8_t *)(uintptr_t)rd32((const uint8_t *)0x3802A24C + 0x20) + 14 * peek8(0x3802A24C + 0x18) + 2, 2);
+    uint32_t t0 = wp2_millis(), turns = 1000000;
+    __asm volatile("1: subs %0, #1\n bne 1b" : "+l"(turns) : : "cc");
+    uint32_t t1 = wp2_millis();
+    uint8_t *m = heap_caps_malloc(0x20000, MALLOC_CAP_SPIRAM);
+    if (m) for (int i = 0; i < 4; i++) { memcpy(m, m + 0x10000, 0x10000); __asm volatile("" : : "r"(m) : "memory"); }
+    uint32_t t2 = wp2_millis();
+    heap_caps_free(m);
+    int k = snprintf(out, n, "%s. CPU %lu MHz%s, loop %lu, copy %lu. Restart %u/%u. ", gfx_speed[0] ? gfx_speed : "No frames timed yet",
+                     (unsigned long)mhz, DVFS_LOCKED ? " locked" : "", (unsigned long)(t1 - t0), (unsigned long)(t2 - t1), type, reason);
+    if (k < n) k += snprintf(out + k, n - k, "Touches");
+    for (int i = 0; i < 6 && k < n; i++) k += snprintf(out + k, n - k, " %u/%u", touches[i].ms, touches[i].px);
+    if (k < n) k += snprintf(out + k, n - k, ". ");
+    if (k >= n) return true;
+    int (*const read)(uint32_t, void *, uint32_t, void *, void *) = (int (*)(uint32_t, void *, uint32_t, void *, void *))0x10106B2D;
+    uint8_t *d = NULL;
+    uint32_t size = 0;
+    if (!read(0, h, sizeof h, NULL, NULL) && h[0] == 'C' && h[1] == 'D') size = rd32(h + 4);
+    if (size && size <= 0x13000 && (d = heap_caps_malloc(size, MALLOC_CAP_SPIRAM)) && read(0x1000, d, size, NULL, NULL)) size = 0;
+    if (!d || !size || !dump_line(d, size, out + k, n - k)) snprintf(out + k, n - k, "No crash kept");
+    heap_caps_free(d);
+    return true;
+}
+static void diag_cmd(const char *a, const char *rest)
+{
+    (void)a; (void)rest;
+    char s[400];
+    board_diag(s, sizeof s);
+    printf("@DIAG %s\n", s);
+}
 // `fps` twice: the frames figOS sent between the two (swipe, open the launcher meanwhile)
 static void fps_cmd(const char *a, const char *rest)
 {
@@ -356,7 +482,7 @@ void wp2_input_poll(uint32_t timeout_ms)
     extern uint32_t vib_until;                  // stubs.c fig_sfx
     // ponytail: a second without a frame gives the clock back to the stock's DVFS (the face at rest, a still screen);
     // held all the time it is the one thing that differed from the AOD, where an OTA went through
-    if (drew_at && wp2_millis() - drew_at > 1000) { drew_at = 0; boost(false); }
+    if (drew_at && wp2_millis() - drew_at > 1000 && !DVFS_LOCKED) { drew_at = 0; boost(false); }
     // ponytail: paused (a stock popup on top, the screen off) every figOS task waits here till RESUME; a figOS
     // timer due meanwhile runs late. Drawing on into a dropped frame took the CPU from the stock popup.
     // The wait is cut into NOTE_POLL_MS steps so a notification shows within a step, paused too.
@@ -379,28 +505,32 @@ void wp2_input_poll(uint32_t timeout_ms)
             break;
         }
         until = wp2_millis();                           // one came: the rest without waiting
+        // the clock up before the first frame of what the input starts, not after it
+        if (ev.kind <= WP2_BUTTON && !in.paused) { drew_at = wp2_millis() | 1; boost(true); }
         switch (ev.kind) {
         case WP2_TOUCH_DOWN:
+            if (finger()) touch_push(false, false, 0, 0);           // its lift was lost
             in.x0 = ev.x;
             in.y0 = ev.y;
             in.drag = false;
-            /* fallthrough */
+            in.t0 = wp2_millis(); in.far = 0;
+            touch_push(true, true, ev.x, ev.y);
+            break;
         case WP2_TOUCH_MOVE:
-            in.down = true;
-            in.up_pending = false;
-            touch_at(ev.x, ev.y);
+            if (finger()) touch_at(ev.x, ev.y);                     // (else the rest of a touch the stock used: a wake's)
             break;
         case WP2_TOUCH_UP:
-            // the lift's point the stock reports is not where the finger was (a tap at 233,400 lifted at 205,353: a
-            // 56 px swipe to figOS); the bridge sends the last down or move point, and that stands here anyway
-            in.up_pending = in.down;
-            in.down = false;
+            // (the lift's point the stock reports is not where the finger was: a tap at 233,400 lifted at 205,353)
+            if (!finger()) break;
+            touch_push(false, false, 0, 0);
+            memmove(touches, touches + 1, sizeof touches - sizeof touches[0]);
+            touches[5].ms = (uint16_t)(wp2_millis() - in.t0); touches[5].px = (uint16_t)in.far;
             break;
         // ponytail: the crown sends several steps a notch; KNOB_DIV of them make one figOS detent (watch-tuned guess)
         case WP2_CROWN: in.crown += ev.delta; in.knob += in.crown / KNOB_DIV; in.crown %= KNOB_DIV; break;
         case WP2_BUTTON: in.button_until = wp2_millis() + BUTTON_HOLD_MS; break;
         case WP2_COVER: { extern void fig__lock_now(void); fig__lock_now(); } break;
-        case WP2_PAUSE: in.paused = true; wp2_pauses++; boost(false); rtw_pauses++; break;
+        case WP2_PAUSE: in.paused = true; in.cancel = in.on; in.qn = 0; in.on = false; wp2_pauses++; boost(false); rtw_pauses++; break;
         // the stock drew over the panel meanwhile (or LVGL refreshed the view): every pixel again, nothing kept
         // the panel on again: a raise of the wrist (with the AOD on, figOS wakes as the AOD ends), a tap or the button
         // the stock read, a popup gone; figOS's own lock ends with it, or the stock's lit panel shows its black
@@ -524,18 +654,24 @@ bool host_pace(double t_start)
     static uint32_t seen;
     bool still = wp2_frames == seen;
     seen = wp2_frames;
-    if (!still || in.down || in.up_pending || board_top() || vib_until) return false;
+    // (a frame drawn but not sent yet, the panel still reading the one before, isn't a still screen: asleep here, no
+    // task of figOS's runs, and an animation froze till the next touch, a second at most)
+    if (!still || in.on || in.qn || board_top() || vib_until || !gfx_wait_idle(0)) return false;
     wp2_input_poll(IDLE_MS);
     return false;
 }
 
 bool board_touch(int *x, int *y)
 {
-    if (!in.down && !in.up_pending) return false;
-    in.up_pending = false;
-    *x = in.x;
-    *y = in.y;
-    return true;
+    static int16_t lx, ly;
+    if (in.cancel) { in.cancel = false; fig_nav_touch_cancel(); }
+    if (in.qn) {
+        in.on = in.q[0].on;
+        if (in.on) { lx = in.q[0].x; ly = in.q[0].y; }
+        memmove(in.q, in.q + 1, sizeof in.q[0] * --in.qn);
+    }
+    if (in.on) { *x = lx; *y = ly; }
+    return in.on;
 }
 int board_knob_take(void) { int n = in.knob; in.knob = 0; return n; }
 bool board_knob_pressed(void) { return false; }
@@ -632,6 +768,7 @@ void board_init(void)
     fig_console_add("pkg", pkg_cmd);
     fig_console_add("sramtest", sramtest_cmd);
     fig_console_add("fps", fps_cmd);
+    fig_console_add("diag", diag_cmd);
     { extern void rtw_cmd(const char *, const char *); fig_console_add("rtw", rtw_cmd); }
     fig_console_add("threads", threads_cmd);
     fig_console_add("mem", mem_cmd);
@@ -964,7 +1101,7 @@ void pm_screen(bool on) { (void)on; }
 void pm_busy(pm_busy_t what, bool on) { (void)what; (void)on; }
 bool pm_awake(void) { return true; }
 // blocks on the bridge's events up to ms (-1: none due; a second at most, then the loop looks again)
-bool pm_wait(int ms) { wp2_input_poll(ms < 0 || ms > 1000 ? 1000 : ms < 1 ? 1 : ms); return false; }
+bool pm_wait(int ms) { wp2_input_poll(in.qn ? 1 : ms < 0 || ms > 1000 ? 1000 : ms < 1 ? 1 : ms); return false; }
 void pm_kick(void) {}
 int64_t pm_woken_at(void) { return 0; }
 void pm_sleep_stats(int64_t *us, uint32_t *n) { if (us) *us = 0; if (n) *n = 0; }

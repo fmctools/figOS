@@ -469,8 +469,9 @@ static bool catch_settling(float x, float y)
     // a screen on its way in (opened from its icon or tile, pushed): a touch ends the motion and is the new screen's,
     // so a hand that opens a slider and slides at once isn't ignored until the spring has settled (621 ms)
     if (T.k == T_OPEN_IN || T.k == T_PUSH) { settle(); return false; }
+    // all but there (a back and the home motion too): it ends; the touch is the screen's
+    if (fabsf(T.p.value - T.p.target) < 0.05f) { settle(); return false; }
     if (T.k != T_SHEET_IN && T.k != T_SHEET_OUT && T.k != T_RISE_IN && T.k != T_RISE_OUT) return false;
-    if (fabsf(T.p.value - T.p.target) < 0.05f) { settle(); return false; }   // all but there: it ends; the touch is the screen's
     float p = clamp01(T.p.value);
     G.catchTarget = T.p.target;
     gk = (T.k == T_SHEET_IN || T.k == T_SHEET_OUT) ? FIG_GRAB_SHEET : FIG_GRAB_RISE;
@@ -661,6 +662,9 @@ void fig_nav_touch_cancel(void)
     if (G.owned) { CALL(s, drag, FIG_DRAG_END, G.axis, G.x - G.x0, G.y - G.y0, 0); return; }
     if (!G.moved && !G.wasEdge) CALL(s, press, G.x, G.y, false);
 }
+
+/// From a screen's press: the finger stopped content that was gliding, so its lift is no tap (Android's lists); a drag is.
+void fig__nav_tap_off(void) { if (G.down) G.wasEdge = true; }
 
 static void touch_drop_root(void) { touch_drop(); }
 

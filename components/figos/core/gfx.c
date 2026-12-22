@@ -280,6 +280,7 @@ void gfx_log_stats_quiet(void) { memset(&st, 0, sizeof st); }
 
 void gfx_log_stats(void) { if (!gfx_stats_hold) gfx_log_stats_now(); }
 
+char gfx_speed[96];
 #ifndef gfx_trunc
 bool gfx_trunc;
 #endif
@@ -304,6 +305,10 @@ void gfx_log_stats_now(void)
         ESP_LOGI("gfx", "present interval ms: mean %.2f sd %.2f p50 %d p95 %d p99 %d max %.1f (n %d)", m / 1000, sd / 1000,
                  hist_pct(s.gap_h, 64, s.gap_n, 0.5f) + 1, hist_pct(s.gap_h, 64, s.gap_n, 0.95f) + 1,
                  hist_pct(s.gap_h, 64, s.gap_n, 0.99f) + 1, s.gap_max / 1000.0, s.gap_n);
+        if (s.gap_n >= 20 && s.frames)
+            snprintf(gfx_speed, sizeof gfx_speed, "A frame in %d ms (p95 %d), draw %d (max %d), send %d, n %d",
+                     hist_pct(s.gap_h, 64, s.gap_n, 0.5f) + 1, hist_pct(s.gap_h, 64, s.gap_n, 0.95f) + 1,
+                     (int)(s.ldraw / 1000 / s.frames), (int)(s.ldraw_max / 1000), (int)(s.draw / n / 1000), s.gap_n);
     }
 }
 

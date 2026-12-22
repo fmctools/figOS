@@ -367,6 +367,12 @@ static void l_press(float x, float y, bool down)
     }
     if (down) K.at = -1;
     G.edgePressed = down && on_edge(x, y);
+    if (down && G.fl.on && !G.edgePressed) {       // a finger stops the glide; a fast one's lift is no tap (fig_list_press)
+        extern void fig__nav_tap_off(void);
+        float v = fling_velocity(&G.fl);
+        G.fl.on = false;
+        if (fabsf(v) > FIG_GLIDE_TAP) { G.pressed = -1; fig__nav_tap_off(); return; }
+    }
     G.pressed = down && !G.edgePressed ? grid_hit(x, y) : -1;
 }
 

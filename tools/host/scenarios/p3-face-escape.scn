@@ -56,7 +56,7 @@ wait 0.6
 drag 233 420 233 60 0.3
 wait 1.2
 shot settings-face-row
-tap 233 272
+tap 233 160
 wait 1.2
 shot picker-from-settings
 tap 233 200
@@ -71,7 +71,7 @@ drag 233 420 233 60 0.3
 wait 0.6
 drag 233 420 233 60 0.3
 wait 1.2
-tap 233 378
+tap 233 300
 wait 1
 tap 233 205
 wait 1
