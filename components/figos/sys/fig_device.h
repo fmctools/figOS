@@ -10,14 +10,17 @@ void fig_volume_set(int v);
 void fig_volume_preview(int v);
 void fig_mute_toggle(void);
 /// Do not disturb ("dnd", quick settings): a notification goes into the list only, no card, sound or buzz (alarms
-/// and timers still ring, as Wear's).
+/// and timers still ring, as Wear's), and the motor rests: no taps, no fig_vibrate. fig_dnd is the switch;
+/// fig__dnd_now is what counts, the hours set on a watch's phone too.
 bool fig_dnd(void);
+bool fig__dnd_now(void);
 void fig_dnd_set(bool on);
 /// Vibration (Settings › Vibration, "vib"): 0 off, 1 weak, 2 standard (the default), 3 strong; fig__vib_buzz buzzes a
 /// notification at it (times: 2 for an alarm). A board's fig_sfx calls it.
 int fig__vib(void);
 void fig__vib_set(int v);
 void fig__vib_buzz(int times);
+void fig__vibrate(int ms, float strength);   // fig_vibrate, do not disturb or not (core/watch.c)
 int fig_brightness(void);
 void fig_brightness_set(int v);
 void fig_brightness_preview(int v);

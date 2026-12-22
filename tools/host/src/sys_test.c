@@ -787,6 +787,20 @@ static void test_watch(void)
     host_console("watch", "weather 21 3 Berlin");
     fig_weather_t w;
     CHECK(fig_weather_get(&w) && w.temp_c == 21 && !strcmp(w.city, "Berlin") && w.day[0].lo_c <= w.day[0].hi_c, "the forecast (%s)", w.city);
+    // the motor under do not disturb: an app's buzz is dropped, an alarm's isn't
+    extern int host_log_n;
+    extern void fig_dnd_set(bool on), fig__vib_buzz(int times);
+    host_console("watch", "vibrate on");
+    int n0 = host_log_n;
+    fig_vibrate(40, 0.5f);
+    CHECK(host_log_n == n0 + 1, "an app buzzes");
+    fig_dnd_set(true); n0 = host_log_n;
+    fig_vibrate(40, 0.5f);
+    CHECK(host_log_n == n0, "not under do not disturb");
+    fig__vib_buzz(2);
+    CHECK(host_log_n == n0 + 1, "an alarm still does");
+    fig_dnd_set(false);
+    host_console("watch", "vibrate off");
     for (int k = 0; k < FIG_PERM_KINDS; k++) fig__perm_set(&A, (fig_perm_kind_t)k, FIG_PERM_ASK);
     for (const char *off[] = { "hr off", "gps off", "health off", "media off", "weather off" }, **o = off; o < off + 5; o++) host_console("watch", *o);
 }

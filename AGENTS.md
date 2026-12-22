@@ -627,7 +627,7 @@ fig_measure_start(&APP, FIG_MEASURE_SPO2); int v; if (fig_measure_get(&APP, &v) 
 // the phone (no permission): connected, its music, its forecast
 fig_media_t m; if (fig_media_get(&m)) fig_media_cmd(m.playing ? FIG_MEDIA_PAUSE : FIG_MEDIA_PLAY);
 fig_weather_t w; if (fig_weather_get(&w)) … w.city, w.temp_c, w.hour[i], w.day[d] …
-fig_vibrate(40, 0.5f);                    // one buzz (≤ 2 s); a pattern is the app's, timed from its step
+fig_vibrate(40, 0.5f);                    // one buzz (≤ 2 s); a pattern is the app's, timed from its step; nothing under Do not disturb
 ```
 
 - The watch's speaker and mic are the usual ones: `fig_sfx` plays (the click and the armed tick stay the motor's),

@@ -215,13 +215,18 @@ bool fig_weather_get(fig_weather_t *out)
 }
 
 // ----- the motor -----
-void fig_vibrate(int ms, float strength)
+void fig__vibrate(int ms, float strength)
 {
     if (!fig_has(FIG_HW_VIBRATE) || ms <= 0 || !(strength > 0)) return;
     if (ms > 2000) ms = 2000;
     if (strength > 1) strength = 1;
     if (played(FIG_HW_VIBRATE)) ESP_LOGI(TAG, "vibrate %d ms at %.2f", ms, strength);
     else board_vibrate(strength, ms);
+}
+void fig_vibrate(int ms, float strength)
+{
+    // (alarms and timers buzz through fig__vib_buzz, Settings' preview too: those still do)
+    if (!fig__dnd_now()) fig__vibrate(ms, strength);
 }
 
 // ----- a measurement -----
