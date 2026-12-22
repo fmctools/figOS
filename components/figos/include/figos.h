@@ -91,6 +91,10 @@ typedef struct fig_app {
     /// its own setting through fig_face_app_request): home, the top button and the launcher's back go there. NULL: it
     /// can't be the face.
     const struct fig_screen *face_screen;
+    /// A watch face it draws, offered in the face picker beside the OS's: the whole glass, from state only, through f at
+    /// alpha a. The home stays the OS's (the pages, the pulls, the long press, the unread dot at 9 o'clock and the
+    /// ongoing chip at 6 over it). false: it can't now, and the OS's own face shows. Goes before face_screen.
+    bool (*face_draw)(const fig_xf_t *f, float a);
     /// Its icon as rendered artwork (ui/app_icon.h: tools/gen-app-icons.py makes it from an SVG): the launcher, the
     /// notifications, its tile, Settings and the ongoing chip draw it. NULL: draw_icon, else .icon on a disc.
     const fig_app_icon_t *icon_image;

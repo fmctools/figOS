@@ -8,6 +8,7 @@
 #include "figos_app.h"
 
 FIG_APP("tiles", "2048", "F3AE07", "grid");
+FIG_ICON("tiles.icon");
 
 #define N 4
 #define CELL 68.0f

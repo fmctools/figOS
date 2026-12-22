@@ -28,6 +28,7 @@
 #include "esp_rom_crc.h"
 #include "esp_timer.h"
 #include "fig_os.h"
+#include "fig_clock.h"
 #include "fig_perm_int.h"
 #include "fig_store_int.h"
 #include "figos.h"
@@ -51,13 +52,13 @@ static const char *TAG = "apps";
 
 // ----- the app's exports (ABI 1) -----
 enum { X_ENTER, X_STEP, X_DRAW, X_TAP, X_PRESS, X_DRAG, X_TOP_PRESS, X_FRAME, X_EDGE_TAP, X_START,
-       X_ROTARY, X_MENU_COUNT, X_MENU_ITEM, X_MENU_PICK, X_FACE, NX };
+       X_ROTARY, X_MENU_COUNT, X_MENU_ITEM, X_MENU_PICK, X_FACE, X_FACE_DRAW, NX };
 static const char *const XNAME[NX] = { "enter", "step", "draw", "tap", "press", "drag", "top_press", "frame", "edge_tap", "start",
-                                         "rotary", "menu_count", "menu_item", "menu_pick", "face" };
+                                         "rotary", "menu_count", "menu_item", "menu_pick", "face", "face_draw" };
 // each export's signature (i i32, f f32): its parameters, then its results after the ':'. WAMR writes an export's results
 // into the call's argv whatever the caller expects, so a module whose exports differ is refused, never called.
 static const char *const XSIG[NX] = { ":", "f:", ":", "ff:", "ffi:", "iifff:i", ":i", "f:", ":", ":",
-                                        "i:i", "i:i", "ii:i", "ii:", ":" };
+                                        "i:i", "i:i", "ii:i", "ii:", ":", ":" };
 
 typedef struct {
     uint32_t magic;                        // 'FWA1'
@@ -67,6 +68,7 @@ typedef struct {
     uint8_t bg;                            // it exports frame() or start(): loaded at boot, not only when opened
     char id[FIG_WASM_ID_MAX + 1];
     char name[24];
+    uint8_t face;                          // it exports face_draw(): a watch face (a record from before it: 0, its padding)
     uint32_t version;                      // the store's build number (a WP2A header's u32 at 0x20); 0: none given
 } manifest_t;                              // (appended: a record written before it is shorter, and reads as version 0)
 #define MAGIC 0x31415746u
@@ -78,6 +80,7 @@ typedef struct {
     manifest_t m;
     fig_app_t app;
     fig_screen_t scr;
+    struct art *art;                       // its icon's artwork (FIG_ICON), or NULL: the manifest's glyph
     uint8_t *code;                         // the module's bytes (PSRAM; WAMR keeps pointers into them)
     wasm_module_t mod;
     wasm_module_inst_t inst;
@@ -85,6 +88,8 @@ typedef struct {
     wasm_function_inst_t fn[NX];
     bool trapped;
     char why[96];                          // the trap, as the notification says it
+    bool badFace;                          // its face_draw() trapped: not called again (until an update or a restart)
+    double retryAt;                        // its face found no memory: the next try
     double goneAt;                         // when its screen left the stack (unload after IDLE_UNLOAD_S)
     char edge[32];
     int edgeIcon;
@@ -395,6 +400,13 @@ static void h_confirm(wasm_exec_env_t e, int ok, const char *t, int n)
     cstr(b, sizeof b, t, n);
     if (s && fig_app_foreground() == &s->app) fig_confirm_show(ok != 0, b, &s->app);
 }
+static int h_clock_24h(wasm_exec_env_t e) { return fig__clock_24h(); }
+static int h_battery(wasm_exec_env_t e)
+{
+    bool usb = false, charging = false;
+    int b = board_caps() & BOARD_CAP_BATTERY ? board_battery(&usb, &charging) : -1;
+    return b < 0 ? -1 : (b > 100 ? 100 : b) | (charging ? 256 : 0);
+}
 static int h_date(wasm_exec_env_t e)
 {
     time_t now = time(NULL);
@@ -561,6 +573,8 @@ static const NativeSymbol NATIVES[] = {
     { "notify", (void *)h_notify, "(*~*~)", NULL },
     { "confirm", (void *)h_confirm, "(i*~)", NULL },
     { "date", (void *)h_date, "()i", NULL },
+    { "clock_24h", (void *)h_clock_24h, "()i", NULL },
+    { "battery", (void *)h_battery, "()i", NULL },
     { "ongoing", (void *)h_ongoing, "(fFi*~)", NULL },
     { "ongoing_progress", (void *)h_ongoing_progress, "(f)", NULL },
     { "face_value", (void *)h_face_value, "(fffFi*~)", NULL },
@@ -679,6 +693,53 @@ static const char *manifest_read(const uint8_t *b, uint32_t n, manifest_t *m)
     return NULL;
 }
 
+// ----- its icon's artwork: the custom section "figos_icon" (FIG_ICON; tools/gen-app-icons.py writes it) -----
+// u8 1, u8 sizes, u16 colours, colours × u32 0xRRGGBB (the first: the disc), then per size, largest first, u8 d, x, y, w,
+// h and w × h palette indices. Copied out of the module: the launcher shows it with the app unloaded.
+struct art { fig_app_icon_t ic; uint32_t pal[256]; uint8_t px[]; };
+void fig__app_icon_forget(const fig_app_icon_t *ic);   // (ui/app_icon.c)
+static struct art *art_read(const uint8_t *b, uint32_t n)
+{
+    const uint8_t *p = NULL, *end = NULL;
+    for (uint32_t i = 8, len; i < n; i += len) {
+        uint8_t id = b[i++];
+        uint32_t nl, j;
+        if (!leb(b, n, &i, &len) || len > n - i) return NULL;
+        j = i;
+        if (id == 0 && leb(b, i + len, &j, &nl) && nl == 10 && nl <= i + len - j && !memcmp(b + j, "figos_icon", 10)) { p = b + j + nl; end = b + i + len; }
+    }
+    if (!p || end - p < 4 || p[0] != 1) return NULL;
+    int nc = p[1], np = p[2] | p[3] << 8;
+    p += 4;
+    if (nc < 1 || nc > 6 || np < 1 || np > 256 || end - p < np * 4) return NULL;
+    struct art *A = heap_caps_calloc(1, sizeof *A + (size_t)(end - p - np * 4), MALLOC_CAP_SPIRAM);
+    if (!A) return NULL;
+    for (int i = 0; i < np; i++, p += 4) A->pal[i] = p[0] | p[1] << 8 | (uint32_t)p[2] << 16;
+    uint8_t *px = A->px;
+    A->ic = (fig_app_icon_t){ .disc = A->pal[0], .pal = A->pal, .npal = 256, .nc = (uint8_t)nc };   // (any index is inside pal)
+    for (int i = 0; i < nc; i++) {
+        if (end - p < 5) goto bad;
+        int d = p[0], x = p[1], y = p[2], w = p[3], h = p[4], k = w * h;
+        p += 5;
+        if (d > 128 || w < 2 || h < 2 || x + w > d || y + h > d || end - p < k) goto bad;
+        memcpy(px, p, (size_t)k);
+        A->ic.img[i] = (fig_icon_image_t){ (uint8_t)d, { (uint8_t)x, (uint8_t)y, (uint8_t)w, (uint8_t)h, px } };
+        px += k; p += k;
+    }
+    return A;
+bad:
+    heap_caps_free(A);
+    return NULL;
+}
+/// The slot's artwork from its module's bytes (NULL: none, the slot is freed), in place of what it had.
+static void art_set(slot_t *s, const uint8_t *b, uint32_t n)
+{
+    struct art *was = s->art;
+    s->art = b ? art_read(b, n) : NULL;                  // (made before the old one goes: another address, so a frame sees the change)
+    s->app.icon_image = s->art ? &s->art->ic : NULL;
+    if (was) { fig__app_icon_forget(&was->ic); heap_caps_free(was); }
+}
+
 // ----- the slots' callbacks: trampolines, one set per slot -----
 static void unload(slot_t *s);
 static bool call(slot_t *s, int x, int argc, uint32_t *args)
@@ -725,8 +786,22 @@ static void t_draw(slot_t *s, const fig_xf_t *f, float a)
         return;
     }
     curF = f; curA = a;
-    call(s, X_DRAW, 0, NULL);
+    call(s, s->fn[X_DRAW] ? X_DRAW : X_FACE_DRAW, 0, NULL);   // (only a face: opened, it shows that)
     curF = NULL;
+}
+/// Its watch face, loaded when it's first drawn (on the home, or in the picker). false: the OS's face shows instead.
+static bool t_face_draw(slot_t *s, const fig_xf_t *f, float a)
+{
+    if (s->badFace || s->trapped) return false;
+    if (!s->inst && !s->damaged && fig_now() >= s->retryAt && !load(s)) s->retryAt = fig_now() + 30;
+    if (!s->inst || s->trapped) return false;
+    s->goneAt = -1;
+    const fig_xf_t *was = curF; const float wasA = curA;
+    curF = f; curA = a;
+    bool ok = call(s, X_FACE_DRAW, 0, NULL);
+    curF = was; curA = wasA;
+    if (s->trapped) s->badFace = true;                // (t_frame says so, and it's the face no more)
+    return ok;
 }
 static void t_tap(slot_t *s, float x, float y) { uint32_t a[2] = { fbits(x), fbits(y) }; call(s, X_TAP, 2, a); }
 static void t_press(slot_t *s, float x, float y, bool d) { uint32_t a[3] = { fbits(x), fbits(y), d ? 1u : 0u }; call(s, X_PRESS, 3, a); }
@@ -794,6 +869,7 @@ static void t_frame(slot_t *s, float dt)
         if (fig_nav_moving()) return;                 // (a transition: nav takes no back now; the next frame)
         bool trapped = s->trapped;
         s->closeReq = false;
+        if (trapped && s->badFace) fig_face_app_set(&s->app, false);   // (nothing when it wasn't the face)
         if (fig_nav_on_stack(&s->scr)) {
             if (fig_nav_top() == &s->scr && fig_nav_depth() > 1) fig_nav_back();
             else fig_nav_home();
@@ -813,7 +889,7 @@ static void t_frame(slot_t *s, float dt)
     }
     if (s->fn[X_FRAME]) { uint32_t a[1] = { fbits(dt) }; call(s, X_FRAME, 1, a); return; }
     // nothing to run in the background: unloaded a while after its screen went (PSRAM back), loaded again on open
-    if (fig_nav_on_stack(&s->scr)) s->goneAt = -1;
+    if (fig_nav_on_stack(&s->scr) || fig_face_app() == &s->app) s->goneAt = -1;
     else if (s->goneAt < 0) s->goneAt = fig_now();
     else if (fig_now() - s->goneAt > IDLE_UNLOAD_S) unload(s);
 }
@@ -830,16 +906,17 @@ static void t_frame(slot_t *s, float dt)
     static void et##k(void) { t_edge_tap(&S[k]); } \
     static void o##k(void) { t_open(&S[k]); } \
     static void f##k(float dt) { t_frame(&S[k], dt); } \
-    static bool g##k(fig_comp_type_t t, fig_comp_data_t *d) { (void)t; return t_comp(&S[k], d); }
+    static bool g##k(fig_comp_type_t t, fig_comp_data_t *d) { (void)t; return t_comp(&S[k], d); } \
+    static bool fd##k(const fig_xf_t *f, float a) { return t_face_draw(&S[k], f, a); }
 T(0) T(1) T(2) T(3) T(4) T(5) T(6) T(7) T(8) T(9) T(10) T(11) T(12) T(13) T(14) T(15)
 T(16) T(17) T(18) T(19) T(20) T(21) T(22) T(23) T(24) T(25) T(26) T(27) T(28) T(29) T(30) T(31)
 _Static_assert(FIG_WASM_MAX == 32, "one T(k) and R(k) a slot");
-#define R(k) { e##k, st##k, d##k, ta##k, p##k, dr##k, tp##k, ea##k, et##k, o##k, f##k, g##k }
+#define R(k) { e##k, st##k, d##k, ta##k, p##k, dr##k, tp##k, ea##k, et##k, o##k, f##k, g##k, fd##k }
 static const struct {
     void (*enter)(void); void (*step)(float); void (*draw)(const fig_xf_t *, float); void (*tap)(float, float);
     void (*press)(float, float, bool); bool (*drag)(int, int, float, float, float); bool (*top_press)(void);
     const char *(*edge_action)(int *, bool *); void (*edge_tap)(void); void (*open)(void); void (*frame)(float);
-    bool (*comp)(fig_comp_type_t, fig_comp_data_t *);
+    bool (*comp)(fig_comp_type_t, fig_comp_data_t *); bool (*face_draw)(const fig_xf_t *, float);
 } TR[FIG_WASM_MAX] = {
     R(0), R(1), R(2), R(3), R(4), R(5), R(6), R(7), R(8), R(9), R(10), R(11), R(12), R(13), R(14), R(15),
     R(16), R(17), R(18), R(19), R(20), R(21), R(22), R(23), R(24), R(25), R(26), R(27), R(28), R(29), R(30), R(31),
@@ -849,7 +926,8 @@ static void slot_fill(slot_t *s)
 {
     int k = (int)(s - S);
     s->app = (fig_app_t){ .id = s->m.id, .name = s->m.name, .icon = s->m.icon, .seed = s->m.seed,
-                          .on_frame = TR[k].frame, .on_open = TR[k].open };
+                          .on_frame = TR[k].frame, .on_open = TR[k].open,
+                          .face_draw = s->m.face ? TR[k].face_draw : NULL };
     s->scr = (fig_screen_t){ .name = s->m.id, .app = &s->app, .enter = TR[k].enter, .step = TR[k].step, .draw = TR[k].draw,
                              .tap = TR[k].tap, .press = TR[k].press, .drag = TR[k].drag, .top_press = TR[k].top_press,
                              .edge_action = TR[k].edge_action, .edge_tap = TR[k].edge_tap, .top_bar = t_bar, .rotary = t_rotary };
@@ -983,6 +1061,7 @@ static bool load(slot_t *s)
     uint8_t *b = module_read(&s->m, &s->noMem);
     if (s->noMem) { ESP_LOGW(TAG, "%s: %s", s->m.id, NO_MEM); return false; }
     if (!b) { s->damaged = true; ESP_LOGW(TAG, "%s: its module is missing or damaged: not run", s->m.id); return false; }
+    if (!s->art) art_set(s, b, s->m.size);
     const char *why = open_module(s, b, s->m.size, true);
     if (why) { ESP_LOGW(TAG, "%s: %s", s->m.id, why); s->noMem = why == NO_MEM; s->damaged = !s->noMem; return false; }
     if (s->fn[X_FACE] && s->fn[X_FRAME] && !s->app.complications) { s->app.complications = s->provs; fig_comp_changed(NULL); }
@@ -1088,7 +1167,12 @@ void fig__wasm_boot(void)
         slot_fill(s);
         if (fig_app_register(&s->app) != FIG_OK) { s->used = false; continue; }
         // an app with background work (frame or start) runs from boot; the others load when opened
-        if (!s->m.bg) continue;
+        if (!s->m.bg) {                                   // (its icon now: the launcher shows it before it's ever opened)
+            bool nomem = false;
+            uint8_t *b = module_read(&s->m, &nomem);
+            if (b) { art_set(s, b, s->m.size); heap_caps_free(b); }
+            continue;
+        }
         load(s);
         // only start() to run: unloaded now, not after IDLE_UNLOAD_S (32 at ~86 KB each would fill the PSRAM at boot);
         // a trapped one stays for t_frame to report
@@ -1137,6 +1221,7 @@ const char *fig__wasm_install(const uint8_t *bytes, uint32_t size, uint32_t vers
         memcpy(c, bytes, size);
         const char *bad = open_module(&t, c, size, false);
         if (bad) return bad;
+        m.face = t.fn[X_FACE_DRAW] != NULL;
         m.bg = t.fn[X_FRAME] || t.fn[X_START];
         unload(&t);
     }
@@ -1183,8 +1268,11 @@ const char *fig__wasm_install(const uint8_t *bytes, uint32_t size, uint32_t vers
         char (*ok)[FSTORE_KEY] = heap_caps_calloc((size_t)on, FSTORE_KEY, MALLOC_CAP_SPIRAM);
         if (ok) { for (int i = 0; i < on; i++) ckey(ok[i], was.id, was.gen, i); delete_keys(ok, on); heap_caps_free(ok); }
         old->m = m;
-        old->damaged = false;
+        old->damaged = old->badFace = false; old->retryAt = 0;
+        if (!m.face) fig_face_app_set(&old->app, false);      // (it was the face, and can't be now)
+        old->app.face_draw = m.face ? TR[old - S].face_draw : NULL;
         old->app.name = old->m.name; old->app.icon = old->m.icon; old->app.seed = old->m.seed;
+        art_set(old, bytes, size);
         ESP_LOGI(TAG, "%s: updated (%lu bytes, v%lu)", m.id, (unsigned long)size, (unsigned long)version);
         if (m.bg) { if (fig_nav_on_stack(&old->scr)) old->loadReq = true; else load(old); }
         return NULL;
@@ -1194,6 +1282,7 @@ const char *fig__wasm_install(const uint8_t *bytes, uint32_t size, uint32_t vers
     s->used = true; s->m = m;
     slot_fill(s);
     if (fig_app_register(&s->app) != FIG_OK) { s->used = false; return "the device holds no more apps"; }
+    art_set(s, bytes, size);
     ESP_LOGI(TAG, "%s: installed (%lu bytes, v%lu)", m.id, (unsigned long)size, (unsigned long)version);
     if (m.bg) load(s);
     return NULL;
@@ -1206,6 +1295,7 @@ const char *fig__wasm_uninstall(const char *id)
     if (!s) return "no installed app has that id";
     if (!st) return "there's no storage for apps";
     extern const fig_screen_t FIG_SCREEN_APPS, FIG_SCREEN_APP;   // (Settings' app list and page hold app pointers)
+    fig_face_app_set(&s->app, false);                    // (it was the face: the OS's is back)
     if (fig_nav_on_stack(&s->scr) || fig_nav_on_stack(&FIG_SCREEN_APPS) || fig_nav_on_stack(&FIG_SCREEN_APP)) fig_nav_jump(NULL);
     unload(s);
     // its data and settings first, while the manifest still lists it: a power cut after this leaves it installed and
@@ -1230,7 +1320,8 @@ const char *fig__wasm_uninstall(const char *id)
     // the slot is free; its app record keeps valid strings and no callbacks (anything that still holds it reads a
     // dead app, never NULL), until a new install takes the slot
     s->used = false; s->damaged = false; s->trapped = false; s->closeReq = false; s->loadReq = false;
-    s->app.on_frame = NULL; s->app.on_open = NULL;
+    s->app.on_frame = NULL; s->app.on_open = NULL; s->app.face_draw = NULL;
+    art_set(s, NULL, 0);
     return NULL;
 }
 
@@ -1367,7 +1458,7 @@ void fig__wasm_frame(void)
 // ----- the host's test (tools/host/src/wasm_test.c): a restart, as the board's boot does it -----
 void fig__wasm_test_reboot(void)
 {
-    for (int i = 0; S && i < FIG_WASM_MAX; i++) if (S[i].used) { unload(&S[i]); fig__app_unregister(&S[i].app); }
+    for (int i = 0; S && i < FIG_WASM_MAX; i++) if (S[i].used) { unload(&S[i]); fig__app_unregister(&S[i].app); art_set(&S[i], NULL, 0); }
     if (S) memset(S, 0, FIG_WASM_MAX * sizeof *S);
     rx_drop();
     REQ_SET(0);

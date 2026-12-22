@@ -19,11 +19,12 @@ the CrowPanel's 240 px, the glass one is for the Waveshare's 466 px AMOLED; desi
 
   tools/gen-app-icons.py                     every figOS icon (the reference apps and Settings), into their folders
   tools/gen-app-icons.py NAME --svg S --out C [--symbol SYM]   one icon (a product's app writes its own)
+  tools/gen-app-icons.py NAME --svg S --out NAME.icon          an installable app's, for FIG_ICON (tools/wasm/figos_app.h)
   tools/gen-app-icons.py --check             fail when a generated file is older than its SVG (make test runs it)
 
 The outputs are committed (a build needs no resvg); each records its SVG's hash, which --check compares.
 """
-import argparse, hashlib, io, os, re, shutil, subprocess, sys, tempfile
+import argparse, hashlib, io, os, re, shutil, struct, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ICONS = os.path.join(ROOT, 'design', 'round-shell', 'icons')
@@ -50,6 +51,13 @@ OWN = {
     'orbit': ('apps/orbit/orbit_icon.c', 'ORBIT_ICON'),
     'playground': ('apps/playground/playground_icon.c', 'PLAYGROUND_ICON'),
     'tiltmaze': ('apps/tiltmaze/tiltmaze_icon.c', 'TILTMAZE_ICON'),
+}
+# the installable apps' (wasm-apps/): NAME → its .icon
+WASM = {
+    'orbit': 'wasm-apps/orbit-rim/orbit-rim.icon',
+    'pomodoro': 'wasm-apps/pomodoro/pomodoro.icon',
+    'tiles': 'wasm-apps/tiles/tiles.icon',
+    'tiltmaze': 'wasm-apps/tiltmaze/tiltmaze.icon',
 }
 
 
@@ -78,8 +86,9 @@ def render_rgba(svgtext, size, resdir):
     return im
 
 
-def colour_generate(name, svg, out, symbol):
-    """The colour form: per size the art over the disc's colour, as indices into one palette (0: the disc)."""
+def colour_generate(name, svg, out, symbol, blob=None):
+    """The colour form: per size the art over the disc's colour, as indices into one palette (0: the disc). blob: a
+    bytearray that gets the same as the module section figos_icon (sys/wasm_apps.c art_read)."""
     from PIL import Image
     src = open(svg).read()
     disc = re.search(r'<circle[^>]*id="disc"[^>]*fill="#([0-9a-fA-F]{6})"', src) or re.search(r'<circle[^>]*fill="#([0-9a-fA-F]{6})"[^>]*id="disc"', src)
@@ -121,11 +130,13 @@ def colour_generate(name, svg, out, symbol):
     for i in range(0, len(pal), 8): lines.append('    ' + ','.join(f'0x{v:06x}' for v in pal[i:i + 8]) + ',')
     lines.append('};')
     total, entries, yy = len(pal) * 4, [], 0
+    if blob is not None: blob += struct.pack(f'<BBH{len(pal)}I', 1, len(SIZES), len(pal), *pal)
     for (s, x, y, w, h, alpha), f in zip(boxes, flats):
         idx = q.crop((0, yy, w, yy + h)).tobytes(); yy += h
         a = alpha.tobytes()
         px = bytes(0 if a[i] == 0 else remap[idx[i]] for i in range(w * h))   # untouched by the art: the disc itself
         total += len(px)
+        if blob is not None: blob += bytes((s, x, y, w, h)) + px
         sym = f'C{s}'
         lines.append(f'static const uint8_t {sym}[{len(px)}] = {{   // {w} x {h} at ({x}, {y})')
         for i in range(0, len(px), 24): lines.append('    ' + ','.join(f'0x{v:02x}' for v in px[i:i + 24]) + ',')
@@ -251,8 +262,23 @@ def generate(name, svg, out, symbol):
     return total
 
 
+def generate_wasm(name, svg, out):
+    """NAME.icon for FIG_ICON: one form (a module runs on every board), the detailed one when there is one. Ends with its
+    SVG's digest (--check; the OS doesn't read it)."""
+    svg = hd_of(svg) or svg
+    if not is_colour(svg): sys.exit(f'{svg}: an installable app\'s icon is the colour form (no <g id="glyph" fill=...>)')
+    blob = bytearray()
+    colour_generate(name, svg, None, '', blob)
+    with open(out, 'wb') as f: f.write(blob + digest(svg).encode())
+    print(f'{name}: {out}  {len(blob) / 1024:.1f} KB')
+
+
 def check():
     bad = 0
+    for name, out in WASM.items():
+        p, svg = os.path.join(ROOT, out), os.path.join(ICONS, name + '.svg')
+        if not os.path.exists(p) or open(p, 'rb').read()[-16:].decode('latin-1') != digest(hd_of(svg) or svg):
+            print(f'gen-app-icons: {out} is not made from the current {name}.svg: run tools/gen-app-icons.py, then tools/wasm/build.sh'); bad += 1
     for name, (out, sym) in OWN.items():
         p, svg = os.path.join(ROOT, out), os.path.join(ICONS, name + '.svg')
         head = open(p).readline() if os.path.exists(p) else ''
@@ -270,12 +296,15 @@ def main():
     if a.check: sys.exit(1 if check() else 0)
     if a.name and a.name not in OWN or a.out:
         if not (a.svg and a.out): sys.exit('a product icon needs --svg and --out')
+        if a.out.endswith('.icon'): return generate_wasm(a.name, os.path.abspath(a.svg), os.path.abspath(a.out))
         generate(a.name, os.path.abspath(a.svg), os.path.abspath(a.out), a.symbol or a.name.upper() + '_ICON')
         return
     total = 0
     for name, (out, sym) in OWN.items():
         if a.name and name != a.name: continue
         total += generate(name, os.path.join(ICONS, name + '.svg'), os.path.join(ROOT, out), sym)
+    for name, out in WASM.items():
+        if not a.name or name == a.name: generate_wasm(name, os.path.join(ICONS, name + '.svg'), os.path.join(ROOT, out))
     print(f'total {total / 1024:.1f} KB')
 
 

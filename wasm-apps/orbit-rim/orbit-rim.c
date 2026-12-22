@@ -10,6 +10,7 @@
 #include "../util.h"
 
 FIG_APP("orbit-rim", "Orbit", "9BC2E5", "target");
+FIG_ICON("orbit-rim.icon");
 
 #define C 233.0f
 #define PI 3.14159265f

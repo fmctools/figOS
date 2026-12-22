@@ -249,6 +249,47 @@ int wasm_test(void)
         CHECK(!fig__wasm_install(tally, nt, 0, id, sizeof id) && fig_permission(fig__app_any("app07"), FIG_PERM_HEALTH) == FIG_PERM_ASK, "app07 installed again: asked again");
     }
 
+    // an icon's artwork (FIG_ICON): there from the install, after a restart and an update; gone with the app; a damaged
+    // one leaves the glyph, never the app out
+    {
+        while (fig__wasm_count()) for (int i = 0; i < fig_app_count(); i++) if (fig__wasm_is(fig_app_at(i))) { fig__wasm_uninstall(fig_app_at(i)->id); break; }
+        uint32_t nm;
+        uint8_t *maze = slurp("wasm-apps/tiltmaze/tiltmaze.wasm", &nm), *at = NULL;
+        CHECK(maze && !fig__wasm_install(maze, nm, 0, id, sizeof id), "tiltmaze");
+        const fig_app_t *a = fig__app_any("tiltmaze");
+        CHECK(a && a->icon_image && a->icon_image->nc == 5 && a->icon_image->disc == 0x2b4c80, "its artwork");
+        fig__wasm_test_reboot();
+        a = fig__app_any("tiltmaze");
+        CHECK(a && a->icon_image && a->icon_image->disc == 0x2b4c80, "its artwork after a restart");
+        for (uint32_t i = 0; maze && i + 14 < nm && !at; i++) if (!memcmp(maze + i, "figos_icon", 10)) at = maze + i + 10;
+        CHECK(at != NULL, "its section");
+        if (at) {
+            uint8_t *first = at + 4 + 4 * (at[2] | at[3] << 8);
+            first[3] = 255;                              // a picture wider than its disc
+            CHECK(!fig__wasm_install(maze, nm, 0, id, sizeof id) && a && !a->icon_image, "a damaged one: the glyph");
+            first[3] = 100; at[2] = at[3] = 255;         // more colours than there are
+            CHECK(!fig__wasm_install(maze, nm, 0, id, sizeof id) && a && !a->icon_image, "a damaged palette: the glyph");
+        }
+        CHECK(!fig__wasm_uninstall("tiltmaze"), "tiltmaze removed");
+        free(maze);
+    }
+
+    // a watch face (face_draw): known from its manifest, before it's ever loaded; the face no more once it's removed
+    {
+        uint32_t na;
+        uint8_t *face = slurp("wasm-apps/analog/analog.wasm", &na);
+        CHECK(face && !fig__wasm_install(face, na, 0, id, sizeof id), "analog");
+        fig__wasm_test_reboot();
+        const fig_app_t *a = fig__app_any("analog"), *t;
+        CHECK(a && a->face_draw && !a->face_screen, "a face after a restart");
+        fig_face_app_set(a, true);
+        CHECK(a && fig_face_app() == a, "chosen");
+        CHECK(!fig__wasm_install(face, na, 0, id, sizeof id) && fig_face_app() == a, "an update keeps it");
+        CHECK(!fig__wasm_uninstall("analog") && !fig_face_app(), "removed: the OS's face");
+        CHECK(!fig__wasm_install(tally, nt, 0, id, sizeof id) && (t = fig__app_any(id)) && !t->face_draw, "tally is no face");
+        free(face);
+    }
+
     printf("wasm-test: %d checks, %d failed\n", checks, fails);
     free(v1); free(v2); free(tally); free(crash);
     return fails ? 1 : 0;

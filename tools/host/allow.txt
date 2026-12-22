@@ -17,3 +17,4 @@ neutral-tint | * | (120, 112, 99)  # found: the same pill blend, a row-sized pil
 neutral-tint | * | (85, 80, 70)  # found: the same pill blend, mid-tap
 neutral-tint | * | (90, 84, 74)  # found: the slice chart's rest under a warm seed mid-drag: the same blend
 neutral-tint | * | (70, 65, 58)  # found: the slice chart's rest under a warm seed while its ring lights: the same pill blend
+glass-clip | face | .00  # the face picker: the neighbour (here the fixture stopwatch) stands half past the glass on purpose

@@ -108,10 +108,15 @@ Wi-Fi stayed up). 250 ms on the board is about 1.5 million instructions, so FIG_
 
 A WebAssembly module built against `tools/wasm/figos_app.h` (ABI 1). Its manifest is a custom section `figos_app`
 (`FIG_APP(id, name, seed, icon)`), read at install without running anything: an id (a-z 0-9 _ -, at most 15), a name,
-a seed colour, an icon from a stable list. In the OS it is an ordinary `fig_app_t` in the app list (the launcher,
+a seed colour, an icon from a stable list. Its artwork, as the built-in apps' (`FIG_ICON("NAME.icon")`, made by
+`tools/gen-app-icons.py NAME --svg S --out NAME.icon`; 10–20 KB), is a second section, `figos_icon`, copied to PSRAM at
+install and boot; without it, or when it's damaged, the icon is the glyph. In the OS it is an ordinary `fig_app_t` in the app list (the launcher,
 Settings › Apps, `open ID`), with one screen. Its callbacks are exports, each optional: `start`, `enter`, `step`, `draw`,
 `tap`, `press`, `drag`, `top_press`, `frame`, `edge_tap`. Each slot (32) has a set of trampolines, so a `fig_screen_t` and
 a `fig_app_t` call into the right instance without a context pointer.
+
+An app that exports `face_draw` is a watch face too, offered in the face picker (design/os/face-model.md §9; added
+2026-12-22 with the imports `clock_24h` and `battery`; an older figOS never offers it, and refuses an app that uses those imports).
 
 Its imports (module `figos`) are a subset of the `fig_` API: drawing (`fill_rrect`, `fill_circle`, `arc`, `line`, `text`
 in a type role and alignment, `text_width`, `icon`, the EdgeButton), colours only as theme roles, the screen
