@@ -1,0 +1,50 @@
+# Mark a waiting FMC draft as tested on the watch, before its promote is approved (fmc-release.yml: promote keeps the
+# draft's `tested` and description). Run it by hand once the owner has run that very build on a real watch: the draft's
+# image must have the sha256 given (the draft job prints it). It changes an unpublished record only, never the image.
+name: FMC draft tested on the watch
+
+on:
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: The draft's record id (the draft job prints it)
+        type: string
+        required: true
+      sha256:
+        description: The sha256 of the image that ran on the watch
+        type: string
+        required: true
+      description:
+        description: Store description, markdown (empty keeps the draft's)
+        type: string
+        required: false
+
+permissions: {}
+
+jobs:
+  tested:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Mark the draft
+        env:
+          FMC_PUBLISHER_EMAIL: ${{ secrets.FMC_PUBLISHER_EMAIL }}
+          FMC_PUBLISHER_PASSWORD: ${{ secrets.FMC_PUBLISHER_PASSWORD }}
+          DRAFT: ${{ inputs.draft }}
+          SHA256: ${{ inputs.sha256 }}
+          DESCRIPTION: ${{ inputs.description }}
+        run: |
+          set -euo pipefail
+          [[ $DRAFT =~ ^[a-z0-9]{15}$ ]] || { echo "refused: not a record id" >&2; exit 1; }
+          api=https://fmc.freethinkel.dev/api
+          token=$(jq -n '{identity: env.FMC_PUBLISHER_EMAIL, password: env.FMC_PUBLISHER_PASSWORD}' |
+            curl -fsS -H 'Content-Type: application/json' -d @- "$api/collections/publishers/auth-with-password" | jq -er .token)
+          echo "::add-mask::$token"
+          rec=$(curl -fsS -H "Authorization: $token" "$api/collections/firmwares/records/$DRAFT")
+          jq -e '.published == false and .kind == "custom" and (.name | startswith("figOS (draft "))' <<< "$rec" > /dev/null ||
+            { echo "refused: $DRAFT is not a figOS draft" >&2; exit 1; }
+          sha=$(curl -fsS -H "Authorization: $token" "$api/files/$(jq -r '.collectionId + "/" + .id + "/" + .image' <<< "$rec")" |
+            sha256sum | cut -d' ' -f1)
+          [ "$sha" = "$SHA256" ] || { echo "refused: the draft's image is $sha" >&2; exit 1; }
+          jq -n '{tested: "hardware"} + (if env.DESCRIPTION == "" then {} else {description: env.DESCRIPTION} end)' |
+            curl -fsS -X PATCH -H "Authorization: $token" -H 'Content-Type: application/json' -d @- \
+              "$api/collections/firmwares/records/$DRAFT" | jq '{id, version, tested, published, description}'

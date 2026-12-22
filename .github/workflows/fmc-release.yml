@@ -4,6 +4,7 @@
 # it in place. A push to wp2 drafts by itself when the image is new (not the live one's nor the draft's) and there are
 # notes to give (generated from the commits since the live release's tag figos-vN; the first release needs the notes
 # input); otherwise it skips.
+# Tested on a real watch: run fmc-tested.yml on the draft before approving promote, which keeps the draft's `tested`.
 # promote (manual runs from wp2 only, environment fmc-prod, the owner's approval): the draft's bytes onto the live
 # record (FMC_LIVE_PATCHED_FIGOS), the draft deleted, a figos-vN tag and a GitHub release without the image.
 # The image is the vendor's firmware patched: it never leaves FMC (no artifact, no release asset).
