@@ -93,7 +93,8 @@ static const fig_comp_provider_t SYS_BATTERY = { .id = "sys.battery", .name = "B
     .types = FIG_COMP_T(FIG_COMP_SHORT_TEXT) | FIG_COMP_T(FIG_COMP_RANGED_VALUE), .get = battery_get, .on_tap = battery_tap };
 
 // app shortcuts (API 1.6, Wear's "App shortcut"): for each app with artwork (fig_app_t.icon_image), "<app>.app", a
-// SMALL_IMAGE of its icon; a tap opens it (the provider has no on_tap: the app's on_open, grown out of the slot)
+// SMALL_IMAGE of its icon; a tap opens it (the provider has no on_tap: the app's on_open, grown out of the slot). An app
+// with a provider of its own by that id (Heart rate: the last reading) has that in the shortcut's place
 #define NSHORT 8
 static struct short_s { const fig_app_t *app; char id[32]; fig_comp_provider_t p; } *shorts;   // [NSHORT], PSRAM
 static int nshort;
@@ -113,13 +114,22 @@ static bool short_fill(int i, fig_comp_data_t *d)
 SHORT_GET(0) SHORT_GET(1) SHORT_GET(2) SHORT_GET(3) SHORT_GET(4) SHORT_GET(5) SHORT_GET(6) SHORT_GET(7)
 static bool (*const SHORT_GETS[NSHORT])(fig_comp_type_t, fig_comp_data_t *) = { short_get0, short_get1, short_get2, short_get3,
                                                                                  short_get4, short_get5, short_get6, short_get7 };
+static bool own_short(const fig_app_t *a)
+{
+    size_t n = strlen(a->id);
+    for (int k = 0; a->complications && a->complications[k]; k++) {
+        const char *id = a->complications[k]->id;
+        if (!strncmp(id, a->id, n) && !strcmp(id + n, ".app")) return true;
+    }
+    return false;
+}
 static void shorts_build(void)
 {
     if (!shorts) shorts = heap_caps_calloc(NSHORT, sizeof *shorts, MALLOC_CAP_SPIRAM);
     nshort = 0;
     for (int i = 0; shorts && i < fig_app_count() && nshort < NSHORT; i++) {
         const fig_app_t *a = fig_app_at(i);
-        if (!a->icon_image) continue;
+        if (!a->icon_image || own_short(a)) continue;
         struct short_s *e = &shorts[nshort];
         e->app = a;
         snprintf(e->id, sizeof e->id, "%s.app", a->id);

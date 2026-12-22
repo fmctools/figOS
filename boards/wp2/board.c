@@ -990,16 +990,29 @@ bool board_health(fig_health_day_t *day, fig_sleep_t *sleep)
         const uint8_t *h = history(0x0D);
         if (h) {
             day->hr_max = h[0x180]; day->hr_min = h[0x181];
+            day->hr_last = h[0x183];      // the latest: the heart view's callback writes it (0x100E3372) and the 5-minute background one (0x100E63C8)
             for (int i = 0; i < FIG_HEALTH_HOURS; i++) {
                 const uint8_t *v = h + 0x120 + 4 * i;
                 day->hr_hi[i] = v[0] > v[2] ? v[0] : v[2];
                 day->hr_lo[i] = lo_of(v[1], v[3]);
             }
         }
-        if ((h = history(0x17)))
-            for (int i = 0; i < FIG_HEALTH_HOURS; i++) { day->spo2_hi[i] = h[0x30 + 2 * i]; day->spo2_lo[i] = lo_of(h[0x31 + 2 * i], h[0x30 + 2 * i]); }
-        if ((h = history(0x80)))
+        if ((h = history(0x17))) {
+            int n = h[0x6C] | h[0x6D] << 8;            // half hours so far: the newest is the latest reading
+            day->spo2_last = n >= 1 && n <= 48 ? h[n - 1] : 0;
+            for (int i = 0; i < FIG_HEALTH_HOURS; i++) {
+                day->spo2_hi[i] = h[0x30 + 2 * i]; day->spo2_lo[i] = lo_of(h[0x31 + 2 * i], h[0x30 + 2 * i]);
+                for (int k = 2 * i; k < 2 * i + 2; k++) {     // the half hours' latest: all a background test writes (0x100E70F8)
+                    if (h[k] > day->spo2_hi[i]) day->spo2_hi[i] = h[k];
+                    day->spo2_lo[i] = lo_of(day->spo2_lo[i], h[k]);
+                }
+            }
+        }
+        if ((h = history(0x80))) {
+            uint32_t last = le32(h + 0x68);            // (the stock's own screen reads it, 0x101B30EA)
+            day->stress_last = last <= 99 ? (int)last : 0;
             for (int i = 0; i < FIG_HEALTH_HOURS; i++) { day->stress_hi[i] = h[0x31 + 2 * i]; day->stress_lo[i] = lo_of(h[0x32 + 2 * i], h[0x31 + 2 * i]); }
+        }
     }
     if (sleep) {
         memset(sleep, 0, sizeof *sleep);
@@ -1011,6 +1024,30 @@ bool board_health(fig_health_day_t *day, fig_sleep_t *sleep)
         }
     }
     return true;
+}
+
+// A measurement, as the stock's own screens run it. Oxygen: ux2sys 4 = 1 clears the last value and starts algorithm 100,
+// 0 stops it (0x100E2558); the value comes to the record's +0x68. Stress: 0x81 = 1 (once), 0x7F = 1 (0x100ADBE4), both 0
+// after; u32 0x3801D32C turns 1 with a result, u8 0x2FFB481C is the test running: it ends on every outcome (0x100EDC8C).
+#define PROP_SPO2 0x04
+#define PROP_STRESS 0x7F
+#define PROP_STRESS_ONCE 0x81
+#define STRESS_OK 0x3801D32C
+#define STRESS_RUN 0x2FFB481C
+void board_measure(fig_measure_t what, bool on)
+{
+    if (what == FIG_MEASURE_SPO2) { prop_set(PROP_SPO2, on); return; }
+    if (on) { *(volatile uint32_t *)STRESS_OK = 0; prop_set(PROP_STRESS_ONCE, 1); prop_set(PROP_STRESS, 1); }
+    else { prop_set(PROP_STRESS, 0); prop_set(PROP_STRESS_ONCE, 0); }
+}
+int board_measure_read(fig_measure_t what)
+{
+    const uint8_t *h = history(what == FIG_MEASURE_SPO2 ? 0x17 : 0x80);
+    if (!h) return -1;
+    int v = (int)le32(h + 0x68);
+    if (what == FIG_MEASURE_SPO2 ? v > 0 && v <= 100 : *(volatile uint32_t *)STRESS_OK == 1 && v > 0 && v <= 99) return v;
+    if (!peek8(HR_WEAR)) return -2;
+    return what == FIG_MEASURE_STRESS && !peek8(STRESS_RUN) ? -1 : 0;
 }
 
 // The phone's music: ux2sys 0x31 linked, 0x4C media available, 0x4D playing, 0x4F title [0..0x40] and artist

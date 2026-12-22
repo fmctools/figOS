@@ -1,11 +1,8 @@
-# Activity: the permission; Steps, Calories (a swipe, the knob); both goals met; an empty day; back
+# Activity: Steps, Calories (a swipe, the knob); both goals met; an empty day; back
 console watch health 320 500 52 148 8432 10000
 open activity
-wait 0.8
-expect dialog
-shot 01-permission
-tap 305 357
 wait 1.5
+expect no-dialog
 expect text 8,432
 expect text of 10,000 steps
 expect text 5.9 km

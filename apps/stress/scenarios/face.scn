@@ -1,0 +1,22 @@
+# Stress on the face: the latest reading
+# (alone in its row, so the slot is in the middle)
+console watch health 320 500 52 148
+set fc.md.l stress.app
+set fc.bd.m stress.app
+face md
+face reload
+wait 1
+expect text 42
+tap 233 306
+wait 1
+expect screen stress
+expect text 42
+home
+wait 1
+expect screen face
+expect text 42
+shot 02-modular
+face bd
+wait 1.2
+expect text 42
+shot 03-bold

@@ -1,0 +1,50 @@
+# Blood oxygen: the latest and today by hour; measured; stopped; off the wrist; no answer; an empty day
+console watch health 320 500 52 148
+open oxygen
+wait 1.5
+expect no-dialog
+expect text 97%
+expect text Latest reading
+shot 02-latest
+console watch measure 93
+tap 233 410
+wait 1.5
+expect text Keep your wrist still
+expect text Stop
+shot 03-measuring
+wait 3
+expect text 93%
+expect no-text Keep your wrist still
+shot 04-measured
+console watch measure off
+tap 233 410
+wait 4
+expect text Keep your wrist still
+tap 233 410
+wait 1
+expect text Measure
+expect text 93%
+console watch measure off-wrist
+tap 233 410
+wait 5
+expect text Not on your wrist
+shot 05-off-wrist
+console watch measure fail
+tap 233 410
+wait 5
+expect text Couldn't measure
+shot 06-failed
+console watch measure off
+tap 233 410
+wait 2
+expect text Keep your wrist still
+swipe back
+wait 1
+expect screen face
+console watch health 0 500 0 0
+wait 6
+open oxygen
+wait 1.5
+expect text No readings today
+expect text Not measured yet
+shot 07-empty-day

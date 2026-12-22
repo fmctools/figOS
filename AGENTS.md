@@ -74,7 +74,8 @@ one from your own build.
 
 For people, `docs/` has the setup per operating system and board (docs/getting-started.md), a first app from start to
 finish (docs/tutorial.md), the app rules in short (docs/apps.md), recovery (docs/recovery.md) and the known issues
-(docs/known-issues.md).
+(docs/known-issues.md). docs/wp2-health.md: how the CMF Watch Pro 2's stock firmware measures heart rate, stress, SpO2, sleep and
+activity.
 
 ## The simulator and a real board
 
@@ -199,8 +200,9 @@ Reference apps:
 | `apps/playground` (Sample UI) | every component figOS ships, each live on its own page, in the Timer's colours (`.seed = 0xFACD35`, no fields): Circular (the eight controls), Sliders (the pill family, the rim slider, the split card), Layers (the EdgeButton and its stacked form, list rows, sections with a footer, the top bar and its blind with a submenu and a fact, a tool blind, the slide-up sheet, the AlertDialog and its own-buttons form, the confirmation, a notification, the talk bar, Link's status), Basics (colour, type, motion, curved text, app icons, the text view read and edited, the indicators, the stepper, the small controls); `console playground PAGE` opens any page |
 | `apps/lamp` | the CrowPanel's own (`.needs = FIG_HW_LEDS`): the knob as the main input (`.rotary`: round a ring of hues on the rim, a level, an effect), the knob's hold for the next mode, `fig_leds_lamp` (a light the OS keeps and animates with the screen off), state in the settings |
 | `apps/orbit` | a game for a dial and a tap: a paddle turned round the rim by the knob (`.rotary`, `fig_rotary_raw`); without a knob and with an IMU the board is the dial (the paddle fixed at the bottom, the playfield turned by gravity's angle and the gyro); else a finger dragged round the rim, a tap to slow time, the balls as the screen's moving part (`.draw_moving`: only their boxes sent), an attract mode that plays itself before a round, the paddle on the LEDs as an arc of light (`fig_leds_arc`), a gem's pulse and a lost ball's red one (`fig_leds_flash`) |
-| `apps/heart` | the live heart rate (`fig_hr_*`), held only while its screen shows; the day's range by hour; every answer of the health permission as a state |
-| `apps/activity` | the day's records (`fig_health_today`): Steps and Calories as two pages, each its goal's gauge round the rim and the day by hour; the knob pages |
+| `apps/heart` | the live heart rate (`fig_hr_*`), held only while its screen shows; the day's range by hour; health data turned off in Settings as a state; the last reading as a complication (`hr_last`, the sensor off) in its app shortcut's place (`heart.app`) |
+| `apps/activity` | the day's records (`fig_health_today`): Steps and Calories as two pages, each its goal's gauge round the rim and the day by hour; the knob pages; steps, distance and calories as complications, each opening its page |
+| `apps/stress`, `apps/oxygen` | a measurement the user starts (`fig_measure_*`): an EdgeButton that is Measure or Stop, the loading indicator while it runs, off the wrist and no answer as their own words, stopped when the screen goes; the last value and the day by hour (`stress_last`, `spo2_last`), and as a complication |
 | `apps/weather` | the HTTPS client and the place: a JSON API, refresh and backoff, stale data shown as "--" (`valid_until`), a scenario that plays the network (`http reply`), a tile, a complication; one reading and a forecast row (calm, no ring); the top bar: the place as its one button, no clock; its blind: the places, then Settings (a switch, an action, a fact) |
 
 ## The API
@@ -286,7 +288,7 @@ fractional size and centre, and the art resampled bilinearly from the smallest m
 fractional offset: smooth edges while the icon scales and moves. It draws it in the launcher's grid (scaled and
 dimmed on its sphere) and list, the notification card and list, the app's tile title, Settings › Apps, the ongoing
 chip (when the activity has no icon of its own) and an "App shortcut" complication it adds for every app with artwork
-(`<id>.app`, SMALL_IMAGE, a tap opens the app). Draw it yourself with `fig_app_icon(f, a, &APP, cx, cy, d)`. The
+(`<id>.app`, SMALL_IMAGE, a tap opens the app; an app whose own provider has that id replaces it). Draw it yourself with `fig_app_icon(f, a, &APP, cx, cy, d)`. The
 script isn't executable, so call it through `python3`. `python3 tools/gen-app-icons.py` with no arguments remakes
 every reference app's icon and Settings'. `make test` runs `--check`, which fails when one of those outputs is older
 than its SVG or the bitmaps it draws.
@@ -611,15 +613,17 @@ FIG_HW_PHONE | FIG_HW_VIBRATE)` and leave out what isn't there. One OS file serv
 board reads them (`board_hr_*`, `board_gps_*`, `board_health`, `board_media*`, `board_weather`, `board_vibrate`).
 
 ```c
-// heart rate: held per app, on while the screen is on (as the IMU); asks FIG_PERM_HEALTH itself the first time
+// heart rate: held per app, on while the screen is on (as the IMU); an installed app is asked for FIG_PERM_HEALTH the first time
 fig_hr_start(&APP);                       // in enter; FIG_OK: on, or asking the user (it starts once allowed)
 fig_hr_t h; if (fig_hr_get(&APP, &h) && h.bpm) … h.bpm, h.worn …
 fig_hr_stop(&APP);                        // leaving, on_lock: the sensor's LED costs battery
 // GPS: the same, FIG_PERM_LOCATION
 fig_gps_start(&APP); fig_gps_t g; if (fig_gps_get(&APP, &g) && g.fix) … g.lat, g.lon, g.alt_m, g.sats …; fig_gps_stop(&APP);
 // today's records (FIG_PERM_HEALTH): calories and goal, heart rate, SpO2 and stress by hour; the last night's sleep
-fig_health_day_t d; if (fig_health_today(&APP, &d) == FIG_OK) … d.kcal, d.hr_hi[h] …
+fig_health_day_t d; if (fig_health_today(&APP, &d) == FIG_OK) … d.kcal, d.hr_hi[h], d.hr_last …
 fig_sleep_t z; fig_health_sleep(&APP, &z);
+// measure SpO2 or stress now (FIG_PERM_HEALTH; up to 60 / 90 s, the wrist still): one app at a time, off with the screen
+fig_measure_start(&APP, FIG_MEASURE_SPO2); int v; if (fig_measure_get(&APP, &v) == FIG_MEASURE_DONE) …; fig_measure_stop(&APP);
 // the phone (no permission): connected, its music, its forecast
 fig_media_t m; if (fig_media_get(&m)) fig_media_cmd(m.playing ? FIG_MEDIA_PAUSE : FIG_MEDIA_PLAY);
 fig_weather_t w; if (fig_weather_get(&w)) … w.city, w.temp_c, w.hour[i], w.day[d] …
@@ -628,6 +632,8 @@ fig_vibrate(40, 0.5f);                    // one buzz (≤ 2 s); a pattern is th
 
 - The watch's speaker and mic are the usual ones: `fig_sfx` plays (the click and the armed tick stay the motor's),
   `fig_mic_*` records (`FIG_HW_SPEAKER`, `FIG_HW_MIC`), as on any board.
+- A built-in app with `FIG_HW_HEART` or `FIG_HW_HEALTH` in its `.needs` has health data without a question (installed
+  apps always ask); the user turns it off in Settings › Apps, so draw that state (`FIG_PERM_DENIED`).
 - Heart rate, the records and location are personal data: never log them, never send them off the device without the
   user saying so. Settings › Apps › the app shows each answer with its switch; a revoked one stops the sensor.
 - A reading comes about once a second; bpm 0 is "none yet or off the wrist". Each read is cheap (cached a second).
@@ -640,9 +646,11 @@ fig_vibrate(40, 0.5f);                    // one buzz (≤ 2 s); a pattern is th
   tilt. `wasm-apps/` has 2048, Orbit, Tilt Maze and Pomodoro, the watch's store apps, written with them (`util.h`).
 - Scenarios, the simulator and a board on a desk play them with the console's `watch` (`console watch …` in a
   scenario): `watch hr 72|off-wrist|off`, `watch gps LAT LON [ALT]|nofix|off`, `watch health KCAL GOAL LO HI [STEPS GOAL]|off`,
+  `watch measure VALUE|fail|off-wrist|off` (with `watch health`: a measurement's answer, 3 s after it starts),
   `watch phone on|off`, `watch media playing|paused TITLE|ARTIST|off`, `watch weather TEMP CODE CITY|off`,
   `watch vibrate on|off`. Played, a part exists for `fig_has` on any profile; `bin/figos sim --profile
-  cmf-watch-pro-2` is the watch itself. A permission dialog comes on the first start: tap its ✓ at `305 357`.
+  cmf-watch-pro-2` is the watch itself. An installed app's permission dialog comes on
+  the first start: tap its ✓ at `305 357`.
 
 ### Permissions and the microphone (`fig_perm.h`)
 
@@ -881,7 +889,8 @@ the weather set `SUNNY CLEAR_NIGHT PARTLY_CLOUDY_DAY PARTLY_CLOUDY_NIGHT CLOUD F
 THUNDERSTORM` and `GRID STRAIGHTEN TARGET TIMELAPSE COFFEE LOCATION REFRESH LOCK TROPHY CENTER_FOCUS`, and `SKIP_NEXT
 SKIP_PREVIOUS VOLUME_UP VOLUME_DOWN KEYBOARD TERMINAL DEVICES OPEN_IN_NEW MUSIC_NOTE SCREENSHOT_MONITOR`, and
 `LAPTOP_OFF`, and `CHEVRON_LEFT` and `UNDO BACKSPACE`, and
-`WATCH`, and `LIGHTBULB`, and `BLUETOOTH DO_NOT_DISTURB`, and `HEART STEPS FIRE`.
+`WATCH`, and `LIGHTBULB`, and `BLUETOOTH DO_NOT_DISTURB`, and `HEART STEPS FIRE`, and
+`SPO2 STRESS`.
 New ones are generated from Material Symbols by the maintainers' icon generator (an OS change: ask in an issue first).
 
 A list item's draw callback gets its own coordinates `(0, 0)…(w, h)` through `f` (which carries the item's chord
@@ -1232,6 +1241,7 @@ supports them, `bin/figos dev --target board`.
 | `leds`, `leds on\|off`, `expect leds lit N\|dark` (host) | a board with LEDs: what they were sent (`ok leds RRGGBB …`, as the board's console) / shots also as `NAME.leds.png` (the LEDs glowing round the glass at their places; the contact sheet and films too; on by default, `--no-leds` from the start) / how many are lit now; the window shows them always |
 | `alloc fail internal\|psram\|any N` (host) | the next N allocations from that pool return NULL, as when the board's memory runs out |
 | `face md\|bd\|co\|cd\|picker\|edit\|leave\|reload\|app ID\|off` | a face at once, the picker, the editor; an app as the face, or a face again (board too) |
+| `perm ID mic\|health\|location on\|off` (host) | the app's switch in Settings › Apps |
 | `set KEY VALUE`, `set APP/KEY VALUE`, `console CMD ARGS` (host) | a system setting, or an app's (`-`: empty); an app's console command (`console timer 600 272 run`, `console stopwatch 95 run`) |
 | `info`, `log N`, `budgets` (dev only) | the screen on top, the last log lines, the budgets so far |
 | `expect screen NAME`, `expect app ID`, `expect text WORDS`, `expect no-text WORDS`, `expect target WORDS`, `expect dialog`, `expect no-dialog`, `expect still`, `expect setting KEY VALUE` | what must be true now: the screen on top (its `.name`), the app in front, text on the screen (any the toolkit drew, TimeText and the top bar's labels too), a dialog, no transition, a system setting's value. A failed one fails the run (`FAIL tour.scn:155: expect screen notes settings: the screen is "notes"`) with `expect-fail-L155.png`, the screen then; in `figos dev` it replies `err …`. Put one after each tap that should open something: a missed tap then fails instead of shooting other screens |

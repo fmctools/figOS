@@ -125,6 +125,10 @@ void board_gps_power(bool on);
 bool board_gps_read(fig_gps_t *out);
 /// Today's records and the last night's sleep (either may be NULL); false: none kept.
 bool board_health(fig_health_day_t *day, fig_sleep_t *sleep);
+/// A measurement of what, started or stopped; read once a second meanwhile: its value, or 0 none yet, −1 it gave up,
+/// −2 off the wrist.
+void board_measure(fig_measure_t what, bool on);
+int board_measure_read(fig_measure_t what);
 /// The phone: connected, its player, a command to it (false: no phone or nothing to control), its forecast.
 bool board_phone_link(void);
 bool board_media(fig_media_t *out);
