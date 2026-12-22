@@ -1,0 +1,138 @@
+# Calendar as an installed app (wasm-apps/agenda): the phone's events by FMC Companion's calendar.events, its replies
+# played as the watch gets them (`console app phone HEX`: "R1A" id status index total record, docs: miniapp-rpc.md).
+# Permission, the agenda in the OS's list, the month and its days, the answer kept for the next open, hidden titles.
+console watch phone
+console app file ../../wasm-apps/agenda/agenda.wasm
+frames 3
+open agenda
+wait 1.0
+expect screen agenda
+expect text Asking your phone
+# another app's request id, and a reply cut short: dropped
+console app phone 5231410900000100
+console app phone 523141
+frames 3
+expect text Asking your phone
+# nothing set on the phone (storage.get "days"): a week
+console app phone 52314101000000
+frames 3
+console app phone 52314102040000
+frames 3
+expect text Allow Calendar
+shot 01-ask
+# allowed on the phone: asked again after 10 s, the answer out of order
+wait 10
+console app phone 52314103000607053a021e00007f1dd0a1d0bed0b7d0b2d0bed0bd20d18120d0bad0bed0bcd0b0d0bdd0b4d0bed0b9
+console app phone 52314103000507032805b400004df94e6967687420747261696e
+console app phone 523141030004070158022d0000c766596f6761
+console app phone 523141030003070056043c00029ccb44696e6e6572207769746820746865207465616d20617420746865206e657720706c61636520627920746865207269766572
+console app phone 523141030002070084035a00007f1d44657369676e20726576696577
+console app phone 52314103000107001c021e00007f1d5374616e642d7570
+console app phone 52314103000007000000a00501a0fc416e6e612773206269727468646179
+wait 1
+expect text Today
+expect text Design review
+expect no-text Stand-up
+shot 02-agenda
+swipe up
+wait 2
+expect text Tomorrow
+shot 03-scrolled
+swipe up
+wait 1
+swipe up
+wait 1
+swipe up
+wait 3
+expect text 22 Oct
+shot 04-end
+# the month: dots on the days with events, the crown and swipes turn it, a day opens in the agenda
+tap 180 30
+wait 1.0
+expect text The next 7 days
+shot 05-menu
+tap 233 230
+wait 1.4
+expect text October
+shot 06-month
+swipe left
+wait 1
+expect text November
+shot 07-next-month
+drag 120 233 360 233 0.2
+wait 1
+expect text October
+tap 137 298
+wait 1
+expect text Night train
+shot 08-day
+swipe back
+wait 1
+expect screen face
+# opened again with no phone: the kept answer, and why it isn't fresh
+console watch phone off
+open agenda
+wait 1
+expect text No answer
+expect text Today
+shot 09-offline
+console watch phone
+# back: three days set on the phone (4 asked while it was away), every title kept there
+wait 5
+console app phone 523141050000020100
+console app phone 5231410500010233
+frames 3
+console app phone 5231410600000200c0031e00047f1d
+console app phone 523141060001020158022d0004c766
+wait 1
+expect text Busy
+expect text Tomorrow
+expect no-text No answer
+swipe up
+wait 1
+swipe up
+wait 2
+expect text To see the titles, turn on
+shot 10-hidden
+# another app's settings changed: nothing. This one's: read again, only today, at once
+console app phone 52314374616c6c79
+frames 3
+console app phone 523141070000020100
+console app phone 5231410700010232
+wait 1
+expect text Tomorrow
+console app phone 5231436167656e6461
+frames 3
+console app phone 523141070000020100
+console app phone 5231410700010231
+wait 1
+expect text Busy
+expect no-text Tomorrow
+console app phone 5231410800000100c0031e00047f1d
+frames 3
+# refreshed, and nothing there
+tap 180 30
+wait 1
+tap 233 330
+wait 1
+console app phone 52314109000000
+frames 3
+expect text No events
+expect text Today is free
+shot 11-none
+# opened again: the setting read, then refused
+home
+wait 1
+open agenda
+wait 0.5
+console app phone 5231410a0000020100
+console app phone 5231410a00010231
+frames 3
+console app phone 5231410b020000
+frames 3
+expect text No access
+tap 233 420
+frames 3
+expect text Asking your phone
+console watch phone off
+console app remove agenda

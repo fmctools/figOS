@@ -117,6 +117,7 @@ Each reference app's icon is in this folder as `NAME.svg` and `NAME.hd.svg`. Ope
 | 2048 (`tiles`) | ochre `#EBA431` | the 2 × 2 tiles 2 0 4 8 in cream, the 8 in brown |
 | Level | cream `#F4E8CC` | a vial close up: cream liquid, the orange bubble, two brown marks |
 | Weather | blue `#4C90DA` | a soft gold sun behind an opaque white cloud |
+| Calendar (`agenda`) | red `#B5402C` | a month's page with two rings, today marked |
 | Tilt Maze (`tiltmaze`) | blue `#2B4C80` | the round maze: pale-blue walls, a green goal, an amber ball |
 | Orbit | navy `#223B70` | the field's ring, a pale paddle on the rim, a light-blue ball and its trail |
 | Controller | coral `#E35E3D` | the 2 × 2 deck: play lit in cream; fast-forward, bolt and record on rose keys |

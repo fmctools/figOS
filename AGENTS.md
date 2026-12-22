@@ -643,7 +643,7 @@ fig_vibrate(40, 0.5f);                    // one buzz (≤ 2 s); a pattern is th
 - Installed apps: the same as imports (`hr_start`, `hr_bpm`, `gps_get`, `health_today`, `media_*`, `weather_*`,
   `vibrate`: `tools/wasm/figos_app.h`), and, from figOS of 2026-12-22 on, its menu in the top bar (`top_bar`, `menu_row`), the
   crown (`rotary()`), sounds and the alarm, notifications, a value and a chip on the faces, left-to-right swipes and the
-  tilt. `wasm-apps/` has 2048, Orbit, Tilt Maze and Pomodoro, the watch's store apps, written with them (`util.h`).
+  tilt. `wasm-apps/` has 2048, Orbit, Tilt Maze, Pomodoro and Calendar (`agenda`), the watch's store apps, written with them (`util.h`).
 - Scenarios, the simulator and a board on a desk play them with the console's `watch` (`console watch …` in a
   scenario): `watch hr 72|off-wrist|off`, `watch gps LAT LON [ALT]|nofix|off`, `watch health KCAL GOAL LO HI [STEPS GOAL]|off`,
   `watch measure VALUE|fail|off-wrist|off` (with `watch health`: a measurement's answer, 3 s after it starts),
@@ -1416,6 +1416,10 @@ FIG_EXPORT(draw) void draw(void)                        // 466 × 466 coordinate
   `ambient on`, `shot`, `ambient off`.
 - Its icon: the glyph named in `FIG_APP`, or artwork as a built-in app's: `python3 tools/gen-app-icons.py NAME --svg
   NAME.svg --out wasm-apps/NAME/NAME.icon` and `FIG_ICON("NAME.icon");` after `FIG_APP` (`wasm-apps/tiltmaze`).
+- A scrolling list: `fig_list(heights, bytes, top)` and the exports `list_row` (a row in its own coordinates) and
+  `list_tap`; it is the OS's (Wear's list: crown, fling, shrinking rows). `fig_text_box` wraps and measures text.
+- The phone's calendar, reminders, web requests: `fig_phone_send` and `fig_phone_recv`, FMC Companion's RPC
+  (`wasm-apps/agenda`). In a scenario `console watch phone`, then the replies with `console app phone HEX`.
 - No libc I/O: string.h and math.h link from wasi-sdk's libc, printf doesn't (`fig_itoa`, `fig_log`).
 - The rules above hold (colours from roles, type roles, never block, a still screen sends nothing, every screen in a
   scenario). A scenario installs it with `console app file PATH` (relative to tools/host); `tools/host/scenarios/

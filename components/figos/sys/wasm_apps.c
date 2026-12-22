@@ -53,13 +53,13 @@ static const char *TAG = "apps";
 
 // ----- the app's exports (ABI 1) -----
 enum { X_ENTER, X_STEP, X_DRAW, X_TAP, X_PRESS, X_DRAG, X_TOP_PRESS, X_FRAME, X_EDGE_TAP, X_START,
-       X_ROTARY, X_MENU_COUNT, X_MENU_ITEM, X_MENU_PICK, X_FACE, X_FACE_DRAW, X_FACE_AOD, NX };
+       X_ROTARY, X_MENU_COUNT, X_MENU_ITEM, X_MENU_PICK, X_FACE, X_FACE_DRAW, X_FACE_AOD, X_LIST_ROW, X_LIST_TAP, NX };
 static const char *const XNAME[NX] = { "enter", "step", "draw", "tap", "press", "drag", "top_press", "frame", "edge_tap", "start",
-                                         "rotary", "menu_count", "menu_item", "menu_pick", "face", "face_draw", "face_aod" };
+                                         "rotary", "menu_count", "menu_item", "menu_pick", "face", "face_draw", "face_aod", "list_row", "list_tap" };
 // each export's signature (i i32, f f32): its parameters, then its results after the ':'. WAMR writes an export's results
 // into the call's argv whatever the caller expects, so a module whose exports differ is refused, never called.
 static const char *const XSIG[NX] = { ":", "f:", ":", "ff:", "ffi:", "iifff:i", ":i", "f:", ":", ":",
-                                        "i:i", "i:i", "ii:i", "ii:", ":", ":", ":" };
+                                        "i:i", "i:i", "ii:i", "ii:", ":", ":", ":", "ifffi:", "i:" };
 
 typedef struct {
     uint32_t magic;                        // 'FWA1'
@@ -106,6 +106,7 @@ typedef struct {
     fig_comp_provider_t prov;
     const fig_comp_provider_t *provs[2];
     char provId[FIG_WASM_ID_MAX + 8];
+    fig_list_t *list;                      // its list (fig_list; PSRAM), or NULL
     int imu;                               // its hold of the motion sensor + 1 (0: none), only while its screen shows
     bool loadReq;                          // load it when its screen has gone (an update of an app with background work)
     uint32_t nCall[NX], usMax[NX];         // each callback's time, for `app stats ID` (measured on the board)
@@ -137,9 +138,18 @@ static slot_t *slot_of(wasm_exec_env_t e) { return e && !late(e) ? wasm_runtime_
 
 // ----- imports: drawing -----
 static const fig_theme_t *theme_of(slot_t *s) { (void)s; return fig_theme(); }
+fig_color_t fig__panel_true(uint32_t rgb);          // core/theme.c
 static fig_color_t role(int c)
 {
     const fig_theme_t *t = theme_of(cur);
+    if (c >> 24 == 1) {                            // FIG_RGB, as the panel shows it (kept: the search is some 100 steps)
+        static struct { int c; fig_color_t v; } kept[16];
+        static int at;
+        for (int i = 0; i < 16; i++) if (kept[i].c == c) return kept[i].v;
+        at = (at + 1) % 16;
+        kept[at].c = c; kept[at].v = fig__panel_true((uint32_t)c & 0xFFFFFF);
+        return kept[at].v;
+    }
     switch (c) {
     case 0: return t->primary;               case 1: return t->onPrimary;
     case 2: return t->primaryContainer;      case 3: return t->onPrimaryContainer;
@@ -229,6 +239,23 @@ static void h_wedge(wasm_exec_env_t e, float x, float y, float r, float d0, floa
         xy[n++] = FIG_X(curF, x + r * cosf(t)); xy[n++] = FIG_Y(curF, y + r * sinf(t));
     }
     fig_gfx_fill_poly(xy, n / 2, role(c), a);
+}
+/// A text wrapped in a box (in draw(): drawn; anywhere: measured). Its height.
+static float h_text_box(wasm_exec_env_t e, int t, const char *s, int n, float x, float y, float w, int lines, int align, int c, float a)
+{
+    if (late(e) || !num_ok(x) || !num_ok(y) || !(w >= 1 && w <= FIG_REF_W) || lines < 1 || align < 0 || align > 2) return 0;
+    char b[256];
+    cstr(b, sizeof b, s, n);
+    if (!curF) {                                   // measured: only wrapped (a layer is the text drawn, several ms each)
+        fig_text_line_t line[8];
+        const fig_text_box_t box = { 0, w, NULL, NULL, lines > 8 ? 8 : lines };
+        return fig_text_wrap(type_role(t), b, 0, &box, line, 8) * type_role(t)->line;
+    }
+    const fig_text_layer_t *l = fig_text_layer(type_role(t), b, w, lines > 8 ? 8 : lines,
+                                               align == 1 ? FIG_TEXT_CENTER : align == 2 ? FIG_TEXT_RIGHT : FIG_TEXT_LEFT);
+    if (!l) return 0;
+    fig_layer(l, curF, x, y, role(c), curA * (a < 0 ? 0 : a > 1 ? 1 : a));
+    return l->box_h;
 }
 static float h_text_width(wasm_exec_env_t e, int t, const char *s, int n) { if (late(e)) return 0; char b[128]; cstr(b, sizeof b, s, n); return fig_text_width(type_role(t), b); }
 static void h_icon(wasm_exec_env_t e, int i, float x, float y, float sz, int c, float a)
@@ -332,6 +359,44 @@ static int h_health_sleep(wasm_exec_env_t e, int32_t *out, int cap)
 }
 static int h_phone_linked(wasm_exec_env_t e) { return !late(e) && fig_phone_linked(); }
 // -1: no media; else bit 0 available, bit 1 playing
+// The phone's services (FMC Companion's mini-app RPC, protocol R1): a message out, the replies back in a queue for the one
+// app that asked last. The OS says who asks before each request (R1I, its id), so an app can't ask as another.
+#define RPC_MAX 128                        // a message, at most (the phone link's)
+#define RPC_QUEUE 32                       // replies waiting (a request's: 20 records at most)
+static struct rpc { slot_t *to; int head, n; uint8_t len[RPC_QUEUE], msg[RPC_QUEUE][RPC_MAX]; } *rpc;   // PSRAM
+static int h_phone_send(wasm_exec_env_t e, const uint8_t *m, int n)
+{
+    slot_t *s = slot_of(e);
+    if (!s || n < 5 || n > RPC_MAX || memcmp(m, "R1Q", 3)) return FIG_ERR_ARG;
+    if (fig_app_foreground() != &s->app) return FIG_ERR_DENIED;   // (the phone is asked for what the user looks at)
+    if (!rpc && !(rpc = heap_caps_calloc(1, sizeof *rpc, MALLOC_CAP_SPIRAM))) return FIG_ERR_NO_MEM;
+    if (rpc->to != s) { rpc->to = s; rpc->n = 0; }
+    char who[3 + FIG_WASM_ID_MAX + 1];
+    int r = board_phone_rpc(who, snprintf(who, sizeof who, "R1I%s", s->m.id));
+    return r == FIG_OK ? board_phone_rpc(m, n) : r;
+}
+static int h_phone_recv(wasm_exec_env_t e, uint8_t *out, int cap)
+{
+    slot_t *s = slot_of(e);
+    if (!s || !rpc || rpc->to != s || !rpc->n) return 0;
+    int k = rpc->head, n = rpc->len[k];
+    if (n > cap) return FIG_ERR_TOO_BIG;
+    memcpy(out, rpc->msg[k], (size_t)n);
+    rpc->head = (k + 1) % RPC_QUEUE; rpc->n--;
+    return n;
+}
+void fig__wasm_phone(const void *m, int n)
+{
+    if (!rpc || !rpc->to || n < 4 || n > RPC_MAX) return;
+    if (!memcmp(m, "R1C", 3)) {                    // "R1C" id: that app's settings changed on the phone; it gets "R1C"
+        const char *id = rpc->to->m.id;
+        if ((size_t)(n - 3) != strlen(id) || memcmp((const char *)m + 3, id, (size_t)(n - 3))) return;
+        n = 3;
+    } else if (n < 5 || memcmp(m, "R1A", 3)) return;
+    if (rpc->n == RPC_QUEUE) return;               // (full: the app asks again for what's missing)
+    int k = (rpc->head + rpc->n++) % RPC_QUEUE;
+    memcpy(rpc->msg[k], m, (size_t)n); rpc->len[k] = (uint8_t)n;
+}
 static int h_media_state(wasm_exec_env_t e)
 {
     fig_media_t m;
@@ -402,6 +467,36 @@ static void h_confirm(wasm_exec_env_t e, int ok, const char *t, int n)
     if (s && fig_app_foreground() == &s->app) fig_confirm_show(ok != 0, b, &s->app);
 }
 static int h_clock_24h(wasm_exec_env_t e) { return fig__clock_24h(); }
+// The app's list (fig_list.h): the OS lays it out, scrolls, shrinks and hit-tests it; list_row() draws a row's content
+static void list_row(fig_list_t *L, int i, const fig_xf_t *f, float a, float w, float h, float r, bool pressed);
+static void h_list(wasm_exec_env_t e, const int32_t *rows, int bytes, int top)
+{
+    slot_t *s = slot_of(e);
+    if (!s || curF) return;                           // (not while it's drawn)
+    int n = bytes / 4;
+    if (n <= 0) { heap_caps_free(s->list); s->list = NULL; return; }
+    if (!s->list && !(s->list = fig_list_alloc())) return;
+    fig_list_t *L = s->list;
+    float at = L->n && top < 0 ? fig_list_first_offset(L) : 0;
+    const scaling_list_t was = L->sl;
+    L->n = n > FIG_LIST_MAX ? FIG_LIST_MAX : n; L->ctx = s; L->draw = list_row;
+    for (int i = 0; i < L->n; i++) {
+        int h = rows[i], head = h < 0;                // < 0: a header, no shape of its own
+        if (head) h = h < -FIG_REF_H ? FIG_REF_H : -h;
+        L->h[i] = (int16_t)(h < 1 ? 1 : h > FIG_REF_H ? FIG_REF_H : h);
+        L->w[i] = head ? FIG_LIST_HEADER_W : FIG_ROW_W;
+        L->r0[i] = head ? 0 : (int16_t)FIG_RADIUS_M;
+    }
+    // (a last card ends higher: at 414 wide its corners of 36 are inside the glass down to y 366)
+    fig_list_reset(L, FIG_LIST_PAD_TOP, L->r0[L->n - 1] ? FIG_REF_H - 366 : FIG_LIST_PAD_BOTTOM, false);
+    if (top > 0 && top < L->n) {                      // that row where the first one rests
+        L->sl.anchor = top; L->sl.anchor_up = false; L->sl.anchor_edge = L->sl.pad_top;
+        sl_scroll_by(&L->sl, 0);
+    } else if (at != 0 && was.anchor < L->n) {        // new rows under a scrolled list: it stays where it was
+        L->sl.anchor = was.anchor; L->sl.anchor_up = was.anchor_up; L->sl.anchor_edge = was.anchor_edge;
+        sl_scroll_by(&L->sl, 0);
+    }
+}
 static int h_battery(wasm_exec_env_t e)
 {
     bool usb = false, charging = false;
@@ -531,6 +626,8 @@ static const NativeSymbol NATIVES[] = {
     { "line", (void *)h_line, "(fffffif)", NULL },
     { "text", (void *)h_text, "(i*~ffiif)f", NULL },
     { "text_width", (void *)h_text_width, "(i*~)f", NULL },
+    { "text_box", (void *)h_text_box, "(i*~fffiiif)f", NULL },
+    { "list", (void *)h_list, "(*~i)", NULL },
     { "icon", (void *)h_icon, "(ifffif)", NULL },
     { "edge_button", (void *)h_edge_button, "(*~i)", NULL },
     { "display_size", (void *)h_display_size, "()i", NULL },
@@ -560,6 +657,8 @@ static const NativeSymbol NATIVES[] = {
     { "health_today", (void *)h_health_today, "(*~)i", NULL },
     { "health_sleep", (void *)h_health_sleep, "(*~)i", NULL },
     { "phone_linked", (void *)h_phone_linked, "()i", NULL },
+    { "phone_send", (void *)h_phone_send, "(*~)i", NULL },
+    { "phone_recv", (void *)h_phone_recv, "(*~)i", NULL },
     { "media_state", (void *)h_media_state, "()i", NULL },
     { "media_text", (void *)h_media_text, "(i*~)i", NULL },
     { "media_cmd", (void *)h_media_cmd, "(i)i", NULL },
@@ -780,7 +879,7 @@ static bool load_room(slot_t *s);
 
 static slot_t *slot_scr(const fig_screen_t *c) { for (int i = 0; S && i < FIG_WASM_MAX; i++) if (S[i].used && c == &S[i].scr) return &S[i]; return NULL; }
 static void t_enter(slot_t *s) { s->edge[0] = 0; s->edgeIcon = -1; if (!s->inst) load_room(s); call(s, X_ENTER, 0, NULL); }
-static void t_step(slot_t *s, float dt) { uint32_t a[1] = { fbits(dt) }; call(s, X_STEP, 1, a); }
+static void t_step(slot_t *s, float dt) { uint32_t a[1] = { fbits(dt) }; call(s, X_STEP, 1, a); if (s->list) fig_list_step(s->list, dt); }
 static void t_draw(slot_t *s, const fig_xf_t *f, float a)
 {
     if (!s->inst || s->trapped) {                     // (a damaged module, or the frame before it closes)
@@ -791,6 +890,7 @@ static void t_draw(slot_t *s, const fig_xf_t *f, float a)
     curF = f; curA = a;
     call(s, s->fn[X_DRAW] ? X_DRAW : X_FACE_DRAW, 0, NULL);   // (only a face, installed before m.face 2: opened, it shows that)
     curF = NULL;
+    if (s->list) fig_list_draw(s->list, f, a);        // over what draw() drew
 }
 /// Its watch face (x: X_FACE_DRAW, or X_FACE_AOD), loaded when it's first drawn (on the home, or in the picker). false: the
 /// OS's face shows instead.
@@ -807,10 +907,24 @@ static bool t_face_draw(slot_t *s, int x, const fig_xf_t *f, float a)
     if (s->trapped) s->badFace = true;                // (t_frame says so, and it's the face no more)
     return ok;
 }
-static void t_tap(slot_t *s, float x, float y) { uint32_t a[2] = { fbits(x), fbits(y) }; call(s, X_TAP, 2, a); }
-static void t_press(slot_t *s, float x, float y, bool d) { uint32_t a[3] = { fbits(x), fbits(y), d ? 1u : 0u }; call(s, X_PRESS, 3, a); }
+static void list_row(fig_list_t *L, int i, const fig_xf_t *f, float a, float w, float h, float r, bool pressed)
+{
+    uint32_t v[5] = { (uint32_t)i, fbits(w), fbits(h), fbits(r), pressed ? 1u : 0u };
+    curF = f; curA = a;
+    call(L->ctx, X_LIST_ROW, 5, v);
+    curF = NULL;
+}
+static void t_tap(slot_t *s, float x, float y)
+{
+    int i = s->list ? fig_list_hit(s->list, x, y) : -1;
+    if (i >= 0) { uint32_t a[1] = { (uint32_t)i }; call(s, X_LIST_TAP, 1, a); return; }
+    uint32_t a[2] = { fbits(x), fbits(y) };
+    call(s, X_TAP, 2, a);
+}
+static void t_press(slot_t *s, float x, float y, bool d) { if (s->list) fig_list_press(s->list, x, y, d); uint32_t a[3] = { fbits(x), fbits(y), d ? 1u : 0u }; call(s, X_PRESS, 3, a); }
 static bool t_drag(slot_t *s, int ph, int ax, float dx, float dy, float v)
 {
+    if (s->list && fig_list_drag(s->list, ph, ax, dy)) return true;
     uint32_t a[5] = { (uint32_t)ph, (uint32_t)ax, fbits(dx), fbits(dy), fbits(v) };
     return call(s, X_DRAG, 5, a) && a[0] != 0;
 }
@@ -990,7 +1104,9 @@ static uint8_t *module_read(const manifest_t *m, bool *nomem)
 static void unload(slot_t *s)
 {
     if (s->env) wasm_runtime_destroy_exec_env(s->env);
-    fig_hr_stop(&s->app); fig_gps_stop(&s->app); imu_off(s); ongoing_off(s);   // (its holds go with it: the slot is reused)
+    fig_hr_stop(&s->app); fig_gps_stop(&s->app); imu_off(s); ongoing_off(s);
+    heap_caps_free(s->list); s->list = NULL;
+    if (rpc && rpc->to == s) { rpc->to = NULL; rpc->n = 0; }   // (its holds go with it: the slot is reused)
     if (s->inst) wasm_runtime_deinstantiate(s->inst);
     if (s->mod) wasm_runtime_unload(s->mod);
     heap_caps_free(s->code);
@@ -1464,6 +1580,13 @@ void fig__wasm_console(const char *a, const char *rest)
         return;
     }
 #ifdef HOST
+    if (!strcmp(w, "phone") && x) {                  // a reply of the phone's (R1A…) in hex, as a scenario plays it
+        uint8_t m[RPC_MAX]; int n = 0; unsigned v;
+        for (; n < RPC_MAX && sscanf(x + 2 * n, "%2x", &v) == 1; n++) { m[n] = (uint8_t)v; if (!x[2 * n + 1]) break; }
+        fig__wasm_phone(m, n);
+        printf("@OK app phone %d\n", n);
+        return;
+    }
     if (!strcmp(w, "file") && x) {
         FILE *f = fopen(x, "rb");
         if (!f) { printf("@ERR app file %s: can't read it\n", x); ESP_LOGW(TAG, "can't read %s", x); return; }

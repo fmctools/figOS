@@ -121,12 +121,18 @@ An app that exports `face_draw` is a watch face too, offered in the face picker 
 Its `face_aod` export draws the always-on display, once a minute (face-model.md §9); a figOS without it ignores the export.
 
 Its imports (module `figos`) are a subset of the `fig_` API: drawing (`fill_rrect`, `fill_circle`, `arc`, `line`, `text`
-in a type role and alignment, `text_width`, `icon`, the EdgeButton), colours only as theme roles, the screen
+in a type role and alignment, `text_width`, `icon`, the EdgeButton), colours as theme roles (`FIG_RGB` for a colour that's the user's content: a calendar's), the screen
 (`display_size`, `keep_on`, `close`), time (`now`, `clock`, `wake_at`), `log`, the store (`store_get`, `store_put`,
 `store_delete`, per app, the same quota and power-cut guarantees as `fig_store`), settings (`setting_get`,
 `setting_set`) and the lights round the edge (`leds_count`, `leds_angle`, `leds_begin`, `leds_point`, `leds_arc`,
 `leds_release`: design/os/leds.md; added 2026-11-10, still ABI 1, as a module that doesn't import them is unchanged; so
-everything figos_app.h marks 2026-12-22: the top bar's menu, the crown, sounds, notifications, the faces, the tilt). An install is refused when the module imports anything else, or something by the wrong signature.
+everything figos_app.h marks 2026-12-22: the top bar's menu, the crown, sounds, notifications, the faces, the tilt; and its last group: a list (`list`), wrapped text (`text_box`), the phone's services). An install is refused when the module imports anything else, or something by the wrong signature.
+
+The phone's services (`phone_send`, `phone_recv`) are FMC Companion's mini-app RPC (its docs/miniapp-rpc.md: the calendar,
+reminders, web requests …), answered by the phone app, which asks the user per app. The OS passes on what starts with
+`R1Q` alone, from the app on the screen alone, and right before it says which app that is (`R1I`, its id), so no app can
+ask as another. Replies wait in one queue (32 messages, PSRAM, allocated at the first request) for the app that asked
+last. Only the CMF Watch Pro 2 has the way there (`board_phone_rpc`); elsewhere `phone_send` says `FIG_ERR_UNSUPPORTED`.
 
 An app that exports `frame` is loaded at boot and stays (it has background work); one with `start` alone is loaded at
 boot, runs it and is unloaded at once, so apps' memory at boot doesn't add up; the others when opened, and unloaded 30 s after their screen goes (PSRAM back), or
