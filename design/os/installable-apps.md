@@ -118,7 +118,8 @@ in a type role and alignment, `text_width`, `icon`, the EdgeButton), colours onl
 (`display_size`, `keep_on`, `close`), time (`now`, `clock`, `wake_at`), `log`, the store (`store_get`, `store_put`,
 `store_delete`, per app, the same quota and power-cut guarantees as `fig_store`), settings (`setting_get`,
 `setting_set`) and the lights round the edge (`leds_count`, `leds_angle`, `leds_begin`, `leds_point`, `leds_arc`,
-`leds_release`: design/os/leds.md; added 2026-11-10, still ABI 1, as a module that doesn't import them is unchanged). An install is refused when the module imports anything else, or something by the wrong signature.
+`leds_release`: design/os/leds.md; added 2026-11-10, still ABI 1, as a module that doesn't import them is unchanged; so
+everything figos_app.h marks 2026-12-22: the top bar's menu, the crown, sounds, notifications, the faces, the tilt). An install is refused when the module imports anything else, or something by the wrong signature.
 
 An app that exports `frame` is loaded at boot and stays (it has background work); one with `start` alone is loaded at
 boot, runs it and is unloaded at once, so apps' memory at boot doesn't add up; the others when opened, and unloaded 30 s after their screen goes (PSRAM back). An app's statics live in its linear memory, so they last while it's loaded;

@@ -1,0 +1,26 @@
+# Orbit as an installed app (wasm-apps/orbit-rim): it plays itself till a tap; a round:
+# a finger round the rim, a tap slows time, three balls lost and it's over.
+seed 5
+set orbit-rim/best 42
+console app file ../../wasm-apps/orbit-rim/orbit-rim.wasm
+frames 3
+open orbit-rim
+wait 1.5
+expect text 42
+shot 01-demo
+tap 233 233
+wait 0.5
+expect no-text BEST
+drag 233 60 400 160 0.4
+tap 233 233
+wait 0.4
+shot 02-play
+wait 40
+expect text Game over
+shot 03-over
+tap 233 430
+wait 0.6
+expect no-text Game over
+swipe back
+wait 1.0
+expect screen face

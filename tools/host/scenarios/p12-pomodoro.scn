@@ -1,0 +1,39 @@
+# Pomodoro as an installed app (wasm-apps/pomodoro): the built-in one's settings carry over; its menu and settings in
+# the top bar's blind; it runs in the background with a chip on the face; a phase ends with a notification.
+set pomodoro/pom.short 1
+set pomodoro/pom.today 3
+console app file ../../wasm-apps/pomodoro/pomodoro.wasm
+frames 3
+open pomodoro
+wait 1.2
+expect text 25:00
+expect text Start
+shot 01-ready
+tap 233 30
+wait 1.0
+expect text Short break
+shot 02-phases
+tap 233 230
+wait 1.4
+expect text 1:00
+tap 233 430
+wait 2.0
+expect text Pause
+shot 03-running
+tap 180 30
+wait 1.0
+drag 233 330 233 150 0.2
+wait 0.8
+shot 04-menu-end
+swipe back
+wait 0.8
+home
+wait 1.2
+shot 05-face-chip
+wait 55.5
+expect text Break over
+shot 06-over
+wait 5
+open pomodoro
+wait 1.2
+expect text 25:00

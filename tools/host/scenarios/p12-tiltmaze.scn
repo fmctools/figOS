@@ -1,0 +1,24 @@
+# Tilt Maze as an installed app (wasm-apps/tiltmaze): the built-in one's level and difficulty carry over; the ball rolls
+# where the watch is tilted and rests when it's level; its menu.
+set tiltmaze/tmz.lvl 4
+set tiltmaze/tmz.dif 0
+accel 0 0 1
+console app file ../../wasm-apps/tiltmaze/tiltmaze.wasm
+frames 3
+open tiltmaze
+wait 1.0
+expect screen tiltmaze
+expect text Level 4
+shot 01-level
+accel 0.25 0 0.96
+wait 0.7
+shot 02-rolled
+accel 0 0 1
+wait 1.5
+expect still
+tap 233 30
+wait 1.0
+expect text Normal
+shot 03-menu
+swipe back
+wait 0.8

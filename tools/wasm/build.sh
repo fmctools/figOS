@@ -8,9 +8,9 @@ out=${2:-${src%.c}.wasm}
 [ $# -ge 2 ] && shift 2 || shift 1
 sdk=${WASI_SDK:-$(ls -d "$HOME"/.figos-cache/wasi/wasi-sdk-* 2>/dev/null | tail -1)}
 [ -x "$sdk/bin/clang" ] || { echo "no wasi-sdk: run tools/wasm/get-wasi-sdk.sh (or set WASI_SDK)" >&2; exit 1; }
-# no start function, no WASI: the exports are the callbacks; an 8 KB stack and 64 KB of memory to start (one page);
+# no start function, no WASI calls (the target gives math.h and string.h): the exports are the callbacks; an 8 KB stack and 64 KB of memory to start (one page);
 # libc's pure parts (memcpy, sinf) come from wasi-libc without its I/O
-"$sdk/bin/clang" --target=wasm32 -O2 -nostdlib -I"$here" \
+"$sdk/bin/clang" --target=wasm32-wasip1 -O2 -nostdlib -I"$here" \
     -Wl,--no-entry -Wl,--strip-debug -Wl,-z,stack-size=8192 -Wl,--initial-memory=65536 -Wl,--max-memory=262144 \
     -o "$out" "$src" "$@" -L"$sdk/share/wasi-sysroot/lib/wasm32-wasip1" -lc
 echo "$out: $(wc -c < "$out" | tr -d ' ') bytes"

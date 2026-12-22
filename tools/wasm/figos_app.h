@@ -21,6 +21,12 @@
 //   FIG_EXPORT(frame) void frame(float dt) { … }       // every frame, its screen showing or not (background work:
 //                                                      // keep it cheap); with the screen off only when fig_wake_at is due
 //   FIG_EXPORT(edge_tap) void edge_tap(void) { … }     // its EdgeButton (fig_edge_button) tapped
+//   FIG_EXPORT(rotary) int rotary(int detents) { … }   // the knob or the crown, clockwise positive: 1 when it's used
+//   FIG_EXPORT(menu_count) int menu_count(int m)       // the menu under its top bar's button (fig_top_bar): m 0, and
+//   FIG_EXPORT(menu_item) int menu_item(int m, int i)  //   its submenus 1…7. menu_item gives the row (fig_menu_row) and
+//   FIG_EXPORT(menu_pick) void menu_pick(int m, int i) //   returns FIG_ROW_*; all three, or there is no button. 32 rows
+//   FIG_EXPORT(face) void face(void) { … }             // a watch face asks for its value: fig_face_value (nothing: an
+//                                                      //   empty slot). Only an app with a frame()
 //
 // Rules: as AGENTS.md's for native apps. Colours only as FIG_C_* roles, text only in FIG_T_* roles, never block (a
 // callback has FIG_BUDGET_MS and FIG_BUDGET_OPS), draw from state (a still screen sends nothing). The C library's pure
@@ -51,6 +57,7 @@ enum {
     FIG_C_ON_SURFACE, FIG_C_ON_SURFACE_VARIANT, FIG_C_OUTLINE, FIG_C_OUTLINE_VARIANT, FIG_C_ERROR, FIG_C_ON_ERROR,
     FIG_C_ERROR_CONTAINER, FIG_C_ON_ERROR_CONTAINER, FIG_C_TRACK, FIG_C_SUCCESS, FIG_C_WARNING, FIG_C_INFO,
     FIG_C_BACKGROUND,                 // black
+    FIG_C_SEED, FIG_C_SUCCESS_CONTAINER,   // (figOS of 2026-12-22 on; an older one draws them black)
     FIG_C_COUNT
 };
 // ----- type roles (Wear's type scale) -----
@@ -65,7 +72,8 @@ enum { FIG_ALIGN_LEFT, FIG_ALIGN_CENTER, FIG_ALIGN_RIGHT, FIG_ALIGN_MIDDLE /* ce
 enum {
     FIG_I_NONE, FIG_I_CHECK, FIG_I_CLOSE, FIG_I_ADD, FIG_I_REMOVE, FIG_I_PLAY, FIG_I_PAUSE, FIG_I_STOP, FIG_I_REFRESH,
     FIG_I_SETTINGS, FIG_I_INFO, FIG_I_TIMER, FIG_I_LIST, FIG_I_EDIT, FIG_I_TROPHY, FIG_I_TARGET, FIG_I_GRID, FIG_I_BOLT,
-    FIG_I_COFFEE, FIG_I_MUSIC_NOTE, FIG_I_LIGHTBULB, FIG_I_UNDO, FIG_I_SUNNY, FIG_I_LOCK, FIG_I_COUNT
+    FIG_I_COFFEE, FIG_I_MUSIC_NOTE, FIG_I_LIGHTBULB, FIG_I_UNDO, FIG_I_SUNNY, FIG_I_LOCK,
+    FIG_I_TIMELAPSE, FIG_I_RESTART, FIG_I_CENTER, FIG_I_COUNT
 };
 enum { FIG_DRAG_BEGIN, FIG_DRAG_MOVE, FIG_DRAG_END };
 // errors (as fig_err.h)
@@ -158,6 +166,32 @@ enum { FIG_W_TEMP, FIG_W_CODE, FIG_W_FIRST_HOUR, FIG_W_SUNRISE, FIG_W_SUNSET, FI
 #define FIG_WEATHER_INTS (FIG_W_DAYS_AT + 3 * 7)
 FIG_IMPORT(weather_get) int fig_weather_get(int *out, int bytes);       // FIG_OK, FIG_ERR_NOT_FOUND (none)
 FIG_IMPORT(weather_city) int fig_weather_city(char *out, int cap);      // length, -1 none
+// ----- all from here to fig_vibrate: figOS of 2026-12-22 on (an older one refuses an app that uses them) -----
+/// Its top bar's button at 12 o'clock (label, FIG_I_* or 0), which brings its menu down; time 1: the clock beside it.
+FIG_IMPORT(top_bar) void fig_top_bar(const char *label, int n, int icon, int time);
+FIG_IMPORT(menu_row) void fig_menu_row(const char *label, int n, const char *sub, int sn, int icon);   // in menu_item()
+enum { FIG_ROW_CHOICE, FIG_ROW_SWITCH, FIG_ROW_ACTION, FIG_ROW_SUBMENU, FIG_ROW_INFO, FIG_ROW_ON = 8, FIG_ROW_APART = 16 };
+#define FIG_ROW_OPENS(m) (FIG_ROW_SUBMENU | (m) << 8)              // the submenu m (more than its own menu's number)
+FIG_IMPORT(wedge) void fig_wedge(float cx, float cy, float r, float deg0, float deg1, int color, float alpha);   // a pie slice
+FIG_IMPORT(confirm) void fig_confirm(int ok, const char *s, int n);   // the ConfirmationDialog, while its screen shows
+FIG_IMPORT(date) int fig_date(void);                               // yyyymmdd (0: not set)
+FIG_IMPORT(notify) void fig_notify(const char *title, int tn, const char *text, int n);   // one in 4 s; a tap opens the app
+FIG_IMPORT(alarm) void fig_alarm(float gain);                      // the alarm's chime (0…2.5), from frame() too; one in 4 s
+/// A running task as a chip on every face: progress 0…1 (< 0: over), the time it ends (fig_now; 0: none), an icon and a
+/// status ("%T": the time left). Only an app with a frame(). fig_ongoing_progress moves it.
+FIG_IMPORT(ongoing) void fig_ongoing(float progress, double count_to, int icon, const char *status, int n);
+FIG_IMPORT(ongoing_progress) void fig_ongoing_progress(float progress);
+/// In face(): the value between lo and hi, counting down to count_to (0: no) or a text (≤ 7 characters).
+FIG_IMPORT(face_value) void fig_face_value(float v, float lo, float hi, double count_to, int icon, const char *s, int n);
+FIG_IMPORT(face_changed) void fig_face_changed(void);              // ask face() again (a countdown needs no asking)
+FIG_IMPORT(swipe_content) void fig_swipe_content(int on);          // 1: left-to-right swipes are drag()'s too, not back (the
+                                                                   // left edge's back stays); in enter()
+enum { FIG_SFX_CLICK, FIG_SFX_SUCCESS, FIG_SFX_FAILURE, FIG_SFX_START };
+FIG_IMPORT(sfx) void fig_sfx(int kind);                            // while its screen shows
+FIG_IMPORT(imu_start) int fig_imu_start(int hz);                   // FIG_OK, or no sensor; stop it when it isn't needed
+FIG_IMPORT(imu_stop) void fig_imu_stop(void);
+/// The acceleration in g, in the screen's axes: x to 3 o'clock, y to 12, z out of the glass. 1: read, 0: none yet
+FIG_IMPORT(imu_get) int fig_imu_get(float *xyz, int bytes);
 FIG_IMPORT(vibrate) void fig_vibrate(int ms, float strength);           // one buzz (≤ 2000 ms, 0…1); nothing without a motor
 
 // ----- helpers (no libc needed) -----

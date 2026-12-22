@@ -1,0 +1,34 @@
+# 2048 as an installed app (wasm-apps/tiles): the built-in one's game and best carry over (its settings, the same id);
+# swipes in all four directions, a swipe right from the middle is the board's; New game asked once more, and given up;
+# the last move, game over and a new game.
+set tiles/t48.game 1100210000000000
+set tiles/t48.best 5000
+console app file ../../wasm-apps/tiles/tiles.wasm
+frames 3
+open tiles
+wait 1.0
+expect screen tiles
+expect text 4
+shot 01-carried-over
+swipe left
+wait 0.8
+shot 02-left
+swipe up
+wait 0.8
+swipe down
+wait 0.8
+drag 120 233 360 233 0.2
+wait 0.8
+expect screen tiles
+shot 03-moves
+press top
+wait 0.8
+expect text Start again?
+expect text Best 5000
+shot 04-asks
+tap 233 200
+wait 0.8
+expect no-text Start again?
+swipe back
+wait 1.0
+expect screen face

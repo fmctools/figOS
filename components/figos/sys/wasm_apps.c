@@ -16,6 +16,7 @@
 // An app is listed only through its manifest, so a cut before it leaves chunks no manifest names: swept at the next
 // boot, never listed or run. A reinstall writes a new GEN and switches the manifest in one record; the old chunks go
 // after (or at the next boot's sweep). Loading checks the size and the CRC: a damaged module is never run.
+#include <math.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -49,11 +50,14 @@ static const char *TAG = "apps";
 #define IDLE_UNLOAD_S 30.0                 // an app with no frame() export is unloaded this long after its screen went
 
 // ----- the app's exports (ABI 1) -----
-enum { X_ENTER, X_STEP, X_DRAW, X_TAP, X_PRESS, X_DRAG, X_TOP_PRESS, X_FRAME, X_EDGE_TAP, X_START, NX };
-static const char *const XNAME[NX] = { "enter", "step", "draw", "tap", "press", "drag", "top_press", "frame", "edge_tap", "start" };
+enum { X_ENTER, X_STEP, X_DRAW, X_TAP, X_PRESS, X_DRAG, X_TOP_PRESS, X_FRAME, X_EDGE_TAP, X_START,
+       X_ROTARY, X_MENU_COUNT, X_MENU_ITEM, X_MENU_PICK, X_FACE, NX };
+static const char *const XNAME[NX] = { "enter", "step", "draw", "tap", "press", "drag", "top_press", "frame", "edge_tap", "start",
+                                         "rotary", "menu_count", "menu_item", "menu_pick", "face" };
 // each export's signature (i i32, f f32): its parameters, then its results after the ':'. WAMR writes an export's results
 // into the call's argv whatever the caller expects, so a module whose exports differ is refused, never called.
-static const char *const XSIG[NX] = { ":", "f:", ":", "ff:", "ffi:", "iifff:i", ":i", "f:", ":", ":" };
+static const char *const XSIG[NX] = { ":", "f:", ":", "ff:", "ffi:", "iifff:i", ":i", "f:", ":", ":",
+                                        "i:i", "i:i", "ii:i", "ii:", ":" };
 
 typedef struct {
     uint32_t magic;                        // 'FWA1'
@@ -74,7 +78,6 @@ typedef struct {
     manifest_t m;
     fig_app_t app;
     fig_screen_t scr;
-    bool hasExport[NX];
     uint8_t *code;                         // the module's bytes (PSRAM; WAMR keeps pointers into them)
     wasm_module_t mod;
     wasm_module_inst_t inst;
@@ -88,6 +91,16 @@ typedef struct {
     bool damaged;                          // the stored module failed its check: listed, never run
     bool noMem;                            // its last load found no memory: the next open tries again
     bool closeReq;                         // it called fig_close()
+    char bar[16];                          // its top bar's button ("" none), and TimeText beside it
+    int barIcon;
+    bool barTime;
+    int ongoing;                           // its ongoing activity + 1 (0: none)
+    double noted, rang;                    // its last notification and alarm (a few seconds apart at least)
+    struct { float v, lo, hi; double count_to; char text[12]; int icon; bool set; } comp;   // what its face() gave
+    fig_comp_provider_t prov;
+    const fig_comp_provider_t *provs[2];
+    char provId[FIG_WASM_ID_MAX + 8];
+    int imu;                               // its hold of the motion sensor + 1 (0: none), only while its screen shows
     bool loadReq;                          // load it when its screen has gone (an update of an app with background work)
     uint32_t nCall[NX], usMax[NX];         // each callback's time, for `app stats ID` (measured on the board)
     uint64_t usSum[NX];
@@ -133,6 +146,7 @@ static fig_color_t role(int c)
     case 16: return t->errorContainer;       case 17: return t->onErrorContainer;
     case 18: return t->track;                case 19: return t->success;
     case 20: return t->warning;              case 21: return t->info;
+    case 23: return t->seed;                 case 24: return t->successContainer;
     default: return (fig_color_t){ 0, 0, 0 };
     }
 }
@@ -154,6 +168,7 @@ static const struct { const char *name; int icon; } ICONS[] = {
     { "list", FIG_ICON_LIST }, { "edit", FIG_ICON_EDIT }, { "trophy", FIG_ICON_TROPHY }, { "target", FIG_ICON_TARGET },
     { "grid", FIG_ICON_GRID }, { "bolt", FIG_ICON_BOLT }, { "coffee", FIG_ICON_COFFEE }, { "music_note", FIG_ICON_MUSIC_NOTE },
     { "lightbulb", FIG_ICON_LIGHTBULB }, { "undo", FIG_ICON_UNDO }, { "sunny", FIG_ICON_SUNNY }, { "lock", FIG_ICON_LOCK },
+    { "timelapse", FIG_ICON_TIMELAPSE }, { "restart", FIG_ICON_RESTART }, { "center", FIG_ICON_CENTER_FOCUS },
 };
 #define NICONS ((int)(sizeof ICONS / sizeof ICONS[0]))
 static int icon_of(int i) { return i >= 0 && i < NICONS ? ICONS[i].icon : FIG_ICON_NONE; }
@@ -194,6 +209,20 @@ static float h_text(wasm_exec_env_t e, int t, const char *s, int n, float x, flo
     if (align == 1) return fig_text_c(st, b, curF, x, y, col, al);
     if (align == 2) { float w = fig_text_width(st, b); fig_text(st, b, curF, x - w, y, col, al); return w; }
     return fig_text(st, b, curF, x, y, col, al);
+}
+static void h_wedge(wasm_exec_env_t e, float x, float y, float r, float d0, float d1, int c, float a)
+{
+    if (!drawing(e) || !num_ok(x) || !num_ok(y) || !num_ok(r) || !num_ok(d0) || !num_ok(d1) || d1 <= d0 || r <= 0) return;
+    a = curA * (a < 0 ? 0 : a > 1 ? 1 : a);
+    if (d1 - d0 >= 359.9f) { fig_circle(curF, x, y, r, role(c), a); return; }
+    float xy[2 * 124];
+    int n = 0, steps = 2 + (int)((d1 - d0) / 3);
+    xy[n++] = FIG_X(curF, x); xy[n++] = FIG_Y(curF, y);
+    for (int i = 0; i <= steps; i++) {
+        float t = (d0 + (d1 - d0) * i / steps) * (3.14159265f / 180);
+        xy[n++] = FIG_X(curF, x + r * cosf(t)); xy[n++] = FIG_Y(curF, y + r * sinf(t));
+    }
+    fig_gfx_fill_poly(xy, n / 2, role(c), a);
 }
 static float h_text_width(wasm_exec_env_t e, int t, const char *s, int n) { if (late(e)) return 0; char b[128]; cstr(b, sizeof b, s, n); return fig_text_width(type_role(t), b); }
 static void h_icon(wasm_exec_env_t e, int i, float x, float y, float sz, int c, float a)
@@ -335,6 +364,98 @@ static int h_weather_city(wasm_exec_env_t e, char *out, int cap)
     memcpy(out, w.city, (size_t)(n < cap ? n : cap));
     return n;
 }
+// ----- imports: gestures, sounds, the tilt (figOS of 2026-12-22 on; an older one refuses a module that asks) -----
+static void h_swipe_content(wasm_exec_env_t e, int on) { slot_t *s = slot_of(e); if (s) s->scr.swipe = on ? FIG_SWIPE_CONTENT : FIG_SWIPE_BACK; }
+static void h_sfx(wasm_exec_env_t e, int kind)
+{
+    static const uint8_t K[] = { FIG_SFX_CLICK, FIG_SFX_SUCCESS, FIG_SFX_FAILURE, FIG_SFX_START };
+    slot_t *s = slot_of(e);
+    if (s && kind >= 0 && kind < (int)sizeof K && fig_app_foreground() == &s->app) fig_sfx(K[kind]);
+}
+static void h_alarm(wasm_exec_env_t e, float gain)            // from the background too: an app with a frame() of its own
+{
+    slot_t *s = slot_of(e);
+    if (!s || !s->fn[X_FRAME] || !(gain > 0) || fig_now() - s->rang < 4) return;
+    s->rang = fig_now();
+    fig_sfx_gain(FIG_SFX_ALARM, gain > 2.5f ? 2.5f : gain);
+}
+static void h_notify(wasm_exec_env_t e, const char *t, int tn, const char *b, int bn)
+{
+    slot_t *s = slot_of(e);
+    if (!s || fig_now() - s->noted < 4) return;
+    s->noted = fig_now();
+    char title[48], text[120];
+    cstr(title, sizeof title, t, tn); cstr(text, sizeof text, b, bn);
+    fig_notify(&s->app, title, text, NULL, NULL);
+}
+static void h_confirm(wasm_exec_env_t e, int ok, const char *t, int n)
+{
+    slot_t *s = slot_of(e);
+    char b[48];
+    cstr(b, sizeof b, t, n);
+    if (s && fig_app_foreground() == &s->app) fig_confirm_show(ok != 0, b, &s->app);
+}
+static int h_date(wasm_exec_env_t e)
+{
+    time_t now = time(NULL);
+    struct tm tm;
+    localtime_r(&now, &tm);
+    return tm.tm_year + 1900 < 2025 ? 0 : (tm.tm_year + 1900) * 10000 + (tm.tm_mon + 1) * 100 + tm.tm_mday;
+}
+static void ongoing_off(slot_t *s) { if (s->ongoing) fig_ongoing_end(s->ongoing - 1); s->ongoing = 0; }
+static void h_ongoing(wasm_exec_env_t e, float p, double count_to, int icon, const char *t, int n)
+{
+    slot_t *s = slot_of(e);
+    char b[48];
+    cstr(b, sizeof b, t, n);
+    if (!s) return;
+    ongoing_off(s);
+    if (p >= 0 && s->fn[X_FRAME])
+        s->ongoing = fig_ongoing_start(&s->app, &(fig_ongoing_t){ .icon = icon_of(icon), .progress = p > 1 ? 1 : p, .status = b, .count_to = count_to, .timeout_s = 65000 }) + 1;
+}
+static void h_ongoing_progress(wasm_exec_env_t e, float p) { slot_t *s = slot_of(e); if (s && s->ongoing && p >= 0) fig_ongoing_update(s->ongoing - 1, p > 1 ? 1 : p, NULL); }
+static void h_face_value(wasm_exec_env_t e, float v, float lo, float hi, double count_to, int icon, const char *t, int n)
+{
+    slot_t *s = slot_of(e);
+    if (!s || !num_ok(v) || !num_ok(lo) || !num_ok(hi)) return;
+    s->comp.v = v; s->comp.lo = lo; s->comp.hi = hi; s->comp.count_to = count_to; s->comp.icon = icon_of(icon); s->comp.set = true;
+    cstr(s->comp.text, sizeof s->comp.text, t, n);
+}
+static void h_face_changed(wasm_exec_env_t e) { slot_t *s = slot_of(e); if (s) fig_comp_changed(s->provId); }
+static void h_top_bar(wasm_exec_env_t e, const char *t, int n, int icon, int time)
+{
+    slot_t *s = slot_of(e);
+    if (!s) return;
+    cstr(s->bar, sizeof s->bar, t, n);
+    s->barIcon = icon > 0 ? icon_of(icon) : -1; s->barTime = time != 0; s->scr.time = time != 0;
+}
+#define MENUS 8                                      // its menus: 0 the button's own, 1… submenus
+#define MROWS 32
+static struct { char label[28], sub[28]; int icon; } (*mrow)[MROWS], *mcur;   // [MENUS], PSRAM
+static void h_menu_row(wasm_exec_env_t e, const char *l, int ln, const char *t, int tn, int icon)
+{
+    if (late(e) || !mcur) return;
+    cstr(mcur->label, sizeof mcur->label, l, ln); cstr(mcur->sub, sizeof mcur->sub, t, tn);
+    mcur->icon = icon > 0 ? icon_of(icon) : -1;
+}
+static int h_imu_start(wasm_exec_env_t e, int hz)
+{
+    slot_t *s = slot_of(e);
+    if (!s) return FIG_ERR_ARG;
+    if (!s->imu) s->imu = fig_imu_start(&s->app, hz < 1 ? 1 : hz > 60 ? 60 : hz, 4) + 1;   // (a handle + 1; -1: no sensor)
+    return s->imu ? FIG_OK : FIG_ERR_UNSUPPORTED;
+}
+static void imu_off(slot_t *s) { if (s->imu) { fig_imu_stop(s->imu - 1); s->imu = 0; } }
+static void h_imu_stop(wasm_exec_env_t e) { slot_t *s = slot_of(e); if (s) imu_off(s); }
+static int h_imu_get(wasm_exec_env_t e, float *out, int cap)
+{
+    slot_t *s = slot_of(e);
+    fig_imu_t m;
+    if (!s || !s->imu || cap < 3 * (int)sizeof *out || !fig_imu_get(s->imu - 1, &m)) return 0;
+    float v[3] = { m.ax, m.ay, m.az };
+    memcpy(out, v, sizeof v);
+    return 1;
+}
 static void h_vibrate(wasm_exec_env_t e, int ms, float strength) { if (!late(e) && strength == strength) fig_vibrate(ms, strength); }
 // ----- imports: its data -----
 static bool key_from(char k[FSTORE_KEY], const char *s, int n)
@@ -432,6 +553,22 @@ static const NativeSymbol NATIVES[] = {
     { "weather_get", (void *)h_weather_get, "(*~)i", NULL },
     { "weather_city", (void *)h_weather_city, "(*~)i", NULL },
     { "vibrate", (void *)h_vibrate, "(if)", NULL },
+    { "swipe_content", (void *)h_swipe_content, "(i)", NULL },
+    { "sfx", (void *)h_sfx, "(i)", NULL },
+    { "imu_start", (void *)h_imu_start, "(i)i", NULL },
+    { "wedge", (void *)h_wedge, "(fffffif)", NULL },
+    { "alarm", (void *)h_alarm, "(f)", NULL },
+    { "notify", (void *)h_notify, "(*~*~)", NULL },
+    { "confirm", (void *)h_confirm, "(i*~)", NULL },
+    { "date", (void *)h_date, "()i", NULL },
+    { "ongoing", (void *)h_ongoing, "(fFi*~)", NULL },
+    { "ongoing_progress", (void *)h_ongoing_progress, "(f)", NULL },
+    { "face_value", (void *)h_face_value, "(fffFi*~)", NULL },
+    { "face_changed", (void *)h_face_changed, "()", NULL },
+    { "top_bar", (void *)h_top_bar, "(*~ii)", NULL },
+    { "menu_row", (void *)h_menu_row, "(*~*~i)", NULL },
+    { "imu_stop", (void *)h_imu_stop, "()", NULL },
+    { "imu_get", (void *)h_imu_get, "(*~)i", NULL },
 };
 #define NNATIVES ((int)(sizeof NATIVES / sizeof NATIVES[0]))
 
@@ -577,6 +714,7 @@ static bool call(slot_t *s, int x, int argc, uint32_t *args)
 static uint32_t fbits(float v) { uint32_t u; memcpy(&u, &v, 4); return u; }
 static bool load(slot_t *s);
 
+static slot_t *slot_scr(const fig_screen_t *c) { for (int i = 0; S && i < FIG_WASM_MAX; i++) if (S[i].used && c == &S[i].scr) return &S[i]; return NULL; }
 static void t_enter(slot_t *s) { s->edge[0] = 0; s->edgeIcon = -1; if (!s->inst) load(s); call(s, X_ENTER, 0, NULL); }
 static void t_step(slot_t *s, float dt) { uint32_t a[1] = { fbits(dt) }; call(s, X_STEP, 1, a); }
 static void t_draw(slot_t *s, const fig_xf_t *f, float a)
@@ -600,6 +738,55 @@ static bool t_drag(slot_t *s, int ph, int ax, float dx, float dy, float v)
 static bool t_top_press(slot_t *s) { uint32_t a[1] = { 0 }; return call(s, X_TOP_PRESS, 0, a) && a[0] != 0; }
 static const char *t_edge_action(slot_t *s, int *icon, bool *tonal) { if (!s->edge[0] || s->trapped) return NULL; *icon = s->edgeIcon; return s->edge; }
 static void t_edge_tap(slot_t *s) { call(s, X_EDGE_TAP, 0, NULL); }
+// its top bar and the menu under it, for the slot whose screen is on top (one blind at a time)
+static slot_t *front(void) { for (int i = 0; S && i < FIG_WASM_MAX; i++) if (S[i].used && fig_nav_top() == &S[i].scr) return &S[i]; return NULL; }
+static fig_menu_t menus[MENUS];
+static char mtitle[MENUS][28];
+static int m_count(int m) { uint32_t a[1] = { (uint32_t)m }; slot_t *s = front(); int n = s && call(s, X_MENU_COUNT, 1, a) ? (int)a[0] : 0; return n < 0 ? 0 : n > MROWS ? MROWS : n; }
+static void m_item(int m, int i, fig_menu_item_t *o)
+{
+    slot_t *s = front();
+    if (!mrow && !(mrow = heap_caps_calloc(MENUS, sizeof *mrow, MALLOC_CAP_SPIRAM))) return;
+    if (!s || i < 0 || i >= MROWS) return;
+    mcur = &mrow[m][i];
+    memset(mcur, 0, sizeof *mcur); mcur->icon = -1;
+    uint32_t a[2] = { (uint32_t)m, (uint32_t)i };
+    int f = call(s, X_MENU_ITEM, 2, a) ? (int)a[0] : 4, to = f >> 8 & 7;
+    static const uint8_t K[8] = { FIG_MENU_CHOICE, FIG_MENU_SWITCH, FIG_MENU_ACTION, FIG_MENU_SUBMENU, FIG_MENU_INFO, FIG_MENU_INFO, FIG_MENU_INFO, FIG_MENU_INFO };
+    o->label = mcur->label; o->sub = mcur->sub[0] ? mcur->sub : NULL; o->icon = mcur->icon;
+    o->kind = K[f & 7]; o->checked = o->on = f & 8; o->apart = f & 16;
+    if (o->kind == FIG_MENU_SUBMENU) {
+        if (to <= m) o->kind = FIG_MENU_INFO;         // (deeper only: no menu inside itself)
+        else { snprintf(mtitle[to], sizeof mtitle[to], "%s", mcur->label); o->submenu = &menus[to]; }
+    }
+    mcur = NULL;
+}
+static void m_pick(int m, int i) { uint32_t a[2] = { (uint32_t)m, (uint32_t)i }; slot_t *s = front(); if (s) call(s, X_MENU_PICK, 2, a); }
+#define MENU(m) static int mc##m(void) { return m_count(m); } static void mi##m(int i, fig_menu_item_t *o) { m_item(m, i, o); } static void mp##m(int i) { m_pick(m, i); }
+MENU(0) MENU(1) MENU(2) MENU(3) MENU(4) MENU(5) MENU(6) MENU(7)
+static const fig_top_bar_t *t_bar(void)
+{
+    slot_t *s = front();
+    static fig_top_bar_t b;
+    if (!s) s = slot_scr(fig_nav_current());          // (under a transition: the screen being drawn)
+    if (!s || !s->bar[0] || !s->fn[X_MENU_COUNT] || !s->fn[X_MENU_ITEM] || !s->fn[X_MENU_PICK]) return NULL;
+    static int (*const C[MENUS])(void) = { mc0, mc1, mc2, mc3, mc4, mc5, mc6, mc7 };
+    static void (*const I[MENUS])(int, fig_menu_item_t *) = { mi0, mi1, mi2, mi3, mi4, mi5, mi6, mi7 };
+    static void (*const P[MENUS])(int) = { mp0, mp1, mp2, mp3, mp4, mp5, mp6, mp7 };
+    for (int m = 0; m < MENUS; m++) menus[m] = (fig_menu_t){ .app = &s->app, .title = m ? mtitle[m] : s->m.name, .count = C[m], .item = I[m], .pick = P[m] };
+    b = (fig_top_bar_t){ .n = s->barTime ? 2 : 1, .slot = { { .kind = FIG_SLOT_BLIND, .icon = s->barIcon, .label = s->bar, .menu = &menus[0] }, { .kind = FIG_SLOT_TIME } } };
+    return &b;
+}
+static bool t_rotary(int d) { slot_t *s = front(); uint32_t a[1] = { (uint32_t)d }; return s && call(s, X_ROTARY, 1, a) && a[0] != 0; }
+static bool t_comp(slot_t *s, fig_comp_data_t *d)
+{
+    s->comp.set = false;
+    if (!s->used || !call(s, X_FACE, 0, NULL)) return false;
+    if (!s->comp.set) { d->type = FIG_COMP_EMPTY; return true; }
+    d->icon = s->comp.icon; d->value = s->comp.v; d->min = s->comp.lo; d->max = s->comp.hi; d->count_to = s->comp.count_to;
+    snprintf(d->text, sizeof d->text, "%s", s->comp.text);
+    return true;
+}
 static void t_open(slot_t *s) { fig_nav_push(&s->scr, FIG_ENTER_PUSH); }
 static void t_frame(slot_t *s, float dt)
 {
@@ -619,6 +806,7 @@ static void t_frame(slot_t *s, float dt)
         }
         return;
     }
+    if (s->imu && (fig_app_foreground() != &s->app || fig_locked())) imu_off(s);
     if (!s->inst) {                                  // an updated app with background work: loaded once its old screen went
         if (s->loadReq && !fig_nav_on_stack(&s->scr)) { s->loadReq = false; load(s); }
         return;
@@ -641,15 +829,17 @@ static void t_frame(slot_t *s, float dt)
     static const char *ea##k(int *i, bool *t) { return t_edge_action(&S[k], i, t); } \
     static void et##k(void) { t_edge_tap(&S[k]); } \
     static void o##k(void) { t_open(&S[k]); } \
-    static void f##k(float dt) { t_frame(&S[k], dt); }
+    static void f##k(float dt) { t_frame(&S[k], dt); } \
+    static bool g##k(fig_comp_type_t t, fig_comp_data_t *d) { (void)t; return t_comp(&S[k], d); }
 T(0) T(1) T(2) T(3) T(4) T(5) T(6) T(7) T(8) T(9) T(10) T(11) T(12) T(13) T(14) T(15)
 T(16) T(17) T(18) T(19) T(20) T(21) T(22) T(23) T(24) T(25) T(26) T(27) T(28) T(29) T(30) T(31)
 _Static_assert(FIG_WASM_MAX == 32, "one T(k) and R(k) a slot");
-#define R(k) { e##k, st##k, d##k, ta##k, p##k, dr##k, tp##k, ea##k, et##k, o##k, f##k }
+#define R(k) { e##k, st##k, d##k, ta##k, p##k, dr##k, tp##k, ea##k, et##k, o##k, f##k, g##k }
 static const struct {
     void (*enter)(void); void (*step)(float); void (*draw)(const fig_xf_t *, float); void (*tap)(float, float);
     void (*press)(float, float, bool); bool (*drag)(int, int, float, float, float); bool (*top_press)(void);
     const char *(*edge_action)(int *, bool *); void (*edge_tap)(void); void (*open)(void); void (*frame)(float);
+    bool (*comp)(fig_comp_type_t, fig_comp_data_t *);
 } TR[FIG_WASM_MAX] = {
     R(0), R(1), R(2), R(3), R(4), R(5), R(6), R(7), R(8), R(9), R(10), R(11), R(12), R(13), R(14), R(15),
     R(16), R(17), R(18), R(19), R(20), R(21), R(22), R(23), R(24), R(25), R(26), R(27), R(28), R(29), R(30), R(31),
@@ -662,7 +852,12 @@ static void slot_fill(slot_t *s)
                           .on_frame = TR[k].frame, .on_open = TR[k].open };
     s->scr = (fig_screen_t){ .name = s->m.id, .app = &s->app, .enter = TR[k].enter, .step = TR[k].step, .draw = TR[k].draw,
                              .tap = TR[k].tap, .press = TR[k].press, .drag = TR[k].drag, .top_press = TR[k].top_press,
-                             .edge_action = TR[k].edge_action, .edge_tap = TR[k].edge_tap };
+                             .edge_action = TR[k].edge_action, .edge_tap = TR[k].edge_tap, .top_bar = t_bar, .rotary = t_rotary };
+    s->bar[0] = 0;
+    // its value for the faces (an app with a face())
+    snprintf(s->provId, sizeof s->provId, "%s.value", s->m.id);
+    s->prov = (fig_comp_provider_t){ .id = s->provId, .name = s->m.name, .types = FIG_COMP_T(FIG_COMP_RANGED_VALUE) | FIG_COMP_T(FIG_COMP_SHORT_TEXT), .get = TR[k].comp };
+    s->provs[0] = &s->prov; s->provs[1] = NULL;
     s->goneAt = -1;
 }
 
@@ -704,7 +899,7 @@ static uint8_t *module_read(const manifest_t *m, bool *nomem)
 static void unload(slot_t *s)
 {
     if (s->env) wasm_runtime_destroy_exec_env(s->env);
-    fig_hr_stop(&s->app); fig_gps_stop(&s->app);   // (its holds go with it: the slot is reused)
+    fig_hr_stop(&s->app); fig_gps_stop(&s->app); imu_off(s); ongoing_off(s);   // (its holds go with it: the slot is reused)
     if (s->inst) wasm_runtime_deinstantiate(s->inst);
     if (s->mod) wasm_runtime_unload(s->mod);
     heap_caps_free(s->code);
@@ -790,6 +985,7 @@ static bool load(slot_t *s)
     if (!b) { s->damaged = true; ESP_LOGW(TAG, "%s: its module is missing or damaged: not run", s->m.id); return false; }
     const char *why = open_module(s, b, s->m.size, true);
     if (why) { ESP_LOGW(TAG, "%s: %s", s->m.id, why); s->noMem = why == NO_MEM; s->damaged = !s->noMem; return false; }
+    if (s->fn[X_FACE] && s->fn[X_FRAME] && !s->app.complications) { s->app.complications = s->provs; fig_comp_changed(NULL); }
     return true;
 }
 

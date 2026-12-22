@@ -631,7 +631,9 @@ fig_vibrate(40, 0.5f);                    // one buzz (≤ 2 s); a pattern is th
   stages are `kind` 0…3, not yet named. Steps, their goal,
   metres and each hour's steps and calories are there too (`d.steps`, `d.steps_h[h]`), not yet for installed apps.
 - Installed apps: the same as imports (`hr_start`, `hr_bpm`, `gps_get`, `health_today`, `media_*`, `weather_*`,
-  `vibrate`: `tools/wasm/figos_app.h`).
+  `vibrate`: `tools/wasm/figos_app.h`), and, from figOS of 2026-12-22 on, its menu in the top bar (`top_bar`, `menu_row`), the
+  crown (`rotary()`), sounds and the alarm, notifications, a value and a chip on the faces, left-to-right swipes and the
+  tilt. `wasm-apps/` has 2048, Orbit, Tilt Maze and Pomodoro, the watch's store apps, written with them (`util.h`).
 - Scenarios, the simulator and a board on a desk play them with the console's `watch` (`console watch …` in a
   scenario): `watch hr 72|off-wrist|off`, `watch gps LAT LON [ALT]|nofix|off`, `watch health KCAL GOAL LO HI [STEPS GOAL]|off`,
   `watch phone on|off`, `watch media playing|paused TITLE|ARTIST|off`, `watch weather TEMP CODE CITY|off`,
