@@ -92,7 +92,8 @@ void fig_sfx_gain(fig_sfx_t kind, float gain)
         return;
     }
     extern int fig__vib(void);
-    if (!fig__vib()) return;                            // Vibration Off: no taps either
+    extern bool fig__dnd_now(void);
+    if (!fig__vib() || fig__dnd_now()) return;          // Vibration Off, or do not disturb: no taps either
     wp2_vibrate(350);
     vib_until = wp2_millis() + MS[kind];
 }

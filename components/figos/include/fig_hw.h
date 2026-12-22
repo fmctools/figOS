@@ -31,7 +31,7 @@ typedef enum {
 bool fig_has(uint32_t hw);
 
 /// One buzz of the vibration motor: ms long (≤ 2000), at strength 0…1. A pattern is the app's, buzzes timed from its
-/// step. Nothing without a motor. (fig_sfx already buzzes on a board with a motor and no speaker.)
+/// step. Nothing without a motor, or while Do not disturb is on. (fig_sfx already buzzes on a board with a motor and no speaker.)
 void fig_vibrate(int ms, float strength);
 
 // ----- the knob (rotary input, as Wear's crown) -----

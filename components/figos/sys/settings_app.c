@@ -56,10 +56,11 @@ void fig_volume_set(int v)
 // the board's own do-not-disturb when it has one (the watch's: the phone sets it too), else figOS's
 extern int board_dnd(int set);
 bool fig_dnd(void) { int b = board_dnd(-1); return b >= 0 ? b : dnd; }
+bool fig__dnd_now(void) { int b = board_dnd(-2); return b >= 0 ? b : dnd; }
 void fig_dnd_set(bool on) { if (board_dnd(on) < 0) { dnd = on; settings_set("dnd", on ? "1" : "0"); } }
 int fig__vib(void) { return vib; }
 void fig__vib_set(int v) { char b[2] = { (char)('0' + v), 0 }; vib = v; settings_set("vib", b); }
-void fig__vib_buzz(int times) { fig_vibrate(VIB[vib].ms * times, VIB[vib].k); }
+void fig__vib_buzz(int times) { fig__vibrate(VIB[vib].ms * times, VIB[vib].k); }
 void fig_mute_toggle(void)
 {
     if (volume) { volumeBefore = volume; fig_volume_set(0); }

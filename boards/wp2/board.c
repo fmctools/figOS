@@ -203,10 +203,8 @@ static bool notes_poll(void)
         for (int r = 10; r >= 1; r--) if (wp2_message(r, e) && e[1] != HEALTH) post(e, false);
     }
     if (pending || !((wp2_note(e) && e[1] != HEALTH) || goal_note(e))) return false;
-    uint32_t dnd = 0;
-    ((int (*)(uint32_t *))0x100E16A1)(&dnd);            // ux2sys 9: do-not-disturb now (all day or its hours)
-    extern bool fig_dnd(void);                          // figOS's own, from quick settings
-    if (dnd || fig_dnd()) { post(e, false); return false; }
+    extern bool fig__dnd_now(void);
+    if (fig__dnd_now()) { post(e, false); return false; }
     // the panel on: a full wake lock under the message box's id 0x105 (0x101B59A8, as wp2_keep_screen_on;
     // its release 0x100C1858 restarts the auto-sleep time), the stock's late-resume then RESUMEs figOS
     ((void (*)(uint32_t))0x101B59A9)(0x105);
@@ -889,7 +887,9 @@ int board_raise_wake(int set)
 int board_dnd(int set)
 {
     if (set >= 0) prop_set(0x1C, set ? 1 : 0);
-    return *(volatile const uint32_t *)(0x380077F8 + 0xEC) ? 1 : 0;
+    uint32_t now = 0;
+    if (set == -2) ((int (*)(uint32_t *))0x100E16A1)(&now);   // ux2sys 9: on now (all day or its hours)
+    return now || *(volatile const uint32_t *)(0x380077F8 + 0xEC) ? 1 : 0;
 }
 static void prop_get(uint32_t id, void *out) { ((uint32_t (*)(uint32_t, void *))UX2SYS_GET)(id, out); }
 static uint32_t prop_u32(uint32_t id) { uint32_t v[2] = { 0, 0 }; prop_get(id, v); return v[0]; }
