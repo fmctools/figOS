@@ -1,0 +1,9 @@
+# Blood oxygen: health data turned off in Settings
+console watch health 320 500 52 148 8432 10000
+perm oxygen health off
+open oxygen
+wait 1
+expect no-dialog
+expect text Health data is off
+expect no-text Measure
+shot 01-denied

@@ -1,9 +1,8 @@
-# Heart rate: the permission refused
+# Heart rate: health data turned off in Settings
 console watch hr 72
+perm heart health off
 open heart
-wait 0.8
-expect dialog
-tap 160 357
 wait 1
+expect no-dialog
 expect text Health data is off
 shot 01-denied

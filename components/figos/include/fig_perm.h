@@ -27,7 +27,8 @@ typedef enum {
 } fig_perm_kind_t;
 typedef enum { FIG_PERM_ASK = 0, FIG_PERM_ALLOWED, FIG_PERM_DENIED } fig_perm_t;
 
-/// What the user said (ASK: not asked yet).
+/// What the user said (ASK: not asked yet). Health data is ALLOWED without asking for a built-in app whose .needs has
+/// FIG_HW_HEART or FIG_HW_HEALTH, until the user turns it off in Settings.
 fig_perm_t fig_permission(const struct fig_app *app, fig_perm_kind_t kind);
 /// Asks the user when it's ASK (a system dialog: "Allow Notes to use the microphone?"), else answers at once with what
 /// they said. answer(allowed, ctx) runs on the frame loop; a dialog swiped away answers false and asks again next time.

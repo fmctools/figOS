@@ -1,0 +1,32 @@
+# Heart rate on the face: the last reading, kept off the wrist
+# (alone in its row, so the slot is in the middle)
+console watch hr 72
+console watch health 320 500 52 148 8432 10000
+set fc.md.l heart.app
+set fc.bd.m heart.app
+set fc.cd.c heart.app
+face md
+face reload
+wait 1
+expect text 72
+tap 233 306
+wait 1
+expect screen heart
+expect text 72
+home
+wait 1
+expect screen face
+expect text 72
+expect text bpm
+shot 02-modular
+console watch hr off-wrist
+wait 11
+expect text 72
+face bd
+wait 1.2
+expect text 72 bpm
+shot 03-bold
+face cd
+wait 1.2
+expect text 72 bpm
+shot 04-card

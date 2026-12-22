@@ -17,8 +17,8 @@ static void on_frame(float dt)
 {
     (void)dt;
     bool want = fig_nav_top() == &MAIN && !fig_locked();
-    if (want && !held) held = fig_hr_start(&HEART_APP) == FIG_OK;           // (asks for the permission the first time)
-    if (!want && held) { fig_hr_stop(&HEART_APP); held = false; }
+    if (want && !held) held = fig_hr_start(&HEART_APP) == FIG_OK;
+    if (!want && held) { fig_hr_stop(&HEART_APP); held = false; fig_comp_changed("heart.app"); }
     fig_screen_keep_on(&HEART_APP, want && have && h.worn && !h.bpm);       // the first reading takes a few seconds
 }
 
@@ -61,10 +61,9 @@ static void draw(const fig_xf_t *f, float a)
 {
     const fig_theme_t *th = fig_theme();
     if (!allowed()) {
-        bool no = fig_permission(&HEART_APP, FIG_PERM_HEALTH) == FIG_PERM_DENIED;
         fig_icon(f, FIG_ICON_HEART, FIG_REF_C, 160, ICON, th->outline, a);
-        fig_text_mid(&FIG_TYPE_TITLE_SMALL, no ? "Health data is off" : "Needs health data", f, FIG_REF_C, 232, th->onSurface, a);
-        fig_text_mid(&FIG_TYPE_BODY_MEDIUM, no ? "Allow it in Settings \u203A Apps" : "Tap to allow", f, FIG_REF_C, 270, th->onSurfaceVariant, a);
+        fig_text_mid(&FIG_TYPE_TITLE_SMALL, "Health data is off", f, FIG_REF_C, 232, th->onSurface, a);
+        fig_text_mid(&FIG_TYPE_BODY_MEDIUM, "Allow it in Settings \u203A Apps", f, FIG_REF_C, 270, th->onSurfaceVariant, a);
         return;
     }
     char b[8] = "--";
@@ -82,16 +81,8 @@ static float load_x(void) { return FIG_REF_C - (ICON + FIG_SPACE_S + fig_text_wi
 static void moving(const fig_xf_t *f, float a) { if (measuring()) fig_loading(f, a, load_x(), 118, FIG_LOADING_S, false); }
 static bool box(int b[4]) { return measuring() && fig_loading_box(load_x(), 118, FIG_LOADING_S, b); }
 
-static void tap(float x, float y)
-{
-    (void)x; (void)y;
-    if (fig_permission(&HEART_APP, FIG_PERM_HEALTH) != FIG_PERM_ASK) return;
-    fig_sfx(FIG_SFX_CLICK);
-    fig_permission_request(&HEART_APP, FIG_PERM_HEALTH, NULL, NULL);
-}
-
 static const fig_screen_t MAIN = { .name = "heart", .app = &HEART_APP, .step = step, .draw = draw, .draw_moving = moving,
-                                   .moving_box = box, .tap = tap };
+                                   .moving_box = box };
 
 static void on_open(void)
 {
@@ -99,8 +90,26 @@ static void on_open(void)
     fig_nav_push(&MAIN, FIG_ENTER_PUSH);
 }
 
+// ----- the face: the last reading (the sensor stays off: the system's own, or this app's) -----
+static bool last_get(fig_comp_type_t type, fig_comp_data_t *d)
+{
+    (void)type;
+    d->icon = FIG_ICON_HEART;
+    fig_health_day_t t;
+    if (!allowed() || fig_health_today(&HEART_APP, &t) != FIG_OK || !t.hr_last) return false;   // "--"; a tap opens the app
+    snprintf(d->text, sizeof d->text, "%d", t.hr_last);
+    snprintf(d->title, sizeof d->title, "bpm");
+    snprintf(d->desc, sizeof d->desc, "Heart rate %d", t.hr_last);
+    return true;
+}
+// (its id is the app shortcut's: it takes its place, in slots already set to it too)
+static const fig_comp_provider_t HEART_LAST = { .id = "heart.app", .name = "Heart rate",
+    .types = FIG_COMP_T(FIG_COMP_SHORT_TEXT), .get = last_get };
+static const fig_comp_provider_t *const HEART_COMPS[] = { &HEART_LAST, NULL };
+
 extern const fig_app_icon_t HEART_ICON;        // heart_icon.c (tools/gen-app-icons.py, design/round-shell/icons/heart.svg)
 const fig_app_t HEART_APP = {
     .id = "heart", .name = "Heart rate", .icon = FIG_ICON_HEART, .icon_image = &HEART_ICON, .seed = 0xE52B3F,
     .needs = FIG_HW_HEART | FIG_HW_HEALTH, .on_frame = on_frame, .on_open = on_open,
+    .complications = HEART_COMPS,
 };

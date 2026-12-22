@@ -1,0 +1,47 @@
+# Steps, distance and calories on the face: a tap opens their page, a big day, no goals, Bold and Card
+console watch health 320 500 52 148 8432 10000
+set fc.md.l activity.steps
+set fc.md.b activity.dist
+set fc.md.r activity.kcal
+set fc.bd.m activity.steps
+set fc.cd.c activity.dist
+set fc.cd.l activity.steps
+set fc.cd.r activity.kcal
+face md
+face reload
+wait 1
+expect text 8,432
+tap 348 306
+wait 1
+expect text of 500 kcal
+home
+wait 6
+expect text 8,432
+expect text 5.9
+expect text 320
+shot 02-modular
+tap 118 306
+wait 1
+expect text of 10,000 steps
+home
+wait 1
+console watch health 1240 500 52 148 23456 10000
+wait 11
+expect text 23.4k
+expect text 16.4
+expect text 1,240
+shot 03-big-day
+face bd
+wait 1.2
+expect text 23.4k
+shot 04-bold
+face cd
+wait 1.2
+expect text 16.4 km
+expect text 23.4k
+shot 05-card
+console watch health 0 0 0 0 0 0
+face md
+wait 11
+expect text 0.0
+shot 06-empty-day
