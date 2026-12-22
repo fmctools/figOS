@@ -29,6 +29,9 @@ int wp2_present_rgb(const uint8_t *px, int x0, int y0, int x1, int y1);
 bool wp2_rgb_busy(void);
 // the memory the C heap lives in: one arena of the stock's RES heap, taken when the view was laid out
 void *wp2_arena(size_t *bytes);
+/// A big passing buffer from the stock's own heap, only while its reserve stays free (NULL); free: false, not one of them
+void *wp2_res_alloc(uint32_t n);
+bool wp2_res_free(void *p);
 // keeps the panel lit while on
 void wp2_keep_screen_on(bool on);
 // the screen sleeps into the always-on display figOS draws (the AOD setting on, figOS on top)

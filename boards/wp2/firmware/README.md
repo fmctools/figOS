@@ -66,7 +66,8 @@ repository is Apache-2.0 (NOTICE).
 - **The image** checks the fonts on NOR (another firmware's NOR refuses the view), lays the view out at PRELOAD, and at
   LAYOUT takes the view's surface (LVGL stops refreshing it), a sourceless full-screen `lv_img` for touch and crown (its
   KNOB callback makes it the knob object), a 10 ms LVGL timer, the RES heap above the stock's floor as figOS's C heap
-  (2.5-3.5 MiB) and a thread at priority 14 that runs figOS's coroutine scheduler.
+  (2.5-2.9 MiB: the stock's allocator stops the watch for good when that heap runs out, so it keeps over 1.7 MB; a big
+  passing buffer the arena has no room for is borrowed from it, `wp2_res_alloc`) and a thread at priority 14 that runs figOS's coroutine scheduler.
 - **Display.** figOS's RGB888 frame is posted to the surface as is; the LCDC converts it (cmf-watch-sdk docs/recon.md,
   "figOS firmware, RGB888 frames"), cutting each channel to RGB565 with no dither, so figOS draws greys as greys the
   panel has (`gfx_trunc`, core/gfx.h; else a fading grey goes green, blue and red). figOS's thread queues the frame and posts the view a message; the UI thread posts

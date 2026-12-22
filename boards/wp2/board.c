@@ -281,7 +281,7 @@ static void sramtest_cmd(const char *a, const char *rest)
     heap_caps_free(b.px);
 }
 // ----- how the last run ended (Settings › About › Diagnostics, console `diag`). The stock's reboot reason 0x10148D74:
-// type 0 a restart asked for (reason 70: figOS hung, main.rs hang_tick), 1 and 3 a key or power, 4 none of the known, a
+// type 0 a restart asked for (reason 70: figOS hung, main.rs hang_tick; 71: figOS asked, its Restart), 1 and 3 a key or power, 4 none of the known, a
 // watchdog among them, 5 the power controller's. And its coredump partition, written by its fatal error handler and
 // overwritten by the next one: 'C' 'D', u16 version, u32 size; at 0x1000 Zephyr's dump: 'Z' 'E' (12 bytes, reason at +8),
 // blocks 'A' (u16 version, u16 size; r0-r3 r12 lr pc xpsr sp) and 'M' (u16 version, u32 start, u32 end, bytes: the
@@ -304,6 +304,19 @@ static int put_addr(char *out, int n, uint32_t a)
     bool own = a >= IMAGE_BASE && a < IMAGE_BASE + IMAGE_MAX;
     return snprintf(out, n, own ? " F+%lx" : " %lx", (unsigned long)(own ? a - IMAGE_BASE : a));
 }
+// figOS's tasks run on stacks of their own, which the stock's dump doesn't have: before a fault of its own making
+// (abort, syscalls.c) the calls that led there go to the low end of the thread's stack, after the thread itself (_kernel
+// 0x380445B0 current +8, k_thread 0x118), which it does have
+#define TRAIL 0x4C415254u
+#define TRAIL_MAX 14
+void wp2_abort_trail(const uint32_t *sp)
+{
+    uint32_t t = *(volatile uint32_t *)0x380445B8u, n = 0;
+    if (t < IMAGE_BASE || t >= IMAGE_BASE + IMAGE_MAX) return;       // not figOS's thread
+    uint32_t *to = (uint32_t *)(uintptr_t)(t + 0x118);
+    for (int i = 0; i < 400 && n < TRAIL_MAX; i++) if (return_addr(sp[i])) to[2 + n++] = sp[i] & ~1u;
+    to[0] = TRAIL; to[1] = n;
+}
 static uint32_t rd32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
 /// The dump d of n bytes as a line; false: not a dump
 static uint8_t peek8(uint32_t a);
@@ -312,7 +325,7 @@ static bool dump_line(const uint8_t *d, uint32_t n, char *out, int cap)
     if (n < 12 || d[0] != 'Z' || d[1] != 'E') return false;
     uint32_t r[9] = { 0 };
     char name[17] = "?";
-    const uint8_t *stack = NULL, *end = NULL, *rec = NULL;
+    const uint8_t *stack = NULL, *end = NULL, *rec = NULL, *trail = NULL;
     for (uint32_t at = 12; at + 5 <= n;) {
         if (d[at] == 'A') {
             uint32_t len = d[at + 3] | d[at + 4] << 8;
@@ -329,7 +342,8 @@ static bool dump_line(const uint8_t *d, uint32_t n, char *out, int cap)
                 for (; i < 16 && m[0x78 + i] >= 32 && m[0x78 + i] < 127; i++) name[i] = (char)m[0x78 + i];
                 name[i] = 0;
                 if (!i) snprintf(name, sizeof name, a >= IMAGE_BASE && a < IMAGE_BASE + IMAGE_MAX ? "figOS" : "%08lx", (unsigned long)a);
-            } else if (!stack || (r[8] >= a && r[8] < b)) {              // its stack: from sp, or all (a fault in an interrupt)
+            } else if (b - a >= 8 + 4 * TRAIL_MAX && rd32(m) == TRAIL && rd32(m + 4) <= TRAIL_MAX) trail = m;
+            else if (!stack || (r[8] >= a && r[8] < b)) {              // its stack: from sp, or all (a fault in an interrupt)
                 stack = m + (r[8] >= a && r[8] < b ? r[8] - a : 0);
                 end = m + (b - a);
             }
@@ -338,6 +352,11 @@ static bool dump_line(const uint8_t *d, uint32_t n, char *out, int cap)
     }
     int k = snprintf(out, cap, "Crash %lu in %s:", (unsigned long)rd32(d + 8), name);
     int found = 0;
+    if (trail) {
+        k += snprintf(out + k, k < cap ? cap - k : 0, " gave up");
+        for (uint32_t i = 0; i < rd32(trail + 4) && k < cap - 14; i++) k += put_addr(out + k, cap - k, rd32(trail + 8 + 4 * i));
+        return true;
+    }
     if (rec && rd32(rec + 0xA0)) {
         for (int i = 0; i < 9 && k < cap - 14 && rd32(rec + 0xA0 + i * 4); i++) k += put_addr(out + k, cap - k, rd32(rec + 0xA0 + i * 4));
         return true;
@@ -369,7 +388,11 @@ bool board_diag(char *out, int n)
     heap_caps_free(m);
     int k = snprintf(out, n, "%s. CPU %lu MHz%s, loop %lu, copy %lu. Restart %u/%u. ", gfx_speed[0] ? gfx_speed : "No frames timed yet",
                      (unsigned long)mhz, DVFS_LOCKED ? " locked" : "", (unsigned long)(t1 - t0), (unsigned long)(t2 - t1), type, reason);
-    if (k < n) k += snprintf(out + k, n - k, "Touches");
+    // the heap figOS shares with the stock (ResFbHeap 0x38043824: free +8, the lowest since boot +0xC): at 0 the watch resets
+    if (k < n) k += snprintf(out + k, n - k, "Stock memory %lu KB, lowest %lu. ", (unsigned long)rd32((const uint8_t *)0x3804382C) / 1024,
+                             (unsigned long)rd32((const uint8_t *)0x38043830) / 1024);
+    extern uint32_t wp2_frames_lost(void);
+    if (k < n) k += snprintf(out + k, n - k, "Frames lost %lu. Touches", (unsigned long)wp2_frames_lost());
     for (int i = 0; i < 6 && k < n; i++) k += snprintf(out + k, n - k, " %u/%u", touches[i].ms, touches[i].px);
     if (k < n) k += snprintf(out + k, n - k, ". ");
     if (k >= n) return true;
@@ -1112,7 +1135,8 @@ int64_t pm_log_due(void) { return INT64_MAX; }
 // plays waits in OUT and audio_pump, on figOS's thread in wp2_input_poll, hands it on as the shell's ring takes it;
 // what's recorded is taken from the shell's ring the same way. -----
 #define OUT_MAX (AUDIO_RATE * 2)                // 2 s of sound or speech waiting (PSRAM)
-#define REC_MAX (AUDIO_RATE * 30)               // as the reference board: 30 s (PSRAM, made at the first recording)
+#define REC_MAX (AUDIO_RATE * 30)               // as the reference board: 30 s (PSRAM, made at the first recording); 15 with less memory
+static size_t recMax = REC_MAX;
 #define OUT_IDLE_MS 1500                         // the track closed this long after the last sound
 static int16_t *out, *rec;
 static size_t outN, outAt, recN;
@@ -1171,8 +1195,8 @@ void wp2_sfx_sound(int kind, float gain)        // (stubs.c fig_sfx: the motor t
 
 static void rec_take(void)
 {
-    if (recN >= REC_MAX) return;
-    int k = wp2_mic_read(rec + recN, (REC_MAX - recN) * 2);
+    if (recN >= recMax) return;
+    int k = wp2_mic_read(rec + recN, (recMax - recN) * 2);
     if (k < 0) { ESP_LOGW("audio", "the mic could not start"); recOn = false; liveLevel = -1; return; }
     size_t n = (size_t)k / 2;
     recRaw += (uint32_t)k;
@@ -1209,7 +1233,8 @@ void audio_init(void) {}
 void audio_rec_start(bool chime)
 {
     if (recOn) return;
-    if (!rec && !(rec = heap_caps_malloc(REC_MAX * sizeof *rec, MALLOC_CAP_SPIRAM))) {
+    if (!rec && !(rec = heap_caps_malloc((recMax = REC_MAX) * sizeof *rec, MALLOC_CAP_SPIRAM)) &&
+        !(rec = heap_caps_malloc((recMax = REC_MAX / 2) * sizeof *rec, MALLOC_CAP_SPIRAM))) {
         ESP_LOGW("audio", "no memory for a recording");
         return;
     }

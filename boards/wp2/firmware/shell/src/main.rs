@@ -49,9 +49,11 @@ const COVER: u8 = 0x40;
 // cannot stall BLE, sensors or the UI (cmf-watch-sdk docs/recon.md)
 const PRIO: i32 = 14;
 // the C heap: as much of the RES heap as keeps the stock's floor, at least MIN (two RGB888 frames, the text cache, a
-// transition snapshot; cmf-watch-sdk docs/specs/2026-12-19-figos-firmware-design.md, "Measured")
+// transition snapshot; cmf-watch-sdk docs/specs/2026-12-19-figos-firmware-design.md, "Measured"). Not more than it
+// uses: out of RES memory the stock's allocator stops for good and the watch resets (recon.md, "JHeap never returns
+// NULL"), and 3.5 MiB left it 971 KB, 462 at the lowest. Big passing buffers come from wp2_res_alloc
 const ARENA_MIN: u32 = 2560 * 1024;
-const ARENA_MAX: u32 = 3584 * 1024;
+const ARENA_MAX: u32 = 2944 * 1024;
 const TASK_STACK: u32 = 16 * 1024;
 const NONE: u8 = 0xFF;
 // JX402 1.0.0.73: set to 1 at "ota app start" (0x10058294), never cleared (the OTA ends in a reboot): the stock is
@@ -109,6 +111,8 @@ static STOPPED: AtomicBool = AtomicBool::new(false);
 static BEAT: AtomicU32 = AtomicU32::new(0);
 static TICK_AT: AtomicU32 = AtomicU32::new(0);
 static ARENA: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
+// figOS's blocks of the RES heap beside the arena (wp2_res_alloc)
+static BLOCKS: [AtomicUsize; 4] = [const { AtomicUsize::new(0) }; 4];
 // UI thread only
 static mut HIT: Obj = null_mut();
 static mut TIMER: *mut c_void = null_mut();
@@ -489,7 +493,34 @@ fn heap_offer() -> u32 {
     port::with_heap_lock(|| unsafe { port::heap_snapshot(&WP2) }.map_or(0, |h| h.grantable(u32::MAX, ALIGN, SERVICE_HEADROOM)))
 }
 
+// A big buffer figOS holds for a while (a transition's picture, a recording) that its arena has no room for: from the RES
+// heap when the stock's floor stays free, else NULL. figOS's thread only.
+#[unsafe(no_mangle)]
+extern "C" fn wp2_res_alloc(n: u32) -> *mut u8 {
+    let Some(slot) = BLOCKS.iter().find(|b| b.load(Ordering::Relaxed) == 0) else { return null_mut() };
+    let p = port::with_heap_lock(|| unsafe {
+        match port::heap_snapshot(&WP2) {
+            Ok(h) if h.grantable(n, ALIGN, SERVICE_HEADROOM) >= n => port::alloc_unchecked(&WP2, wp2_core::heap::RES, n, ALIGN),
+            _ => null_mut(),
+        }
+    });
+    slot.store(p as usize, Ordering::Relaxed);
+    p
+}
+
+// false: not one of wp2_res_alloc's
+#[unsafe(no_mangle)]
+extern "C" fn wp2_res_free(p: *mut u8) -> bool {
+    let Some(slot) = BLOCKS.iter().find(|b| !p.is_null() && b.load(Ordering::Relaxed) == p as usize) else { return false };
+    slot.store(0, Ordering::Relaxed);
+    port::with_heap_lock(|| unsafe { port::free(&WP2, wp2_core::heap::RES, p) });
+    true
+}
+
 fn free_arena() {
+    for b in &BLOCKS {
+        wp2_res_free(b.load(Ordering::Relaxed) as *mut u8);
+    }
     let p = ARENA[0].swap(0, Ordering::Relaxed) as *mut u8;
     ARENA[1].store(0, Ordering::Relaxed);
     port::with_heap_lock(|| unsafe { port::free(&WP2, wp2_core::heap::RES, p) });
@@ -691,7 +722,7 @@ extern "C" fn wp2_arena(bytes: &mut usize) -> *mut u8 {
 #[unsafe(no_mangle)]
 extern "C" fn wp2_exit(_code: i32) -> ! {
     // figOS's Restart (esp_restart): the watch restarts; a parked figOS would leave a frozen face
-    stock!(SYS_REBOOT, fn(u32))(0);
+    stock!(SYS_REBOOT, fn(u32))(71); // (Diagnostics: figOS asked, not the stock)
     park()
 }
 

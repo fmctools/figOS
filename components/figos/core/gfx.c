@@ -795,8 +795,13 @@ void gfx_begin(void)
     static int late;
     int64_t tw = esp_timer_get_time();
     if (xSemaphoreTake(idle[cur], pdMS_TO_TICKS(500)) != pdTRUE) {
-        ESP_LOGE("gfx", "frame %d not sent after 500 ms", cur);
-        if (++late >= 3) esp_restart();                 // the panel stopped answering: start over
+        // a board that shows whole frames shares its display (the watch's stock firmware): a frame waits there while the
+        // screen is off or something covers figOS, and that is no fault. Restarted here, the watch froze and rebooted
+        if (board_frames) ESP_LOGW("gfx", "frame %d still with the display after 500 ms", cur);
+        else {
+            ESP_LOGE("gfx", "frame %d not sent after 500 ms", cur);
+            if (++late >= 3) esp_restart();             // the panel stopped answering: start over
+        }
     } else late = 0;
     t_begin = esp_timer_get_time();
     st.begin_wait += t_begin - tw;

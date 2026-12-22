@@ -369,9 +369,18 @@ void esp_restart(void)
 }
 
 // ----- heap_caps: one heap (the C heap on the bridge's arena, syscalls.c); PSRAM is the only memory an app gets -----
-void *heap_caps_malloc(size_t n, uint32_t caps) { (void)caps; return malloc(n); }
-void *heap_caps_calloc(size_t n, size_t size, uint32_t caps) { (void)caps; return calloc(n, size); }
-void heap_caps_free(void *p) { free(p); }
+// (a buffer of RES_MIN or more that doesn't fit there: the stock's heap, wp2_res_alloc. Bigger than an installed app's
+// memory, so heap_caps_realloc never meets one)
+#define RES_MIN (400 * 1024)
+void *heap_caps_malloc(size_t n, uint32_t caps) { (void)caps; void *p = malloc(n); return p || n < RES_MIN ? p : wp2_res_alloc(n); }
+void *heap_caps_calloc(size_t n, size_t size, uint32_t caps)
+{
+    (void)caps;
+    void *p = calloc(n, size);
+    if (p || n * size < RES_MIN) return p;
+    return (p = wp2_res_alloc(n * size)) ? memset(p, 0, n * size) : NULL;
+}
+void heap_caps_free(void *p) { if (!wp2_res_free(p)) free(p); }
 void *heap_caps_realloc(void *p, size_t n, uint32_t caps) { (void)caps; return realloc(p, n); }
 size_t heap_caps_get_free_size(uint32_t caps) { (void)caps; return wp2_heap_free(); }
 size_t heap_caps_get_largest_free_block(uint32_t caps) { (void)caps; return wp2_heap_free(); }

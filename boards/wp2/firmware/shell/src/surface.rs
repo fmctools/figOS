@@ -2,7 +2,7 @@
 //! figOS's RGB888 frame goes to the panel through view 16's own surface, as is: the LCDC converts it to the panel's
 //! RGB565 (cmf-watch-sdk docs/recon.md, "figOS firmware, RGB888 frames"). LVGL stops refreshing the view meanwhile.
 //! figOS (app thread) queues a frame; the UI thread (the view's message, or its timer) posts it.
-use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use wp2_core::load::sync_psram;
 use wp2_core::stock::{SURFACE_BEGIN_DRAW, SURFACE_BEGIN_FRAME, SURFACE_END_DRAW, SURFACE_END_FRAME, VIEW_PAUSE_DRAW,
                       VIEW_POST_MESSAGE, VIEW_RESUME_DRAW};
@@ -51,9 +51,45 @@ pub fn lvgl(on: bool) {
     }
 }
 
+/// The surface's posts in flight, which the composer counts down as it lets go of a frame.
+fn in_flight() -> &'static AtomicI32 {
+    unsafe { &*((SURFACE.load(Ordering::Relaxed) + 0x38) as *const AtomicI32) }
+}
+
 /// The composer still reads a frame posted here.
 pub fn posting() -> bool {
-    usable() && at::<u32>(0x38) != 0
+    usable() && in_flight().load(Ordering::Acquire) > 0
+}
+
+// a posted frame the composer never let go of (seen in the emulator: figOS waited for it, then restarted the watch):
+// given up after LOST_MS with the screen on; how many, for Diagnostics
+const LOST_MS: u32 = 1000;
+static WAITING_SINCE: AtomicU32 = AtomicU32::new(0);
+static LOST: AtomicU32 = AtomicU32::new(0);
+#[unsafe(no_mangle)]
+extern "C" fn wp2_frames_lost() -> u32 { LOST.load(Ordering::Relaxed) }
+
+/// UI thread, each tick: the only one that posts, so between its look and its write only the composer's own
+/// count-down can come, and the exchange then fails.
+fn give_up_lost() {
+    if !usable() {
+        return;
+    }
+    let n = in_flight().load(Ordering::Acquire);
+    if n < 0 { // one given up came back after all
+        let _ = in_flight().compare_exchange(n, 0, Ordering::AcqRel, Ordering::Relaxed);
+    }
+    let now = crate::millis() | 1;
+    let since = WAITING_SINCE.load(Ordering::Relaxed);
+    if n <= 0 {
+        WAITING_SINCE.store(0, Ordering::Relaxed);
+    } else if since == 0 || crate::event_paused() {
+        WAITING_SINCE.store(now, Ordering::Relaxed);
+    } else if now.wrapping_sub(since) > LOST_MS && in_flight().compare_exchange(n, 0, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
+        LOST.fetch_add(1, Ordering::Relaxed);
+        WAITING_SINCE.store(0, Ordering::Relaxed);
+        crate::log(c"[figos] a frame the display kept for %u ms: given up\n", now.wrapping_sub(since));
+    }
 }
 
 /// App thread: figOS's frame (466 × 466 R, G, B bytes) and the rectangle to post, inclusive. 0 queued, 1 the last one
@@ -102,6 +138,7 @@ pub fn on_message() {
 
 /// UI thread, each timer tick and on FRAME_READY.
 pub fn tick() {
+    give_up_lost();
     restore();
     if REPAUSE.swap(false, Ordering::Relaxed) {
         lvgl(false);
@@ -122,6 +159,7 @@ pub fn tick() {
     let t2 = crate::millis();
     st_add(3, t2.wrapping_sub(t0));
     T_POSTED.store(t2 | 1, Ordering::Relaxed);
+    WAITING_SINCE.store(t2 | 1, Ordering::Relaxed);
     RGB_PX.store(0, Ordering::Release);
 }
 
@@ -166,7 +204,7 @@ fn pending() -> bool {
 /// before LVGL or a stock popup draws there).
 fn restore() {
     let s = SURFACE.load(Ordering::Relaxed);
-    if !pending() || (s != 0 && at::<u32>(0x38) != 0) {
+    if !pending() || (s != 0 && in_flight().load(Ordering::Acquire) > 0) {
         return;
     }
     for saved in &SAVED {

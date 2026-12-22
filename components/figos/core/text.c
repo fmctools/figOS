@@ -17,6 +17,9 @@ static void scratch_free(void *p);
 #define STB_TRUETYPE_IMPLEMENTATION
 #define STBTT_malloc(x, u) ((void)(u), scratch_alloc(x))
 #define STBTT_free(x, u) ((void)(u), scratch_free(x))
+// no aborts: its asserts are its own debugging (a sliver of an edge out of place) and "no memory", which its code then
+// handles (the glyph stays blank). One of those restarted the watch
+#define STBTT_assert(x) ((void)0)
 #include "third_party/stb_truetype.h"
 
 #define PSRAM (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
@@ -46,7 +49,9 @@ static font_t *fonts;                 // TF_COUNT of them, in PSRAM
 static uint8_t *gamma_lut;            // 256 entries, in PSRAM
 static uint8_t *scratch;              // the rasteriser's arena
 static size_t scratch_used;
-#define SCRATCH_BYTES (48 * 1024)
+// the active edges alone are asked for 2,000 at a time, 28 bytes each on a 32-bit chip: with 48 KB every new glyph took
+// 56 KB from the heap, and there was no glyph (then an abort) without a free block that big
+#define SCRATCH_BYTES (88 * 1024)
 
 static void *scratch_alloc(size_t n)
 {

@@ -57,5 +57,8 @@ int _write(int fd, const char *buf, int n)
 int _getpid(void) { return 1; }
 int _kill(int pid, int sig) { (void)pid; (void)sig; errno = EINVAL; return -1; }
 int _gettimeofday(void *tv, void *tz) { (void)tv; (void)tz; errno = ENOSYS; return -1; }
-extern void wp2_exit(int code) __attribute__((noreturn));
-void _exit(int code) { wp2_exit(code); }
+// abort(), a failed assert, the runtime giving up: a fault, not a quiet restart, so the stock keeps a dump of it with the
+// calls that led here (Diagnostics, board.c dump_line)
+extern void wp2_abort_trail(const uint32_t *sp);
+void abort(void) { wp2_abort_trail(__builtin_frame_address(0)); __asm volatile("udf #0"); __builtin_unreachable(); }
+void _exit(int code) { (void)code; abort(); }
