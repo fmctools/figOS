@@ -161,7 +161,7 @@ static inline __attribute__((always_inline)) void conv_row_bytes(const uint8_t *
     // this row's offsets for the four columns of the pattern, as table bases (+4 centres the index)
     const uint16_t *tr[4], *tg[4], *tb[4];
     for (int c = 0; c < 4; c++) {
-        int d = bl[(x + c) & 3];
+        int d = gfx_trunc ? 8 : bl[(x + c) & 3];        // (a frame with its dither in it already: 8 is no offset)
         tr[c] = TR + (d >> 1); tg[c] = TG + 2 + (d >> 2); tb[c] = TB + (d >> 1);
     }
     int i = 0;
@@ -726,7 +726,6 @@ static void snap_run(uint8_t *drow, int x0, int x1, const uint8_t *srow, int32_t
     if (sx >= hi) return;
     int n = (hi - sx + step - 1) / step;
     if (n > x1 - x0) n = x1 - x0;
-    uint32_t was = 0, now = 0;                                     // the last pixel, before and after: most are like it
     const bool four = step <= 81920;                               // 4 frame pixels take 5 of the picture's at most
     for (uint8_t *d = drow + x0 * 3; n > 0; n--, sx += step, d += 3) {
         const uint8_t *p = srow + (sx >> 16) * 3;
@@ -737,11 +736,7 @@ static void snap_run(uint8_t *drow, int x0, int x1, const uint8_t *srow, int32_t
             memcpy(&v, p, 4);
             if (!(v & 0xFFFFFF)) continue;
         }
-        if (w < 256) {
-            v &= 0xFFFFFF;
-            if (v != was) { was = v; now = gfx_grey((((v & 0xFF00FF) * w >> 8) & 0xFF00FF) | (((v & 0xFF00) * w >> 8) & 0xFF00)); }
-            v = now;
-        }
+        if (w < 256) v = (((v & 0xFF00FF) * w >> 8) & 0xFF00FF) | (((v & 0xFF00) * w >> 8) & 0xFF00);
         d[0] = (uint8_t)v; d[1] = (uint8_t)(v >> 8); d[2] = (uint8_t)(v >> 16);
     }
 }
@@ -866,6 +861,41 @@ void gfx_touch(int x0, int y0, int x1, int y1)
 
 static void snap_take(void);
 
+/// gfx_trunc's dither, in the frame itself: every channel to 5 bits with one threshold for all three, so a grey is made of
+/// two greys the panel has, never of a green or a red. A level the panel has (l << 3 | l >> 2) stays as it is: flat
+/// colours at rest have no grain (theme.c), and a pixel kept from an earlier frame may pass twice.
+static inline uint32_t dither4(uint32_t v, uint32_t off)       // four channels at once
+{
+    uint32_t h = (v - (v >> 5 & 0x07070707) + off) & 0xF8F8F8F8;
+    return h | (h >> 5 & 0x07070707);
+}
+void gfx__dither(uint8_t *f, int x0, int y0, int x1, int y1)
+{
+    for (int y = y0; y < y1; y++) {
+        int xa, xb;                                                        // the row's part inside the round glass
+        shape_round_inset(y, &xa, &xb);
+        xa = (xa > x0 ? xa : x0) & ~3; xb = ((xb < x1 ? xb : x1) + 3) & ~3;
+        if (xb > FIG_W) xb = FIG_W;
+        uint8_t o[12];
+        for (int i = 0; i < 12; i++) o[i] = bayer[y & 3][i / 3] >> 1;      // 0…7
+        uint32_t o0, o1, o2, a = 0, b = 0, c = 0, na = 0, nb = 0, nc = 0;
+        memcpy(&o0, o, 4); memcpy(&o1, o + 4, 4); memcpy(&o2, o + 8, 4);
+        uint8_t *p = f + (y * FIG_W + xa) * 3, *end = f + (y * FIG_W + xb) * 3;
+        for (; p + 12 <= end; p += 12) {                                   // 4 px, the pattern's width
+            uint32_t u, v, w;
+            memcpy(&u, p, 4); memcpy(&v, p + 4, 4); memcpy(&w, p + 8, 4);
+            if (!(u | v | w)) continue;
+            if (u != a || v != b || w != c) {                              // (most are like the 4 before them)
+                a = u; b = v; c = w;
+                na = dither4(u, o0); nb = dither4(v, o1); nc = dither4(w, o2);
+            }
+            if (u == na && v == nb && w == nc) continue;
+            memcpy(p, &na, 4); memcpy(p + 4, &nb, 4); memcpy(p + 8, &nc, 4);
+        }
+        for (int i = 0; p < end; p++, i++) *p = (uint8_t)dither4(*p, o[i]);
+    }
+}
+
 void gfx_end(void)
 {
     if (now.x0 >= now.x1) now = (rect_t){ 0, 0, 0, 0 };
@@ -908,6 +938,7 @@ void gfx_end(void)
                        now.x1 > prev.x1 ? now.x1 : prev.x1, now.y1 > prev.y1 ? now.y1 : prev.y1 };
     drawn[cur] = now;
     last_r = r;
+    if (gfx_trunc) gfx__dither(fb, r.x0, r.y0, r.x1, r.y1);
     if (begun < 2) begun++;
     // what the panel will show: stable when it's the frame it showed already (then the next frames are probed first)
     if (tl_commit) { hz = probe_hz; tl_valid = !hz_dirty; }      // (drawn a region at a time: the probe saw all of it)
@@ -995,7 +1026,6 @@ void gfx_cov_row(int x, int y, const uint8_t *cov, int n, uint32_t rgb, int alph
     }
     if (n <= 0) return;
     if (lsnap_on) lsnap_mark(x, y, x + n, y + 1);
-    rgb = gfx_grey(rgb);
     const uint32_t cr = (rgb >> 16) & 255, cg = (rgb >> 8) & 255, cb = rgb & 255, crb = cr | cb << 16;
     uint8_t *p = fb + (y * FIG_W + x) * 3;
     for (int i = 0; i < n; i++, p += 3) {
@@ -1008,8 +1038,7 @@ void gfx_cov_row(int x, int y, const uint8_t *cov, int n, uint32_t rgb, int alph
         uint32_t k = ((v + (v >> 7)) * (uint32_t)alpha) >> 8;     // 0…256 (255 at full alpha is 256: the colour exactly)
         if (k >= 256) { p[0] = cr; p[1] = cg; p[2] = cb; continue; }
         uint32_t ik = 256 - k, rb = ((p[0] | (uint32_t)p[2] << 16) * ik + crb * k + 0x800080) >> 8;   // red and blue in one
-        rb = gfx_level(rb);
-        p[1] = gfx_level((p[1] * ik + cg * k + 128) >> 8);
+        p[1] = (p[1] * ik + cg * k + 128) >> 8;
         p[0] = rb; p[2] = rb >> 16;
     }
 }
@@ -1057,17 +1086,17 @@ void gfx_scale_row(int y, int x0, int x1, int k)
     if (k <= 0) { memset(p, 0, n); return; }
     // (v·k + 128) >> 8 for every byte (0 stays 0), four bytes a word: two bytes a multiply in 16-bit lanes, so a
     // full-screen fade is a quarter of the multiplies and no per-byte branch (it was 40 ms of a frame in PSRAM)
-    while (n && ((uintptr_t)p & 3)) { *p = (uint8_t)gfx_level((*p * k + 128) >> 8); p++; n--; }
+    while (n && ((uintptr_t)p & 3)) { *p = (uint8_t)((*p * k + 128) >> 8); p++; n--; }
     uint32_t *w = (uint32_t *)p;
     for (; n >= 4; n -= 4, w++) {
         uint32_t v = *w;
         if (!v) continue;
         uint32_t lo = ((v & 0x00FF00FF) * k + 0x00800080) >> 8 & 0x00FF00FF;
         uint32_t hi = (((v >> 8) & 0x00FF00FF) * k + 0x00800080) & 0xFF00FF00;
-        *w = gfx_level(lo | hi);
+        *w = lo | hi;
     }
     p = (uint8_t *)w;
-    for (; n; n--, p++) *p = (uint8_t)gfx_level((*p * k + 128) >> 8);
+    for (; n; n--, p++) *p = (uint8_t)((*p * k + 128) >> 8);
 }
 
 void gfx_scale_rect(int x0, int y0, int x1, int y1, int k)

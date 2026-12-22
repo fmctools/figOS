@@ -57,7 +57,7 @@ static void colours(void)
         palIdx = 0;
         if (settings_get("fc.col", b, sizeof b))
             for (int i = 0; i < (int)(sizeof PALS / sizeof PALS[0]); i++) if (!strcmp(b, PALS[i].name)) palIdx = i;
-        for (int i = 0; i < FC_N; i++) FC[i] = fig_hex(PALS[palIdx].c[i]);
+        for (int i = 0; i < FC_N; i++) FC[i] = gfx_trunc ? fig__panel_true(PALS[palIdx].c[i]) : fig_hex(PALS[palIdx].c[i]);
         const fig_theme_t *th = fig_theme_for_seed(0x8858F8);
         ERR = th->error; TER = th->tertiary;
     }

@@ -27,7 +27,6 @@ extern uint16_t host_panel[];                    // FIG_W × FIG_H, native RGB56
 extern int host_panel_bands, host_panel_px;      // bands and pixels sent since the counters were reset
 void host_sent(int x0, int y0, int x1, int y1); // that part of the frame reached the panel (host.c)
 extern bool host_whole;                    // --whole: the board shows whole frames itself (board_host.c)
-extern int host_tinted;                    // of them: greys the panel showed with a tint, px of the worst frame
 extern struct host_in {
     bool down;
     float x0, y0, x1, y1;                        // a touch moving from (x0, y0) to (x1, y1) between t0 and t1 (pixels)

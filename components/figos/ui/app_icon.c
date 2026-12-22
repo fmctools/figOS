@@ -249,7 +249,7 @@ static void colour_draw(const fig_app_icon_t *ic, const fig_icon_image_t *im, fl
     // always a copy (the hot loop reads it four times a pixel; 1 KB that stays in the data cache), dimmed here once per
     // draw, not per pixel
     if (S->last != pal || S->lastD != D) {
-        for (int i = 0; i < np; i++) dp[i] = gfx_grey(D < 256 ? dim_rgb(pal[i], D) : pal[i]);
+        for (int i = 0; i < np; i++) dp[i] = D < 256 ? dim_rgb(pal[i], D) : pal[i];
         S->last = pal; S->lastD = D;
     }
     pal = dp;

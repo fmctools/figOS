@@ -55,24 +55,18 @@ int board_phone_rpc(const void *msg, int n) { (void)msg; (void)n; return fig_pho
 // the area it was given: every frame's buffer must then be the whole picture. A pixel that changed outside the area is an
 // error too: a board that takes only the area would miss it. Its LCDC cuts each channel to the panel's bits, no dither.
 bool host_whole;
-int host_tinted;             // the most px of one frame that are grey in the frame and show a tint on the panel
 bool board_lcd_frame(const uint8_t *f, int x0, int y0, int x1, int y1)
 {
     if (!host_whole) return false;
-    int bad = 0, tinted = 0;
+    int bad = 0;
     for (int y = 0; y < FIG_H; y++) {
         const uint8_t *p = f + y * FIG_W * 3;
         for (int x = 0; x < FIG_W; x++, p += 3) {
             uint16_t v = (uint16_t)(p[0] >> 3 << 11 | p[1] >> 2 << 5 | p[2] >> 3);
-            int r = p[0] >> 3, g = p[1] >> 2, b = p[2] >> 3;
-            r = r << 3 | r >> 2; g = g << 2 | g >> 4; b = b << 3 | b >> 2;
-#define SPREAD(a, b, c) ((a > b ? a > c ? a : c : b > c ? b : c) - (a < b ? a < c ? a : c : b < c ? b : c))
-            tinted += SPREAD(p[0], p[1], p[2]) <= 8 && SPREAD(r, g, b) >= 4;
             if (v != host_panel[y * FIG_W + x] && (x < x0 || x >= x1 || y < y0 || y >= y1)) bad++;
             host_panel[y * FIG_W + x] = v;
         }
     }
-    if (tinted > host_tinted) host_tinted = tinted;
     if (bad) ESP_LOGE("host", "%d px changed outside the area sent (%d,%d %d,%d)", bad, x0, y0, x1, y1);
     host_sent(0, 0, FIG_W, FIG_H);
     host_panel_bands++;

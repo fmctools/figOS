@@ -94,8 +94,17 @@ static int sent_as(int v, bool six)
     }
     return best;
 }
+// gfx_trunc: the nearest colour with no dither in it (gfx__dither), a near-grey as a grey
+static fig_color_t flat5(fig_color_t c)
+{
+    float v[3] = { c.r, c.g, c.b }, mx = fmaxf(c.r, fmaxf(c.g, c.b)), mn = fminf(c.r, fminf(c.g, c.b));
+    if (mx - mn <= 12.5f / 255) v[0] = v[1] = v[2] = 0.299f * c.r + 0.587f * c.g + 0.114f * c.b;
+    for (int i = 0; i < 3; i++) v[i] = expand5((int)lroundf(v[i] * 31)) / 255.0f;
+    return (fig_color_t){ v[0], v[1], v[2] };
+}
 fig_color_t fig__panel_true(uint32_t h)
 {
+    if (gfx_trunc) return flat5(fig_hex(h));
     int r = (h >> 16) & 255, g = (h >> 8) & 255, b = h & 255;
     return (fig_color_t){ sent_as(r, false) / 255.0f, sent_as(g, true) / 255.0f, sent_as(b, false) / 255.0f };
 }
@@ -192,6 +201,7 @@ const fig_theme_t *fig_theme_for_seed(uint32_t seed)
             // volume and brightness discs in Settings; 2026-11-06); the vivid schemes keep theirs
             themes[j].pillRest = viv ? fig__panel_true(VIVID_REST[i][0]) : themes[j].surfaceContainerHigh;
             themes[j].onPillRest = viv ? fig__panel_true(VIVID_REST[i][1]) : themes[j].onSurface;
+            if (gfx_trunc) for (size_t k = 0; k < sizeof *th / sizeof *t; k++) t[k] = flat5(t[k]);
         }
         ready = true;
     }
