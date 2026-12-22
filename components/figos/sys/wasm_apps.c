@@ -775,9 +775,10 @@ static bool call(slot_t *s, int x, int argc, uint32_t *args)
 }
 static uint32_t fbits(float v) { uint32_t u; memcpy(&u, &v, 4); return u; }
 static bool load(slot_t *s);
+static bool load_room(slot_t *s);
 
 static slot_t *slot_scr(const fig_screen_t *c) { for (int i = 0; S && i < FIG_WASM_MAX; i++) if (S[i].used && c == &S[i].scr) return &S[i]; return NULL; }
-static void t_enter(slot_t *s) { s->edge[0] = 0; s->edgeIcon = -1; if (!s->inst) load(s); call(s, X_ENTER, 0, NULL); }
+static void t_enter(slot_t *s) { s->edge[0] = 0; s->edgeIcon = -1; if (!s->inst) load_room(s); call(s, X_ENTER, 0, NULL); }
 static void t_step(slot_t *s, float dt) { uint32_t a[1] = { fbits(dt) }; call(s, X_STEP, 1, a); }
 static void t_draw(slot_t *s, const fig_xf_t *f, float a)
 {
@@ -885,7 +886,7 @@ static void t_frame(slot_t *s, float dt)
     }
     if (s->imu && (fig_app_foreground() != &s->app || fig_locked())) imu_off(s);
     if (!s->inst) {                                  // an updated app with background work: loaded once its old screen went
-        if (s->loadReq && !fig_nav_on_stack(&s->scr)) { s->loadReq = false; load(s); }
+        if (s->loadReq && !fig_nav_on_stack(&s->scr)) { s->loadReq = false; load_room(s); }
         return;
     }
     if (s->fn[X_FRAME]) { uint32_t a[1] = { fbits(dt) }; call(s, X_FRAME, 1, a); return; }
@@ -1011,12 +1012,33 @@ static bool sig_ok(wasm_module_inst_t inst, wasm_function_inst_t f, const char *
 static const char NO_MEM[] = "there isn't enough memory for it now";
 static bool err_mem(const char *err) { return strstr(err, "allocate") != NULL; }   // (every WAMR message of a failed allocation has the word)
 
+/// The module without its custom sections (WAMR reads none; the icon's was copied, art_set), moved up in place: 20 KB of
+/// Tilt Maze's 48. Its new size. A section that doesn't parse stays with all after it, for WAMR to refuse.
+static uint32_t strip(uint8_t *b, uint32_t n)
+{
+    uint32_t i = 8, o = 8;
+    if (n < 8) return n;
+    while (i < n) {
+        uint32_t at = i, len;
+        uint8_t id = b[i++];
+        bool ok = leb(b, n, &i, &len) && len <= n - i;
+        i = ok ? i + len : n;
+        if (ok && id == 0) continue;
+        memmove(b + o, b + at, i - at);
+        o += i - at;
+    }
+    return o;
+}
+
 /// Loads, checks and instantiates a module from its bytes (taken: freed with the slot, or on failure); runs its start()
 /// when asked. NULL, or why not (NO_MEM: nothing wrong with the module).
 static const char *open_module(slot_t *s, uint8_t *code, uint32_t size, bool run_start)
 {
     char err[128] = "";
     if (!runtime()) { heap_caps_free(code); return NO_MEM; }   // (all its start does is allocate)
+    size = strip(code, size);
+    uint8_t *less = heap_caps_realloc(code, size, MALLOC_CAP_SPIRAM);
+    if (less) code = less;
     s->code = code;
     s->mod = wasm_runtime_load(code, size, err, sizeof err);
     if (!s->mod) { ESP_LOGW(TAG, "%s: load: %s", s->m.id, err); unload(s); return err_mem(err) ? NO_MEM : "it isn't a valid module"; }
@@ -1076,6 +1098,22 @@ static bool load(slot_t *s)
     if (s->m.face == 1 && face_kind(s) == 2) { s->m.face = 2; face_fill(s); }   // (a record from before 2)
     if (s->fn[X_FACE] && s->fn[X_FRAME] && !s->app.complications) { s->app.complications = s->provs; fig_comp_changed(NULL); }
     return true;
+}
+/// Memory given back for an app: the installed ones only waiting for IDLE_UNLOAD_S, and the text cache (made again as it's
+/// drawn). Never inside a draw: a layer being drawn may be in that cache.
+static void make_room(void)
+{
+    for (int i = 0; S && i < FIG_WASM_MAX; i++) {
+        slot_t *s = &S[i];
+        if (s->used && s->inst && !s->trapped && !s->fn[X_FRAME] && !fig_nav_on_stack(&s->scr) && fig_face_app() != &s->app) unload(s);
+    }
+    text_flush();
+}
+static bool load_room(slot_t *s)
+{
+    if (load(s) || !s->noMem) return s->inst != NULL;
+    make_room();
+    return load(s);
 }
 
 // ----- the list: manifests at boot, the sweep -----
@@ -1227,8 +1265,8 @@ const char *fig__wasm_install(const uint8_t *bytes, uint32_t size, uint32_t vers
         memset(&t, 0, sizeof t);
         t.m = m;
         const char *bad = NO_MEM;
-        for (int i = 0; i < 2 && bad == NO_MEM; i++) {
-            if (i) text_flush();                     // short of memory: the text cache gives way (drawn again as needed)
+        for (int k = 0; k < 2 && bad == NO_MEM; k++) {
+            if (k) make_room();
             uint8_t *c = heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
             if (!c) continue;
             memcpy(c, bytes, size);
@@ -1288,7 +1326,7 @@ const char *fig__wasm_install(const uint8_t *bytes, uint32_t size, uint32_t vers
         old->app.name = old->m.name; old->app.icon = old->m.icon; old->app.seed = old->m.seed;
         art_set(old, bytes, size);
         ESP_LOGI(TAG, "%s: updated (%lu bytes, v%lu)", m.id, (unsigned long)size, (unsigned long)version);
-        if (m.bg) { if (fig_nav_on_stack(&old->scr)) old->loadReq = true; else load(old); }
+        if (m.bg) { if (fig_nav_on_stack(&old->scr)) old->loadReq = true; else load_room(old); }
         return NULL;
     }
     slot_t *s = slot_free();
@@ -1298,7 +1336,7 @@ const char *fig__wasm_install(const uint8_t *bytes, uint32_t size, uint32_t vers
     if (fig_app_register(&s->app) != FIG_OK) { s->used = false; return "the device holds no more apps"; }
     art_set(s, bytes, size);
     ESP_LOGI(TAG, "%s: installed (%lu bytes, v%lu)", m.id, (unsigned long)size, (unsigned long)version);
-    if (m.bg) load(s);
+    if (m.bg) load_room(s);
     return NULL;
 }
 
@@ -1488,6 +1526,9 @@ int fig__wasm_test_call(const char *id, const char *fn)
     if (!f || !wasm_runtime_call_wasm(s->env, f, 0, a)) return -1;
     return (int)a[0];
 }
+/// Opens it as its screen does: is it loaded? And is it loaded now?
+bool fig__wasm_test_open(const char *id) { slot_t *s = slot_find(id); return s && load_room(s); }
+bool fig__wasm_test_loaded(const char *id) { slot_t *s = slot_find(id); return s && s->inst; }
 bool fig__wasm_test_damaged(const char *id) { slot_t *s = slot_find(id); return s && s->damaged; }
 bool fig__wasm_test_nomem(const char *id) { slot_t *s = slot_find(id); return s && s->noMem; }
 uint32_t fig__wasm_test_gen(const char *id) { slot_t *s = slot_find(id); return s ? s->m.gen : 0; }

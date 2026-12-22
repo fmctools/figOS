@@ -18,6 +18,8 @@ static int fails, checks;
 void fig__wasm_test_reboot(void);
 int fig__wasm_test_call(const char *id, const char *fn);
 bool fig__wasm_test_damaged(const char *id);
+bool fig__wasm_test_open(const char *id);
+bool fig__wasm_test_loaded(const char *id);
 bool fig__wasm_test_nomem(const char *id);
 int fig__wasm_test_keys(const char *prefix);
 void fig__wasm_test_damage(const char *id, int chunk);
@@ -291,6 +293,32 @@ int wasm_test(void)
         CHECK(!fig__wasm_uninstall("analog") && !fig_face_app(), "removed: the OS's face");
         CHECK(!fig__wasm_install(tally, nt, 0, id, sizeof id) && (t = fig__app_any(id)) && !t->face_draw && t->on_open, "tally is no face, and opens");
         free(face);
+    }
+
+    // short of memory, an open unloads the apps that only wait for their time (never one with a frame()), then has room
+    {
+        while (fig__wasm_count()) for (int i = 0; i < fig_app_count(); i++) if (fig__wasm_is(fig_app_at(i))) { fig__wasm_uninstall(fig_app_at(i)->id); break; }
+        static const char *const A[] = { "orbit-rim", "tiles", "pomodoro", "tiltmaze" };
+        extern void host_heap_pools(double, double, double), host_heap_pools_off(void);
+        char ids[4][24];
+        for (int i = 0; i < 4; i++) {
+            char p[64];
+            uint32_t n;
+            snprintf(p, sizeof p, "wasm-apps/%s/%s.wasm", A[i], A[i]);
+            uint8_t *b = slurp(p, &n);
+            const char *why = b ? fig__wasm_install(b, n, 0, ids[i], sizeof ids[i]) : "no file";
+            CHECK(!why, "%s: %s", A[i], why ? why : "");
+            free(b);
+        }
+        for (int i = 0; i < 3; i++) CHECK(fig__wasm_test_open(ids[i]), "%s opens", ids[i]);
+        host_heap_pools(1024, 60, 1024);
+        CHECK(fig__wasm_test_call(ids[3], "enter") == -1 && fig__wasm_test_nomem(ids[3]), "60 KB: no room for Tilt Maze as it is");
+        bool ok = fig__wasm_test_open(ids[3]);
+        host_heap_pools_off();
+        CHECK(ok && !fig__wasm_test_nomem(ids[3]), "it opens with the idle apps unloaded");
+        CHECK(!fig__wasm_test_loaded(ids[0]) && !fig__wasm_test_loaded(ids[1]), "they were");
+        CHECK(fig__wasm_test_loaded(ids[2]), "Pomodoro, with a frame(), wasn't");
+        for (int i = 0; i < 4; i++) fig__wasm_uninstall(ids[i]);
     }
 
     printf("wasm-test: %d checks, %d failed\n", checks, fails);
