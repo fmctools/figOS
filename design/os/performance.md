@@ -308,6 +308,15 @@ The emulator (instructions counted, no memory waits), the launcher scrolled: a f
 between frames 47 -> 38 ms (the loop's own cap is 33); a full frame's send 27 -> 10 ms on the flashlight's pages. Not measured
 on the watch.
 
+Then the transitions and the lists. More than half of the watch's slow frames were an app opening or closing: the screen
+under it copied from its picture (28 ms), then the app's fading black disc blended over it (6-14 ms). `gfx_snap_blit` now takes
+the disc's alpha and writes each pixel once, at its final weight, and skips the picture's black. A list's rows near the edge are
+dimmed, so their containers were blended with the black under them; `blend_run` stores that one colour over black, 4
+pixels at a time. Shifting ready rows was dropped: only the middle one or two rows are drawn at full size.
+
+The same emulator, frames over 40 ms aside from an opening's first (it draws the picture): opening and closing 2048, 52-57 ms
+-> none, the mean 35 -> 26 ms; Settings scrolled, the mean 17 -> 13 ms, the slowest 34 -> 22. Not measured on the watch.
+
 ## Notes dictation: release → words in the note (2026-10-20)
 
 Dictating into a note felt close to a minute on the device. Measured from the moment the mic is let go to

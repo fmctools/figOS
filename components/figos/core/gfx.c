@@ -680,7 +680,7 @@ static void lsnap_mark(int x0, int y0, int x1, int y1)
 bool gfx_snap_begin(void)
 {
     if (probing) return false;
-    if (!lsnap) lsnap = heap_caps_calloc(1, FIG_W * FIG_H * 3, MALLOC_CAP_SPIRAM);          // (black)
+    if (!lsnap) lsnap = heap_caps_calloc(1, FIG_W * FIG_H * 3 + 16, MALLOC_CAP_SPIRAM);     // (black; snap_run reads ahead)
     if (!lsnap_x) lsnap_x = heap_caps_calloc(2 * FIG_H, sizeof(int16_t), MALLOC_CAP_SPIRAM);  // (0, 0: empty rows)
     if (!lsnap || !lsnap_x) return false;
     // only the rows the last picture drew need clearing; then every row starts empty
@@ -708,57 +708,65 @@ void gfx_snap_release(void)              // the transition is over: its picture 
     heap_caps_free(lsnap); lsnap = NULL;
     heap_caps_free(lsnap_x); lsnap_x = NULL;
 }
-void gfx_snap_blit(float k, float tx, float ty, float a, float dcx, float dcy, float dr)
+// pixels x0…x1 of a frame row from the picture's row srow, at weight w (0…256): sx is x0's source x (16.16), step a pixel's.
+// Only the drawn part [ex0, ex1) is read, and nothing is written where it's black (the frame is)
+static void snap_run(uint8_t *drow, int x0, int x1, const uint8_t *srow, int32_t sx, int32_t step, int ex0, int ex1, uint32_t w)
 {
-    if (probing) { float v[7] = { k, tx, ty, a, dcx, dcy, dr }; gfx_hash_f(200, v, 7); hz_dirty = true; return; }
+    if (w == 0 || x1 <= x0) return;
+    int32_t lo = ex0 << 16, hi = ex1 << 16;
+    if (sx < lo) { int n = (lo - sx + step - 1) / step; x0 += n; sx += n * step; }
+    if (sx >= hi) return;
+    int n = (hi - sx + step - 1) / step;
+    if (n > x1 - x0) n = x1 - x0;
+    const bool four = step <= 81920;                               // 4 frame pixels take 5 of the picture's at most
+    for (uint8_t *d = drow + x0 * 3; n > 0; n--, sx += step, d += 3) {
+        const uint8_t *p = srow + (sx >> 16) * 3;
+        uint32_t v; memcpy(&v, p, 4);
+        if (!(v & 0xFFFFFF)) {
+            uint32_t q[3];
+            while (four && n > 4 && (memcpy(q, p + 3, 12), !(q[0] | q[1] | q[2]))) { n -= 4; d += 12; sx += 4 * step; p = srow + (sx >> 16) * 3; }
+            memcpy(&v, p, 4);
+            if (!(v & 0xFFFFFF)) continue;
+        }
+        if (w < 256) v = (((v & 0xFF00FF) * w >> 8) & 0xFF00FF) | (((v & 0xFF00) * w >> 8) & 0xFF00);
+        d[0] = (uint8_t)v; d[1] = (uint8_t)(v >> 8); d[2] = (uint8_t)(v >> 16);
+    }
+}
+void gfx_snap_blit(float k, float tx, float ty, float a, float dcx, float dcy, float dr, float da)
+{
+    if (probing) { float v[8] = { k, tx, ty, a, dcx, dcy, dr, da }; gfx_hash_f(200, v, 8); hz_dirty = true; return; }
     if (!lsnap || a <= 0.004f || k <= 0.01f) return;
     gfx_hash_dirty();
 #if GFX_SCALED
     tx = gfx_px(tx); ty = gfx_px(ty); dcx = gfx_px(dcx); dcy = gfx_px(dcy); dr = gfx_px(dr);
 #endif
     int A = (int)(a * 256 + 0.5f); if (A > 256) A = 256;
+    int B = (int)(A * (1 - da) + 0.5f); if (B < 0) B = 0;           // under the disc
     const float c = FIG_W / 2.0f;
     int32_t step = (int32_t)(65536.0f / k);                       // source px a destination px, 16.16
     for (int y = 0; y < FIG_H; y++) {
         if (y < cov_y0 || y >= cov_y1 || (fc_on && (y < fc.y0 || y >= fc.y1))) continue;
         int sy = (int)floorf(c + (y + 0.5f - c - ty) / k);
         if (sy < 0 || sy >= FIG_H) continue;
-        // the destination's span inside the glass, less the disc the other layer takes (its edge blended over 1 px)
-        int gx0, gx1; shape_round_inset(y, &gx0, &gx1);
-        float h = -1, dy = y + 0.5f - dcy;
-        if (dr > 0 && fabsf(dy) < dr) h = sqrtf(dr * dr - dy * dy);
-        int spans[2][2] = { { gx0, gx1 }, { 0, 0 } };
-        float el = 0, er = 0;
-        if (h >= 0) {
-            el = dcx - h; er = dcx + h;
-            int l = (int)floorf(el), r = (int)ceilf(er);
-            spans[0][1] = l < gx1 ? (l > gx0 ? l : gx0) : gx1;
-            spans[1][0] = r > gx0 ? (r < gx1 ? r : gx1) : gx0; spans[1][1] = gx1;
-        }
-        const uint8_t *srow = lsnap + sy * FIG_W * 3;
         int ex0 = lsnap_x[2 * sy], ex1 = lsnap_x[2 * sy + 1];          // the picture's drawn part of that row
         if (ex0 >= ex1) continue;
-        uint8_t *drow = fb + y * FIG_W * 3;
-        for (int q = 0; q < 2; q++) {
-            int x0 = spans[q][0], x1 = spans[q][1];
-            if (fc_on) { if (x0 < fc.x0) x0 = fc.x0; if (x1 > fc.x1) x1 = fc.x1; }
-            if (x1 <= x0) continue;
-            int32_t sx = (int32_t)((c + (x0 + 0.5f - c - tx) / k) * 65536.0f);
-            uint8_t *d = drow + x0 * 3;
-            for (int x = x0; x < x1; x++, sx += step, d += 3) {
-                int si = sx >> 16;
-                if (si < ex0 || si >= ex1) continue;           // black there (and the frame is black): nothing to write
-                const uint8_t *p = srow + si * 3;
-                if (!(p[0] | p[1] | p[2])) continue;
-                int w = A;
-                if (h >= 0) {                                        // the pixel the disc's edge crosses: what's outside it
-                    if (q == 0 && x == x1 - 1) { float cv = el - x; w = (int)(A * (cv < 0 ? 0 : cv > 1 ? 1 : cv)); }
-                    if (q == 1 && x == x0) { float cv = x + 1 - er; w = (int)(A * (cv < 0 ? 0 : cv > 1 ? 1 : cv)); }
-                }
-                if (w >= 256) { d[0] = p[0]; d[1] = p[1]; d[2] = p[2]; }
-                else { d[0] = (uint8_t)((p[0] * w) >> 8); d[1] = (uint8_t)((p[1] * w) >> 8); d[2] = (uint8_t)((p[2] * w) >> 8); }
-            }
-            gfx_touch(x0, y, x1, y + 1);
+        int x0, x1; shape_round_inset(y, &x0, &x1);                    // the glass
+        if (fc_on) { if (x0 < fc.x0) x0 = fc.x0; if (x1 > fc.x1) x1 = fc.x1; }
+        // left of the disc, the pixel its edge crosses, under it, its other edge, right of it
+        int end[5] = { x1, x1, x1, x1, x1 }, w[5] = { A, A, B, A, A };
+        float dy = y + 0.5f - dcy;
+        if (dr > 0 && fabsf(dy) < dr) {
+            float h = sqrtf(dr * dr - dy * dy), el = dcx - h, er = dcx + h;
+            int l = (int)floorf(el), r = (int)ceilf(er);
+            end[0] = l; end[1] = l + 1; end[2] = r - 1; end[3] = r;
+            w[1] = B + (int)((A - B) * (el - l)); w[3] = B + (int)((A - B) * (r - er));
+        }
+        for (int q = 0; q < 5 && x0 < x1; q++) {
+            int e = end[q] < x1 ? end[q] : x1;
+            if (e <= x0) continue;
+            snap_run(fb + y * FIG_W * 3, x0, e, lsnap + sy * FIG_W * 3, (int32_t)((c + (x0 + 0.5f - c - tx) / k) * 65536.0f), step, ex0, ex1, w[q]);
+            if (w[q]) gfx_touch(x0, y, e, y + 1);
+            x0 = e;
         }
     }
 }

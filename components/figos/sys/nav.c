@@ -892,10 +892,8 @@ static void under_disc(const fig_screen_t *s, fig_xf_t f, float a, float cx, flo
     }
     if (!plain || snapS != s) { draw(s, f, a); black_disc_o(cx, cy, r, al); return; }
     int64_t t0 = esp_timer_get_time();
-    bool opaque = al >= 0.95f;                          // (under 5 % of it would show through: not worth painting)
-    gfx_snap_blit(f.k, f.tx, f.ty, a, cx, cy, opaque ? r : 0);
+    gfx_snap_blit(f.k, f.tx, f.ty, a, cx, cy, r, al >= 0.95f ? 1 : al);   // (under 5 % of it would show through: not worth painting)
     nav_prof_add("under (picture)", t0);
-    if (!opaque) black_disc_o(cx, cy, r, al);
 }
 /// The black disc covers the whole glass (opaque): what's under it can't show.
 static bool covers_glass(float cx, float cy, float r, float al) { return al >= 0.95f && hypotf(cx - 233, cy - 233) + 233 <= r; }

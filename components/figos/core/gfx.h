@@ -117,12 +117,12 @@ void gfx_frame_clip_off(void);
 void gfx_frame_clip_end_clean(void);
 /// A layer as a picture: drawing between gfx_snap_begin (false: no memory, or a probe) and gfx_snap_end goes into a frame of
 /// its own; gfx_snap_blit copies it onto the frame scaled k about the middle and moved (tx, ty), at alpha a (on black),
-/// only outside the disc (dcx, dcy, dr; dr 0: none), inside the glass. tx, ty and the disc in reference pixels.
+/// under a black disc (dcx, dcy, dr) of alpha da, inside the glass. tx, ty and the disc in reference pixels.
 bool gfx_snap_begin(void);
 void gfx_snap_end(void);
 /// The picture's frame back to the heap (a transition over); the next gfx_snap_begin makes it again.
 void gfx_snap_release(void);
-void gfx_snap_blit(float k, float tx, float ty, float a, float dcx, float dcy, float dr);
+void gfx_snap_blit(float k, float tx, float ty, float a, float dcx, float dcy, float dr, float da);
 /// The frame clip now, in reference pixels; false when there is none.
 bool gfx_frame_clip_get(int *x0, int *y0, int *x1, int *y1);
 /// This frame redrew only its frame clip: gfx_end sends just that and the panel keeps the rest (call it after drawing,

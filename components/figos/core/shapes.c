@@ -312,15 +312,30 @@ static void fill_rgb(uint8_t *p, int n, uint8_t r, uint8_t g, uint8_t b)
     while (bytes--) { *p++ = col[ph]; ph = ph == 2 ? 0 : ph + 1; }
 }
 
-// n pixels with one colour over them at alpha a (0 < a < 255)
+// n pixels with one colour over them at alpha a (0 < a < 255). Over black (a list's dimmed rows, a screen fading in) that's
+// one colour: 4 black pixels at a time are stored, not blended
 static void blend_run(uint8_t *p, int n, uint32_t r, uint32_t g, uint32_t b, uint32_t a)
 {
-    uint32_t k = 255 - a, rba = (r | b << 16) * a + 0x800080, ga = g * a;
-    for (int i = 0; i < n; i++, p += 3) {
-        uint32_t t = (p[0] | (uint32_t)p[2] << 16) * k + rba;           // red and blue in one: shape_div255 of each half
-        t = (t + (t >> 8 & 0xFF00FF)) >> 8;
-        p[1] = shape_div255(ga + p[1] * k);
-        p[0] = t; p[2] = t >> 16;
+    uint32_t k = 255 - a, rba = (r | b << 16) * a + 0x800080, ga = g * a, t = (rba + (rba >> 8 & 0xFF00FF)) >> 8;
+    const uint32_t br = t & 0xFF, bg = shape_div255(ga), bb = t >> 16 & 0xFF;
+    const uint32_t w0 = br | bg << 8 | bb << 16 | br << 24, w1 = bg | bb << 8 | br << 16 | bg << 24, w2 = bb | br << 8 | bg << 16 | bb << 24;
+    while (n > 0) {
+        int m = n;
+        if (n >= 4) {
+            if ((uintptr_t)p & 3) m = 1;                             // to a word's start
+            else {
+                uint32_t *q = (uint32_t *)(void *)p;
+                for (; n >= 4 && !(q[0] | q[1] | q[2]); n -= 4, q += 3) { q[0] = w0; q[1] = w1; q[2] = w2; }
+                p = (uint8_t *)q;
+                m = n < 4 ? n : 4;
+            }
+        }
+        for (n -= m; m > 0; m--, p += 3) {
+            t = (p[0] | (uint32_t)p[2] << 16) * k + rba;            // red and blue in one: shape_div255 of each half
+            t = (t + (t >> 8 & 0xFF00FF)) >> 8;
+            p[1] = shape_div255(ga + p[1] * k);
+            p[0] = t; p[2] = t >> 16;
+        }
     }
 }
 
