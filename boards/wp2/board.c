@@ -1188,12 +1188,15 @@ int64_t pm_log_due(void) { return INT64_MAX; }
 // plays waits in OUT and audio_pump, on figOS's thread in wp2_input_poll, hands it on as the shell's ring takes it;
 // what's recorded is taken from the shell's ring the same way. -----
 #define OUT_MAX (AUDIO_RATE * 2)                // 2 s of sound or speech waiting (PSRAM)
-#define REC_MAX (AUDIO_RATE * 30)               // as the reference board: 30 s (PSRAM, made at the first recording); 15 with less memory
+#define REC_MAX (AUDIO_RATE * 30)               // as the reference board: 30 s; 15 with less memory
 static size_t recMax = REC_MAX;
 #define OUT_IDLE_MS 1500                         // the track closed this long after the last sound
+// ponytail: a clip lives this long after its stop (fig_mic_stop's callers here read it at once); kept till the restart
+// it held 480 KB of figOS's heap, and with five apps in there an install had no 28 KB left (2026-12-22)
+#define REC_KEEP_MS 10000
 static int16_t *out, *rec;
 static size_t outN, outAt, recN;
-static uint32_t outLast, recAt, recRaw;
+static uint32_t outLast, recAt, recRaw, recEnd;
 static bool trackOpen, speechOn, recOn, micPending;
 static int recStereo = -1;                       // the recorder's channels, found by its rate: −1 not yet
 static float liveLevel = -1;
@@ -1266,6 +1269,7 @@ static void rec_take(void)
 static void audio_pump(void)
 {
     uint32_t now = wp2_millis();
+    if (rec && !recOn && now - recEnd > REC_KEEP_MS) { heap_caps_free(rec); rec = NULL; recN = 0; }
     if (micPending && outAt == outN && !wp2_audio_queued()) { micPending = false; wp2_mic(true); recAt = now; }
     if (recOn && !micPending) rec_take();
     if (outAt < outN) {
@@ -1278,6 +1282,8 @@ static void audio_pump(void)
     } else if (trackOpen && !speechOn && !wp2_audio_queued() && now - outLast > OUT_IDLE_MS) {
         trackOpen = false;
         wp2_audio_close();
+        heap_caps_free(out);                     // (64 KB, made again at the next sound)
+        out = NULL; outAt = outN = 0;
     }
 }
 static bool audio_busy(void) { return outAt < outN || recOn || (trackOpen && wp2_audio_queued()); }
@@ -1286,8 +1292,10 @@ void audio_init(void) {}
 void audio_rec_start(bool chime)
 {
     if (recOn) return;
-    if (!rec && !(rec = heap_caps_malloc((recMax = REC_MAX) * sizeof *rec, MALLOC_CAP_SPIRAM)) &&
-        !(rec = heap_caps_malloc((recMax = REC_MAX / 2) * sizeof *rec, MALLOC_CAP_SPIRAM))) {
+    // (from the stock's heap first: figOS's own is the apps')
+    if (!rec && !(rec = wp2_res_alloc((recMax = REC_MAX) * sizeof *rec)) &&
+        !(rec = wp2_res_alloc((recMax = REC_MAX / 2) * sizeof *rec)) &&
+        !(rec = heap_caps_malloc(recMax * sizeof *rec, MALLOC_CAP_SPIRAM))) {
         ESP_LOGW("audio", "no memory for a recording");
         return;
     }
@@ -1307,7 +1315,7 @@ const int16_t *audio_rec_stop(size_t *n)
             for (size_t i = 0; i < recN; i++) rec[i] = rec[2 * i];
         }
     }
-    if (recOn) wp2_mic(false);
+    if (recOn) { wp2_mic(false); recEnd = wp2_millis(); }
     recOn = micPending = false;
     liveLevel = -1;
     *n = recN;
