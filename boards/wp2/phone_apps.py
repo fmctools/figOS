@@ -6,7 +6,7 @@ whose rendering it uses); the output is committed.
   python3 boards/wp2/phone_apps.py SIMPLE_ICONS_DIR     # the icons/ folder of the npm package simple-icons 9.0.0 (CC0)
 
 The types: cmf-watch-sdk docs/recon-cinder-stage3.md, "App types". The stock keeps no bundle id: every app not in its
-list is type 0xFF, shown with a bell. So BUNDLES gives the types of apps few have to others: firmware/pack.py writes
+list is type 0xFF, shown with a bell and a name read from its id (phone_names.c). For an icon, BUNDLES gives the types of apps few have to others: firmware/pack.py writes
 their bundle ids over the stock's (an iPhone's notifications; the phone app of Android sends the type itself). To add
 one: a line in BUNDLES and one in APPS, run this, build the firmware. Two sizes only (the card's and the reader's, the list's): the image lives in PSRAM."""
 import importlib.util, os, re, sys
@@ -75,6 +75,9 @@ def patches():
         for old in olds:
             cut = new[:len(old)]
             out.append((b'\0' + old.encode() + b'\0', b'\0' + cut.encode().ljust(len(old) + 1, b'\0')))
+    # Apple Health's type (0x29) is also the watch's own health reminders', which board.c leaves to the stock: an id no
+    # app has makes it one of the others (0xFF)
+    out.append((b'\0com.apple.Health\0', b'\0' + b'-' * 16 + b'\0'))
     return out
 
 
@@ -100,8 +103,7 @@ def main():
         out += [f'static const fig_app_icon_t {id}_icon = {{ .disc = 0x{disc}, .glyph = 0x{glyph}, .nm = {len(SIZES)}, .mask = {{ {", ".join(masks)} }} }};',
                 f'static const fig_app_t app_{id} = {{ .id = "phone.{id}", .name = "{name}", .seed = 0x{disc}, .icon = FIG_ICON_NOTIFICATIONS, .icon_image = &{id}_icon }};', '']
         cases += [f'    case 0x{t:02X}: return &app_{id};' for t in types]
-    out += ['const fig_app_t *phone_app(uint8_t type)', '{', '    switch (type) {'] + cases + ['    }', '    return &app_other;', '}', '',
-            f'const uint8_t PHONE_TYPES_TAKEN[{len(BUNDLES) + 1}] = {{ ' + ', '.join(f'0x{t:02X}' for t in BUNDLES) + ', 0xFF };', '']
+    out += ['const fig_app_t *phone_app(uint8_t type)', '{', '    switch (type) {'] + cases + ['    }', '    return &app_other;', '}', '']
     open(os.path.join(HERE, 'phone_apps.c'), 'w').write('\n'.join(out))
     print(f'{len(APPS)} apps, {total / 1024:.1f} KB of masks')
 

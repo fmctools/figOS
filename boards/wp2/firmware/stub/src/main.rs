@@ -52,9 +52,18 @@ const VIEW_CACHE_LOADING: usize = 0x3804_398C + 0xB;
 
 type Proc = extern "C" fn(u32, u32, *mut c_void) -> i32;
 
+// The shared stub's header, then what only this firmware's pack.py reads.
+#[repr(C)]
+struct Header {
+    stub: StubHeader,
+    message: extern "C" fn(*const u8, u32),
+}
+
 #[unsafe(link_section = ".header")]
 #[used]
-static HEADER: StubHeader = StubHeader {
+static HEADER: Header = Header { stub: STUB, message };
+
+const STUB: StubHeader = StubHeader {
     face_proc: Some(face),
     // the face's neighbours the view cache would build behind figOS (~3.2 MiB): 1 and 22 are the pull-downs,
     // 208..211 the face's side cards
@@ -63,6 +72,37 @@ static HEADER: StubHeader = StubHeader {
     aod: Some(aod),
     ..wp2_stub::HEADER
 };
+
+// In place of the ANCS parser's store of a parsed notification (FUN_100C45A4(record, len) at 0x10052B18): the stock's
+// own store, and for an app it doesn't know (type 0xFF) the bundle id, which it would drop, kept in the entry: its
+// length in +3 (padding, 0 in every other entry), its bytes up to +0xFB, over the end of a text that long. figOS names
+// the app from it (boards/wp2/board.c note_app).
+const MESSAGE_STORE: usize = 0x100C_45A4;
+const MESSAGES: usize = 0x3800_BFD4;
+const MESSAGE_LEN: usize = 0xFC;
+const APP_ID: usize = 0x3804_83F8; // the AppIdentifier attribute the parser read, NUL-terminated, <= 64 bytes
+const APP_ID_MAX: usize = 48; // ponytail: a longer id keeps its end (its name's there), the text its 130 bytes
+extern "C" fn message(record: *const u8, len: u32) {
+    let store: extern "C" fn(*const u8, u32) = unsafe { core::mem::transmute(MESSAGE_STORE | 1) };
+    store(record, len);
+    let id = |k: usize| unsafe { ((APP_ID + k) as *const u8).read_volatile() };
+    let Some(entry) = (0..10).map(|slot| (MESSAGES + slot * MESSAGE_LEN) as *mut u8).find(|&e| unsafe { e.read() } == 1)
+    else {
+        return;
+    };
+    if unsafe { entry.add(1).read() } != 0xFF {
+        return;
+    }
+    let whole = (0..64).take_while(|&k| id(k) != 0).count();
+    let n = whole.min(APP_ID_MAX);
+    let at = 0xFB - n;
+    unsafe {
+        entry.add(at - 1).write_volatile(0);
+        (0..n).for_each(|k| entry.add(at + k).write_volatile(id(whole - n + k)));
+        entry.add(0xFB).write_volatile(0);
+        entry.add(3).write_volatile(n as u8);
+    }
+}
 
 // In place of the stock AOD enter (the AOD setting is on). figOS on top: the stock AOD without its overlay (msgbox
 // 0x113, drawn through VG-Lite): the launcher's AOD bit and the panel's AOD mode; figOS draws its own always-on face

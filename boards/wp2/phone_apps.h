@@ -6,5 +6,3 @@
 
 /// The app of the stock's app type (its message list entry's byte 1); one it doesn't name: "Notification", a bell.
 const fig_app_t *phone_app(uint8_t type);
-/// The stock's types whose bundle ids firmware/pack.py gave to other apps; 0xFF ends it.
-extern const uint8_t PHONE_TYPES_TAKEN[];

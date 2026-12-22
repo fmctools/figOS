@@ -16,6 +16,7 @@ macro_rules! stock {
 mod audio;
 mod bench;
 mod motor;
+mod notes;
 mod surface;
 
 use core::ffi::c_void;
@@ -656,8 +657,8 @@ const LINK_FLAG: usize = 0x3804_AE43;
 // the message list FUN_100C45A4 fills (ANCS and the phone app): 10 entries, +0 recency (1 newest, 0 empty), +4 time
 const MESSAGES: usize = 0x3800_BFD4;
 const MESSAGE_LEN: usize = 0xFC;
-// figOS thread only: the newest entry's (slot, time) last posted (None before the first call), and the newest entry
-// at the last call
+// figOS thread only: the (slot, time) of the entry last posted (None before the first call), and the entry to post
+// next as it read at the last call
 static mut NOTE_SEEN: Option<Option<(usize, u32)>> = None;
 static mut NOTE_LAST: [u8; MESSAGE_LEN] = [0; MESSAGE_LEN];
 
@@ -670,24 +671,26 @@ extern "C" fn wp2_phone_link() -> bool {
     unsafe { (LINK_FLAG as *const u8).read_volatile() != 0 }
 }
 
-// a new entry is posted once it read the same at two calls: the stock writes it in place, so this one call later
+// The entries that came since the last one posted, oldest first (notes.rs), one a call; each once it read the same at
+// two calls: the stock writes it in place, so this one call later
 #[unsafe(no_mangle)]
 extern "C" fn wp2_note(out: &mut [u8; MESSAGE_LEN]) -> bool {
-    let newest = (0..10).find(|&slot| message_byte(slot, 0) == 1);
-    let e: [u8; MESSAGE_LEN] = core::array::from_fn(|k| newest.map_or(0, |slot| message_byte(slot, k)));
-    let key = newest.map(|slot| (slot, u32::from_le_bytes([e[4], e[5], e[6], e[7]])));
+    let ranks: [u8; notes::SLOTS] = core::array::from_fn(|slot| message_byte(slot, 0));
+    let times: [u32; notes::SLOTS] =
+        core::array::from_fn(|slot| u32::from_le_bytes(core::array::from_fn(|k| message_byte(slot, 4 + k))));
     let (seen, last) = unsafe { (&mut *addr_of_mut!(NOTE_SEEN), &mut *addr_of_mut!(NOTE_LAST)) };
-    let stable = e == *last;
+    let posted = *seen.get_or_insert_with(|| ranks.iter().position(|&r| r == 1).map(|slot| (slot, times[slot])));
+    let Some(slot) = notes::next(&ranks, &times, posted) else { return false };
+    let e: [u8; MESSAGE_LEN] = core::array::from_fn(|k| message_byte(slot, k));
+    // its rank (byte 0) moves when another comes: only the message itself has to hold still
+    let stable = e[1..] == last[1..];
     *last = e;
-    if seen.is_none() {
-        *seen = Some(key);
-    }
-    if !stable || *seen == Some(key) {
+    if !stable {
         return false;
     }
-    *seen = Some(key);
+    *seen = Some(Some((slot, u32::from_le_bytes([e[4], e[5], e[6], e[7]]))));
     *out = e;
-    key.is_some()
+    true
 }
 
 // the entry of this recency (1 newest … 10), read the same twice

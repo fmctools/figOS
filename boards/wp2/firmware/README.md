@@ -69,8 +69,8 @@ repository is Apache-2.0 (NOTICE).
   (2.5-2.9 MiB: the stock's allocator stops the watch for good when that heap runs out, so it keeps over 1.7 MB; a big
   passing buffer the arena has no room for is borrowed from it, `wp2_res_alloc`) and a thread at priority 14 that runs figOS's coroutine scheduler.
 - **Display.** figOS's RGB888 frame is posted to the surface as is; the LCDC converts it (cmf-watch-sdk docs/recon.md,
-  "figOS firmware, RGB888 frames"), cutting each channel to RGB565 with no dither, so figOS draws greys as greys the
-  panel has (`gfx_trunc`, core/gfx.h; else a fading grey goes green, blue and red). figOS's thread queues the frame and posts the view a message; the UI thread posts
+  "figOS firmware, RGB888 frames"), cutting each channel to RGB565 with no dither, so figOS dithers the frame itself
+  before it's posted (`gfx_trunc`, core/gfx.h; else a fading grey goes green, blue and red). figOS's thread queues the frame and posts the view a message; the UI thread posts
   it and gives the buffers their stock fields back once the composer is done. The display driver's draw buffers count
   one more free for each frame the composer is done with, and only LVGL's flush takes one back, so figOS's frames push
   that count past "all free"; the view's destroy (`0x1018F760`) waits for exactly "all free" and hung the UI thread for
@@ -115,11 +115,14 @@ repository is Apache-2.0 (NOTICE).
 - **The phone.** The stock's link flag (quick settings, Settings) and its message list (ANCS and the phone app) are read
   from its RAM (`wp2_phone_link`, `wp2_note`, `wp2_message`); boards/wp2 board.c polls every 250 ms and posts a new
   message as figOS's notification: it lights the panel with a full wake lock, the card and figOS's buzz follow, only
-  into the list under do-not-disturb (cmf-watch-sdk docs/recon.md, "figOS firmware, phone link and messages").
-  A tap opens its whole text (what the stock keeps: 181 bytes) and leaves it in the list. Its app's name and icon come
-  from the stock's app type (`phone_apps.c`, made by `phone_apps.py`); the stock knows 31 iPhone apps and doesn't keep
-  which one any other was (a bell), so `pack.py` writes Slack, Mail, Calendar and others over the ids of apps few have
-  (`phone_apps.py` BUNDLES), and board.c lets their types through the stock's filter.
+  into the list under do-not-disturb (cmf-watch-sdk docs/recon.md, "figOS firmware, phone link and messages"). A tap opens its
+  whole text (what the stock keeps: 181 bytes) and leaves it in the list. Its app's name and icon come from the stock's
+  app type (`phone_apps.c`, made by `phone_apps.py`); the stock knows 31 iPhone apps and
+  doesn't keep which one any other was, so `pack.py` writes Slack, Mail, Calendar and others over the ids of
+  apps few have (`phone_apps.py` BUNDLES). Any other iPhone app keeps the bell but has its name: the figOS stub's
+  `message()` keeps the bundle id in the stock's entry (pack.py MESSAGE_CALL), and `phone_names.c` makes the name of it.
+  The stock's per-app filter (Nothing X's switches) is held open by board.c:
+  every app the phone sends is shown, so choose them on the phone.
 - **Companion.** The stub answers BLE INFO as every FMC stub does: `StubVersion` (19) on slot `0xFE`, so FMC Companion
   reads a patched watch, not stock. The App Loader slot (`0xFF`) is empty.
 
