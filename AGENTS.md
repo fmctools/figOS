@@ -1405,7 +1405,7 @@ FIG_EXPORT(draw) void draw(void)                        // 466 × 466 coordinate
 - A callback has 250 ms and 1.5 million instructions (about 250 ms on the board); its memory is 256 KB at most (64 KB
   to start); its stack 8 KB. Keep computations short.
   `app stats ID` on the board's console: each callback's calls and time (µs, average and most).
-- A watch face: export `face_draw()` (`wasm-apps/analog`). It draws the whole glass from the time (`fig_clock`, `fig_date`,
+- A watch face: export `face_draw()` (`wasm-apps/analog`, `wasm-apps/dial`). It draws the whole glass from the time (`fig_clock`, `fig_date`,
   `fig_clock_24h`, `fig_battery`); the user picks it by holding the face. The OS keeps the touches and draws the unread
   dot (16, 233) and the ongoing chip (233, 428) over it (design/os/face-model.md §9).
 - Its icon: the glyph named in `FIG_APP`, or artwork as a built-in app's: `python3 tools/gen-app-icons.py NAME --svg
