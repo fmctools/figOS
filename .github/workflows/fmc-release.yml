@@ -1,18 +1,18 @@
 # Release the figOS firmware for the CMF Watch Pro 2 to FMC (https://fmc.freethinkel.dev), with cmf-watch-sdk's
 # scripts/publish-fmc (its main: the release tools; the build keeps boards/wp2/firmware/cmf-watch-sdk's pinned commit).
 # draft: build boards/wp2/firmware, upload an unpublished record (tested: emulator) for review; a newer build replaces
-# it in place. A push to wp2 drafts by itself when the image is new (not the live one's nor the draft's) and there are
+# it in place. A push to main drafts by itself when the image is new (not the live one's nor the draft's) and there are
 # notes to give (generated from the commits since the live release's tag figos-vN; the first release needs the notes
 # input); otherwise it skips.
 # Tested on a real watch: run fmc-tested.yml on the draft before approving promote, which keeps the draft's `tested`.
-# promote (manual runs from wp2 only, environment fmc-prod, the owner's approval): the draft's bytes onto the live
+# promote (manual runs from main only, environment fmc-prod, the owner's approval): the draft's bytes onto the live
 # record (FMC_LIVE_PATCHED_FIGOS), the draft deleted, a figos-vN tag and a GitHub release without the image.
 # The image is the vendor's firmware patched: it never leaves FMC (no artifact, no release asset).
 name: FMC release
 
 on:
   push:
-    branches: [wp2]
+    branches: [main]
     paths: [boards/wp2/**, components/**, apps/**, .github/workflows/fmc-release.yml]
   workflow_dispatch:
     inputs:
@@ -93,8 +93,8 @@ jobs:
 
   promote:
     needs: draft
-    # a push only drafts; fmc-prod deploys from wp2 only
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/wp2' && needs.draft.outputs.draft != ''
+    # a push only drafts; fmc-prod deploys from main only
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.draft.outputs.draft != ''
     concurrency: fmc-promote
     runs-on: ubuntu-24.04
     environment: fmc-prod
