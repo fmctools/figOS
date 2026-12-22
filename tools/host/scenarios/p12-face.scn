@@ -1,0 +1,84 @@
+# An installed watch face (wasm-apps/analog, face_draw): chosen in the picker beside the OS's faces, the home stays the
+# OS's (the long press, the notifications, the unread dot, the launcher), gone with the app.
+console app file ../../wasm-apps/analog/analog.wasm
+frames 3
+expect screen face
+# the picker: the installed face after the OS's (Modular, Bold, Card, the fixture stopwatch)
+hold 233 180 0.8
+wait 0.8
+drag 380 200 120 200 0.25
+wait 0.6
+drag 380 200 120 200 0.25
+wait 0.6
+drag 380 200 120 200 0.25
+wait 0.6
+drag 380 200 120 200 0.25
+wait 0.8
+expect text Analog
+shot 01-picker
+tap 233 200
+wait 1.2
+expect setting face.app analog
+expect screen face
+expect text 82%
+shot 02-face
+# the home's gestures are the OS's
+notify timer Tea|Ready
+wait 5.5
+shot 03-unread
+swipe right
+wait 1
+expect text Tea
+swipe left
+wait 1
+press top
+wait 1
+press top
+wait 1
+expect screen face
+hold 233 180 0.8
+wait 0.8
+expect text Analog
+shot 04-picker-again
+press top
+wait 1
+# opened as an app: the same drawing
+open analog
+wait 1
+expect screen analog
+home
+wait 1
+# an update keeps it the face; removed, the OS's face is back
+console app file ../../wasm-apps/analog/analog.wasm
+wait 1
+expect setting face.app analog
+expect text 82%
+console app remove analog
+wait 1
+expect screen face
+shot 05-removed
+# a face that breaks as it's drawn: said once, the OS's face stays, and the picker shows its icon
+console app file ../../tools/wasm/test/badface.wasm
+frames 3
+face app badface
+wait 1
+expect text Bad face stopped
+expect text SAT
+shot 06-broke
+wait 5
+hold 233 180 0.8
+wait 0.8
+drag 380 200 120 200 0.25
+wait 0.6
+drag 380 200 120 200 0.25
+wait 0.6
+drag 380 200 120 200 0.25
+wait 0.6
+drag 380 200 120 200 0.25
+wait 0.8
+expect text Bad face
+expect no-text stopped
+shot 07-broken-in-picker
+press top
+wait 1
+expect text SAT

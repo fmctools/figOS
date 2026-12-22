@@ -7,6 +7,7 @@
 #include "../util.h"
 
 FIG_APP("tiltmaze", "Tilt Maze", "9BC2E5", "grid");
+FIG_ICON("tiltmaze.icon");
 typedef _Bool bool;
 #define true 1
 #define false 0

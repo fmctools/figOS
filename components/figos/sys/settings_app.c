@@ -543,10 +543,10 @@ static void app_fill(void)
     Pp->head = a->name;
     int n = 1;
     rowFace = rowOpen = -1;
-    if (a->face_screen) {
+    if (a->face_screen || a->face_draw) {
         bool on = fig_face_app() == a;
         rowFace = n;
-        Pp->b[n++] = (fig_button_t){ .icon = -1, .label = "Use as face", .sub = on ? "Home opens it" : NULL, .trailing = on ? FIG_TRAIL_SWITCH_ON : FIG_TRAIL_SWITCH_OFF };
+        Pp->b[n++] = (fig_button_t){ .icon = -1, .label = "Use as face", .sub = on && !a->face_draw ? "Home opens it" : NULL, .trailing = on ? FIG_TRAIL_SWITCH_ON : FIG_TRAIL_SWITCH_OFF };
     }
     for (int k = 0; k < FIG_PERM_KINDS; k++) {
         rowPerm[k] = -1;

@@ -28,6 +28,7 @@
 #include "widgets.h"
 #include "fig_dialog.h"
 #include "fig_clock.h"
+#include "recovery.h"
 
 extern const fig_screen_t FIG_SCREEN_FACE;
 
@@ -214,6 +215,7 @@ static int face_from_setting(void)
         for (int i = 0; i < NFACES; i++) if (!strcmp(b, FACES[i].code)) return i;
     return F_MODULAR;
 }
+static bool can_be_face(const fig_app_t *a) { return a && (a->face_screen || a->face_draw); }
 /// The faces the picker offers, in order: Companion only when an app has a hero; then the apps that can be the face
 /// (NFACES + their index).
 #define MAXOFFER (NFACES + 12)
@@ -221,8 +223,22 @@ static int offered(int *out)
 {
     int n = 0;
     for (int i = 0; i < NFACES; i++) if (!FACES[i].hero || hero_app(NULL)) out[n++] = i;
-    for (int i = 0; i < fig_app_count() && n < MAXOFFER; i++) if (fig_app_at(i)->face_screen) out[n++] = NFACES + i;
+    for (int i = 0; i < fig_app_count() && n < MAXOFFER; i++) if (can_be_face(fig_app_at(i))) out[n++] = NFACES + i;
     return n;
+}
+/// The app that is the face by drawing it (fig_app_t.face_draw: the home stays the OS's), or NULL.
+static const fig_app_t *drawn_face(void) { const fig_app_t *a = fig_face_app(); return a && a->face_draw ? a : NULL; }
+static bool faceDrew;              // its face is what the home shows now (false: the OS's, no slots of which are hidden)
+/// An app's own face through f; false: it drew none (no time yet, or it can't).
+static bool app_face(const fig_app_t *ap, const fig_xf_t *f, float a)
+{
+    if (!ap || !ap->face_draw || !fig__clock_known()) return false;
+    fig__set_theme(fig_theme_for_seed(fig_app_seed(ap)));
+    const void *b = fig__blame_push(ap);
+    bool ok = ap->face_draw(f, a);
+    fig__blame_pop(b);
+    fig__set_theme(NULL);
+    return ok;
 }
 static const char *entry_name(int e) { return e < NFACES ? FACES[e].name : fig_app_at(e - NFACES)->name; }
 
@@ -458,14 +474,14 @@ static bool face_shows(int fi, const og_t *e)
     }
     return FACES[fi].hero && heroId[fi][0] && e->app && !strcmp(heroId[fi], e->app->id);
 }
-/// The activity a face shows: the most recent one it doesn't show already (−1: none). (A pure read: timeouts are
+/// The activity a face (−1: an app's own, no slots) shows: the most recent one it doesn't show already (−1: none). (A pure read: timeouts are
 /// fig__face_step's.)
 static int ongoing_for(int fi)
 {
     int best = -1;
     if (!ogp) return -1;
     for (int i = 0; i < NONGOING; i++) {
-        if (!og[i].on || face_shows(fi, &og[i])) continue;
+        if (!og[i].on || (fi >= 0 && face_shows(fi, &og[i]))) continue;
         if (best < 0 || og[i].seq > og[best].seq) best = i;
     }
     return best;
@@ -1040,6 +1056,7 @@ void fig__face_ambient_draw(void)
 
 // ===== the screen's part (home.c calls these for the face page) =====
 
+static int shown_entry(void);
 static int offeredIdx(int fi, const int *off, int n) { for (int i = 0; i < n; i++) if (off[i] == fi) return i; return 0; }
 
 void fig__face_draw(const fig_xf_t *f, float a)
@@ -1047,7 +1064,17 @@ void fig__face_draw(const fig_xf_t *f, float a)
     init();
     if (!SC) return;
     float z = clamp01(M.zoom.value), ek = M.editK.value;
-    if (M.mode == 0 && z > 0.999f && ek < 0.001f) { draw_face(curFace, f, a, true, 0); return; }
+    const fig_app_t *fa = drawn_face();
+    if (M.mode == 0 && z > 0.999f && ek < 0.001f) {
+        fig_xf_t g = about(f, wake_k(0, 0.94f), C, C);
+        faceDrew = app_face(fa, &g, a);
+        if (!faceDrew) { draw_face(curFace, f, a, true, 0); return; }
+        colours();
+        if (fig_notes_unread() > 0) fig_circle(f, 16, C, 6, TER, a);
+        draw_ongoing(-1, f, a, true);
+        return;
+    }
+    const int cur = fa ? shown_entry() : curFace;
     // the picker (faces at 0.6, side by side) and the editor (the face at 0.86 with its slots outlined)
     int off[MAXOFFER], n = offered(off);
     float k = lerpf(1, 0.6f, 1 - z), gap = 466 * k + 22;
@@ -1056,16 +1083,24 @@ void fig__face_draw(const fig_xf_t *f, float a)
         int fi = off[i];
         float o = (i - M.pos.value) * gap;
         if (fabsf(o) >= 466) continue;
-        if (z > 0.999f && fi != curFace) continue;
+        if (z > 0.999f && fi != cur) continue;
         float kk = k * (1 - 0.14f * ek), ty = -18 * ek - 44 * (1 - z);
         fig_xf_t g = fig_xf_in(f, (fig_xf_t){ kk, o, ty });
         if (z < 0.999f) {
             float rr = 233 * kk + 3 * f->k;
-            fig_gfx_arc(FIG_X(f, C + o), FIG_Y(f, C + ty), rr, 6 * f->k, 0, 2 * PI_F, fi == curFace ? th->surfaceContainerHigh : th->surfaceContainerLow, a);
+            fig_gfx_arc(FIG_X(f, C + o), FIG_Y(f, C + ty), rr, 6 * f->k, 0, 2 * PI_F, fi == cur ? th->surfaceContainerHigh : th->surfaceContainerLow, a);
         }
         if (fi >= NFACES) {                                       // an app as the face: its face screen, small
             const fig_app_t *ap = fig_app_at(fi - NFACES);
-            if (ap && ap->face_screen && ap->face_screen->draw) {
+            if (ap && ap->face_draw) {
+                shape_clip((int)FIG_X(&g, 0), (int)FIG_Y(&g, 0), (int)FIG_X(&g, FIG_REF_W) + 1, (int)FIG_Y(&g, FIG_REF_H) + 1);
+                shape_clip_round(true);
+                bool ok = app_face(ap, &g, a);
+                shape_clip_reset();
+                fig__set_theme(fig_theme_for_seed(fig_app_seed(ap)));
+                if (!ok) fig_app_icon(&g, a, ap, C, C, 200);
+                fig__set_theme(NULL);
+            } else if (ap && ap->face_screen && ap->face_screen->draw) {
                 fig__set_theme(fig_theme_for_seed(fig_app_seed(ap)));
                 shape_clip((int)FIG_X(&g, 0), (int)FIG_Y(&g, 0), (int)FIG_X(&g, FIG_REF_W) + 1, (int)FIG_Y(&g, FIG_REF_H) + 1);
                 shape_clip_round(true);
@@ -1125,7 +1160,7 @@ void fig__face_step(float dt, bool visible)
     for (int si = 0; si < FACES[curFace].n; si++) { slotc_t *c = &SC[curFace * 3 + si]; fig_spring_step(&c->arc, dt); fig_spring_step(&c->pop, dt); }
     // the ongoing chip: scales in for a new one, out when it ends (drawn from a snapshot while it goes)
     ongoing_timeouts();
-    int oi = ongoing_for(curFace);
+    int oi = ongoing_for(faceDrew ? -1 : curFace);
     const fig_app_t *oa = oi >= 0 ? og[oi].app : NULL;
     if (oa != ogShown) {
         if (oi >= 0) { fig_spring_to(&ogScale, 1); if (!visible) fig_spring_snap(&ogScale, 1); }
@@ -1194,7 +1229,7 @@ void fig__face_leave(void)
     M.mode = 0;
     fig_spring_to(&M.zoom, 1); fig_spring_to(&M.editK, 0);
     int off[MAXOFFER], n = offered(off);
-    fig_spring_to(&M.pos, offeredIdx(curFace, off, n));
+    fig_spring_to(&M.pos, offeredIdx(drawn_face() ? shown_entry() : curFace, off, n));
     if (faceLent) {                // put away without a choice: the app is the face again
         faceLent = false;
         if (faceApp) nav_set_root(faceApp->face_screen);
@@ -1298,7 +1333,7 @@ bool fig__face_tap(float x, float y)
         if (fabsf(x - C) < 170 && y < 360) {
             int off[MAXOFFER], n = offered(off), i = (int)roundf(M.pos.value);
             fig_sfx(FIG_SFX_CLICK);
-            if (i >= 0 && i < n && off[i] >= NFACES) { faceLent = false; fig__face_leave(); fig_face_app_set(fig_app_at(off[i] - NFACES), true); return true; }
+            if (i >= 0 && i < n && off[i] >= NFACES) { fig_face_app_set(fig_app_at(off[i] - NFACES), true); fig__face_leave(); return true; }
             if (i >= 0 && i < n) { set_face(off[i]); face_chosen(); }
             fig__face_leave();
         }
@@ -1313,7 +1348,7 @@ bool fig__face_tap(float x, float y)
         } else if (y > 400 || y < 60) { fig_sfx(FIG_SFX_CLICK); fig__face_leave(); }
         return true;
     }
-    int si = slot_at(curFace, x, y, 1, 0);
+    int si = faceDrew ? -1 : slot_at(curFace, x, y, 1, 0);
     if (si == 3) {
         const fig_app_t *app = heroId[curFace][0] ? hero_app(heroId[curFace]) : NULL;
         const fig_face_hero_t *H = hero_of(app);
@@ -1333,14 +1368,14 @@ bool fig__face_tap(float x, float y)
         open_slot(curFace, si, x, y);
         return true;
     }
-    int oi = ongoing_for(curFace);
+    int oi = ongoing_for(faceDrew ? -1 : curFace);
     if (oi >= 0 && hypotf(x - C, y - 428) < 40) {
         fig_sfx(FIG_SFX_CLICK);
         if (og[oi].o.on_tap) og[oi].o.on_tap();
         else if (og[oi].app->on_open) { fig_nav_open_from(C, 428, 18); og[oi].app->on_open(); }
         return true;
     }
-    if (!fig__clock_known() && !fig_face_app()) {            // no time: the face says so, and a tap sets it
+    if (!fig__clock_known() && (!fig_face_app() || drawn_face())) {            // no time: the face says so, and a tap sets it
         extern const fig_screen_t FIG_SCREEN_DATETIME;
         fig_sfx(FIG_SFX_CLICK);
         fig_nav_push(&FIG_SCREEN_DATETIME, FIG_ENTER_PUSH);
@@ -1354,7 +1389,7 @@ void fig__face_press(float x, float y, bool down)
     init();
     if (down) {
         M.down = true; M.downT = fig_now(); M.downX = x; M.downY = y; M.lpFired = false;
-        if (M.mode == 0) {
+        if (M.mode == 0 && !faceDrew) {
             int si = slot_at(curFace, x, y, 1, 0);
             M.pressedSlot = si >= 0 && si < 3 && FACES[curFace].s[si].shape == SH_CIRCLE && hypotf(x - FACES[curFace].s[si].x, y - FACES[curFace].s[si].y) <= FACES[curFace].s[si].d / 2 + 8 ? si : -1;
         }
@@ -1502,20 +1537,23 @@ const fig_app_t *fig_face_app(void)
         faceAppRead = true;
         char b[24] = "";
         if (settings_get("face.app", b, sizeof b) && b[0])
-            for (int i = 0; i < fig_app_count(); i++) { const fig_app_t *a = fig_app_at(i); if (a->face_screen && !strcmp(a->id, b)) faceApp = a; }
+            for (int i = 0; i < fig_app_count(); i++) { const fig_app_t *a = fig_app_at(i); if (can_be_face(a) && !strcmp(a->id, b)) faceApp = a; }
     }
     return faceApp;
 }
 
+/// The root of the stack while a is the face: its screen, or the home (none is, or it only draws the face).
+static const fig_screen_t *root_for(const fig_app_t *a) { return a && !a->face_draw ? a->face_screen : &FIG_SCREEN_FACE; }
+
 void fig_face_app_set(const fig_app_t *app, bool on)
 {
     fig_face_app();
-    if (on && (!app || !app->face_screen)) return;
+    if (on && !can_be_face(app)) return;
     if (!on && app && faceApp != app) return;                    // it wasn't the face
     faceApp = on ? app : NULL;
     faceLent = false;
     settings_set("face.app", on ? app->id : "");
-    nav_set_root(on ? app->face_screen : &FIG_SCREEN_FACE);
+    nav_set_root(root_for(faceApp));
     if (!on) fig__face_leave();
 }
 
@@ -1534,7 +1572,7 @@ static void ask_no(void *c) { (void)c; ask_answer(false); }
 
 void fig_face_app_request(const fig_app_t *app, void (*on_answer)(bool yes))
 {
-    if (!app || !app->face_screen) { if (on_answer) on_answer(false); return; }
+    if (!can_be_face(app)) { if (on_answer) on_answer(false); return; }
     char k[16], v[4] = "";
     ask_key(k, sizeof k, app);
     if (settings_get(k, v, sizeof v) && v[0]) {                  // asked before: the answer stands
@@ -1546,7 +1584,8 @@ void fig_face_app_request(const fig_app_t *app, void (*on_answer)(bool yes))
     ask.app = app; ask.cb = on_answer;
     char title[64], text[160];
     snprintf(title, sizeof title, "Use %s as the face?", app->name);
-    snprintf(text, sizeof text, "Home and the top button open %s. Change it in Settings, Apps.", app->name);
+    if (app->face_draw) snprintf(text, sizeof text, "Change it in Settings, Face.");
+    else snprintf(text, sizeof text, "Home and the top button open %s. Change it in Settings, Apps.", app->name);
     fig_alert_open(&(fig_alert_t){ .app = NULL, .icon = FIG_ICON_APPS, .title = title, .text = text, .on_confirm = ask_yes, .on_dismiss = ask_no });
 }
 
@@ -1554,5 +1593,5 @@ void fig_face_app_request(const fig_app_t *app, void (*on_answer)(bool yes))
 void fig__face_boot(void)
 {
     const fig_app_t *a = fig_face_app();
-    if (a) nav_set_root(a->face_screen);
+    if (a) nav_set_root(root_for(a));
 }

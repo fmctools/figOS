@@ -7,6 +7,7 @@
 #include "../util.h"
 
 FIG_APP("pomodoro", "Pomodoro", "E52B3F", "timelapse");
+FIG_ICON("pomodoro.icon");
 
 enum { FOCUS, SHORT, LONG, PH_N };
 static const char *const NAME[PH_N] = { "Focus", "Short break", "Long break" }, *const BAR[PH_N] = { "Focus", "Break", "Long" };

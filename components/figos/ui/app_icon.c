@@ -16,10 +16,12 @@ typedef struct { const fig_mask_t *m; const uint8_t *px, *ext; float ox, oy, k; 
 #include "esp_heap_caps.h"
 #define EXT_ALLOC(n) heap_caps_malloc(n, MALLOC_CAP_SPIRAM)
 #define EXT_CALLOC(n) heap_caps_calloc(1, n, MALLOC_CAP_SPIRAM)
+#define EXT_FREE(p) heap_caps_free(p)
 #else
 #include <stdlib.h>
 #define EXT_ALLOC(n) malloc(n)
 #define EXT_CALLOC(n) calloc(1, n)
+#define EXT_FREE(p) free(p)
 #endif
 #define NEXT 96
 
@@ -67,6 +69,16 @@ static const uint8_t *mask_ext(const fig_mask_t *m)
         return e;
     }
     return NULL;
+}
+
+/// An installed app's artwork is about to be freed: what was worked out from its bytes goes (another icon's may land there).
+void fig__app_icon_forget(const fig_app_icon_t *ic)
+{
+    if (!S || !ic) return;
+    if (S->last == ic->pal) { S->last = NULL; S->lastD = -1; }
+    for (int i = 0; i < NEXT; i++)
+        for (int k = 0; k < ic->nc && k < 6; k++)
+            if (S->exts[i].px && S->exts[i].px == ic->img[k].m.px) { EXT_FREE(S->exts[i].ext); S->exts[i] = (ext_t){ 0 }; }
 }
 
 static bool place(place_t *P, const fig_mask_t *m, int d, float bx, float by, float s)

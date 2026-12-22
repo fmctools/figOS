@@ -247,6 +247,7 @@ const fig_app_t NAME_APP = {
     .complications = NULL,               // its complication providers, NULL-terminated (below)
     .hero = NULL,                        // a live element of its own on the Companion face (below)
     .face_screen = NULL,                 // the screen it shows when the user makes it the watch face (below)
+    .face_draw = NULL,                   // bool face_draw(f, a): a watch face it draws, the home staying the OS's (below)
     .icon_image = &NAME_ICON,            // its icon artwork (below); .icon stays as the fallback glyph
     .quick_settings = false,             // quick settings over its screens (only those with no blind); false:
                                          // the pull down from the top is its own (the top bar's blind, or the screen's drag)
@@ -324,6 +325,9 @@ countdown) and `stopwatch.time` (a count-up), the OS's `sys.battery`.
   handle does nothing; progress is kept in ½° steps).
 - **Hero** (`fig_face_hero_t`: `draw(f, a, x, y, w, h)` inside its clipped 196 × 146 box, `caption(&tint)`,
   `animating()`; a still hero is drawn once: say `fig_comp_changed("<app>.hero")` when its look changes).
+- **A watch face of the app's**: `.face_draw = draw` (`bool draw(const fig_xf_t *f, float a)`, the whole glass): in the
+  picker beside the OS's faces; swipes, the long press, the unread dot and the ongoing chip stay the OS's
+  (design/os/face-model.md §9).
 - **The app as the watch face**: `.face_screen = &MAIN`; the user turns it on in Settings › Apps › the app › Use as
   face, or picks it in the face picker; the app may ask with `fig_face_app_request(&APP, on_answer)` (the OS asks
   once, with an AlertDialog). Its screen becomes the root: home, the top button from an app and the launcher's back go
@@ -1391,6 +1395,11 @@ FIG_EXPORT(draw) void draw(void)                        // 466 × 466 coordinate
 - A callback has 250 ms and 1.5 million instructions (about 250 ms on the board); its memory is 256 KB at most (64 KB
   to start); its stack 8 KB. Keep computations short.
   `app stats ID` on the board's console: each callback's calls and time (µs, average and most).
+- A watch face: export `face_draw()` (`wasm-apps/analog`). It draws the whole glass from the time (`fig_clock`, `fig_date`,
+  `fig_clock_24h`, `fig_battery`); the user picks it by holding the face. The OS keeps the touches and draws the unread
+  dot (16, 233) and the ongoing chip (233, 428) over it (design/os/face-model.md §9).
+- Its icon: the glyph named in `FIG_APP`, or artwork as a built-in app's: `python3 tools/gen-app-icons.py NAME --svg
+  NAME.svg --out wasm-apps/NAME/NAME.icon` and `FIG_ICON("NAME.icon");` after `FIG_APP` (`wasm-apps/tiltmaze`).
 - No libc I/O: string.h and math.h link from wasi-sdk's libc, printf doesn't (`fig_itoa`, `fig_log`).
 - The rules above hold (colours from roles, type roles, never block, a still screen sends nothing, every screen in a
   scenario). A scenario installs it with `console app file PATH` (relative to tools/host); `tools/host/scenarios/

@@ -27,6 +27,11 @@
 //   FIG_EXPORT(menu_pick) void menu_pick(int m, int i) //   returns FIG_ROW_*; all three, or there is no button. 32 rows
 //   FIG_EXPORT(face) void face(void) { … }             // a watch face asks for its value: fig_face_value (nothing: an
 //                                                      //   empty slot). Only an app with a frame()
+//   FIG_EXPORT(face_draw) void face_draw(void) { … }   // the app is a watch face too: it draws the whole glass, from the
+//                                                      //   time and its state only (a still face sends nothing). Offered in
+//                                                      //   the face picker; the OS keeps every touch, and draws the unread
+//                                                      //   dot (16, 233) and the running task's chip (233, 428, 52 across)
+//                                                      //   over it. With no draw(), opening the app shows it
 //
 // Rules: as AGENTS.md's for native apps. Colours only as FIG_C_* roles, text only in FIG_T_* roles, never block (a
 // callback has FIG_BUDGET_MS and FIG_BUDGET_OPS), draw from state (a still screen sends nothing). The C library's pure
@@ -41,11 +46,16 @@
 // the manifest: a custom section "figos_app" the OS reads at install, without running the app
 #ifdef FIG_APP_NATIVE                 // (the benchmark builds the same app natively to compare)
 #define FIG_APP(id, name, seed, icon)
+#define FIG_ICON(file)
 #define FIG_EXPORT(name)
 #define FIG_IMPORT(name)
 #else
 #define FIG_APP(id, name, seed, icon) \
     __asm__(".section .custom_section.figos_app,\"\",@\n.ascii \"abi=1\\nid=" id "\\nname=" name "\\nseed=" seed "\\nicon=" icon "\\n\"\n.text\n")
+/// Its icon's artwork, once, after FIG_APP: FIG_ICON("hello.icon"), a file beside the source made from an SVG by
+/// tools/gen-app-icons.py hello --svg hello.svg --out hello.icon. Without it (and on a figOS before it) the icon is
+/// FIG_APP's glyph on a disc of the seed's colour.
+#define FIG_ICON(file) __asm__(".section .custom_section.figos_icon,\"\",@\n.incbin \"" file "\"\n.text\n")
 #define FIG_EXPORT(name) __attribute__((export_name(#name)))
 #define FIG_IMPORT(name) __attribute__((import_module("figos"), import_name(#name)))
 #endif
@@ -183,6 +193,10 @@ FIG_IMPORT(ongoing) void fig_ongoing(float progress, double count_to, int icon, 
 FIG_IMPORT(ongoing_progress) void fig_ongoing_progress(float progress);
 /// In face(): the value between lo and hi, counting down to count_to (0: no) or a text (≤ 7 characters).
 FIG_IMPORT(face_value) void fig_face_value(float v, float lo, float hi, double count_to, int icon, const char *s, int n);
+/// For a face: the user's 24-hour setting (1), and the battery: % | 256 while charging (-1: none, or not known). Added
+/// with face_draw: a figOS before it refuses an app that uses them.
+FIG_IMPORT(clock_24h) int fig_clock_24h(void);
+FIG_IMPORT(battery) int fig_battery(void);
 FIG_IMPORT(face_changed) void fig_face_changed(void);              // ask face() again (a countdown needs no asking)
 FIG_IMPORT(swipe_content) void fig_swipe_content(int on);          // 1: left-to-right swipes are drag()'s too, not back (the
                                                                    // left edge's back stays); in enter()

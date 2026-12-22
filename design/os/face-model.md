@@ -2,7 +2,7 @@
 
 figOS draws every watch face itself. Apps provide typed data (complications), an optional live element on one face (a
 hero), and running tasks (ongoing activities); the face draws all of it in its own style, in the slots the user filled.
-An app never draws on a face, except when the user makes the app itself the face. This document is the binding spec for
+An app never draws on a face, except when the user makes the app itself the face, or picks a face the app draws (§9). This document is the binding spec for
 `components/figos/include/fig_face.h` and the face fields of `fig_app_t` in `figos.h`; the implementation is
 `components/figos/sys/face.c`. When this text and the code disagree, the code is right and this text is a bug. The model
 follows Wear OS: complications, ongoing activities and tiles are separate surfaces, and a live app element is a custom
@@ -16,7 +16,8 @@ face, as Pixel's photo faces are.
 | Ongoing activity | a running task the OS shows on every face, as a chip at 6 o'clock with a way back into the app | `fig_ongoing_start` | while something runs that the user started and may want to return to (a timer, a focus session) |
 | Tile | a page right of the face | `fig_app_t.tile` (`fig_tile_t`, `figos.h`) | a summary with one action |
 | Hero | the app's own live drawing in a clipped box on the Companion face | `fig_app_t.hero` (`fig_face_hero_t`) | a character or a live picture that is the app's identity |
-| The app as the face | the app's screen replaces the watch face | `fig_app_t.face_screen` | an app whose whole purpose is to be looked at in place of the time |
+| A face of the app's | the app draws the whole face; the home stays the OS's | `fig_app_t.face_draw`; an installed app's `face_draw()` | a watch face of your own |
+| The app as the face | the app's screen replaces the watch face, and takes every touch | `fig_app_t.face_screen` | an app whose whole purpose is to be looked at in place of the time |
 
 Do not use a complication or the face for connection or system status. No face shows connection text. A provider that
 cannot get data returns NO_DATA ("--"), and the app explains the problem on its own screens or in one notification.
@@ -210,6 +211,19 @@ phase (`same_as = "pomodoro.left"`, status "Focus %T" or "Break %T").
 At rest a face draws nothing new: the frame loop's probe finds the frame unchanged and skips it (design/os/performance.md).
 
 ## 9. The app as the face
+
+**A face an app draws** (`fig_app_t.face_draw`, `bool draw(f, a)`; for an installed app, the export `face_draw()`)
+- It is in the picker after the OS's four, and in Settings › Apps › the app › Use as face (`face.app`, as below). It fills
+  the glass, from the time and the app's state only. It gets no touches and has no slots.
+- The root stays the OS's home: its pages, quick settings, the long press to the picker, the wake motion. The OS draws
+  the unread dot (16, 233) and the ongoing chip (233, 428) over it.
+- The OS's own face (the last one picked) shows in its place while the time isn't set, when it returns false, and on an
+  always-on display. An installed face that traps is said once ("… stopped"), is the face no more, and the picker shows
+  its icon until it's updated or the device restarts.
+- An installed face is loaded when it's first drawn and stays loaded while it's the face (about 86 KB of PSRAM).
+- `wasm-apps/analog` is the example; `tools/host/scenarios/p12-face.scn` is the test.
+
+**The app's screen as the face** (`fig_app_t.face_screen`; built-in apps only)
 
 - An app sets `fig_app_t.face_screen` to the screen it shows as the face.
 - The user turns it on in Settings › Apps › the app › Use as face, or picks it in the picker. The app may ask with
