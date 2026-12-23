@@ -1,12 +1,11 @@
 // Activity, as the stock's: the day's rings (calories, exercise, stand, from the outside in), then steps, calories,
 // exercise and stand, a page each (swiped sideways, or the knob). A page is the count, its goal as the gauge round the
 // rim, and the day by hour. The system counts them; this only reads
-// (fig_health.h), so they're right however rarely it is opened. It is a watch face too: the rings under an analog clock.
+// (fig_health.h), so they're right however rarely it is opened.
 #include "activity.h"
 
 #include <math.h>
 #include <stdio.h>
-#include <time.h>
 
 enum { RINGS, STEPS, KCAL, EXERCISE, STAND, NPAGES };
 
@@ -239,90 +238,8 @@ static const fig_comp_provider_t C_DIST = { .id = "activity.dist", .name = "Dist
 static const fig_comp_provider_t C_KCAL = { .id = "activity.kcal", .name = "Calories", .types = COUNTED, .get = kcal_get, .on_tap = open_kcal };
 static const fig_comp_provider_t *const ACTIVITY_COMPS[] = { &C_STEPS, &C_DIST, &C_KCAL, NULL };
 
-// ----- its watch face, in the manner of the Apple Watch's Activity Analog: the day's rings under the hands -----
-// The rings are the app's own, where its first page has them. Inside them two slots (the date and the steps until the
-// user picks others) stand on the axis the hour hand is away from, so it never covers them.
-#define SLOT_AT 68.0f                                       // the slots' middles, from the glass's
-#define SLOT_D 92.0f
-#define HOUR_R 98.0f
-#define MINUTE_R 178.0f
-/// A line from r0 to r1 from the middle (r0 < 0: past it) at `turn` of the dial (0…1 clockwise from 12).
-static void ray(const fig_xf_t *f, float a, float turn, float r0, float r1, float w, fig_color_t c)
-{
-    float s = sinf(turn * 2 * FIG_PI), k = -cosf(turn * 2 * FIG_PI);
-    fig_gfx_line(FIG_X(f, FIG_REF_C + s * r0), FIG_Y(f, FIG_REF_C + k * r0), FIG_X(f, FIG_REF_C + s * r1), FIG_Y(f, FIG_REF_C + k * r1), w * f->k, c, a);   // figos-lint: allow (through FIG_X/FIG_Y and f->k)
-}
-/// A hand: a slim stem from the middle, then its blade, on a black edge that parts it from the rings.
-static void hand(const fig_xf_t *f, float a, float turn, float r, float w, fig_color_t c, fig_color_t black)
-{
-    ray(f, a, turn, FIG_SPACE_L, r + FIG_STROKE_HAIRLINE, w + FIG_SPACE_XS, black);
-    ray(f, a, turn, 0, FIG_SPACE_XL, FIG_STROKE_TRACK, c);
-    ray(f, a, turn, FIG_SPACE_XL, r, w, c);
-}
-/// The same as an outline: few lit pixels for the always-on display.
-static void hollow(const fig_xf_t *f, float a, float turn, float r, float w, fig_color_t c, fig_color_t black)
-{
-    ray(f, a, turn, FIG_SPACE_XL, r, w, c);
-    ray(f, a, turn, FIG_SPACE_XL, r, w - FIG_STROKE_MARK - FIG_STROKE_HAIRLINE, black);
-    ray(f, a, turn, FIG_SPACE_S, FIG_SPACE_XL, FIG_STROKE_HAIRLINE, c);
-}
-/// The time as turns of the hour, minute and second hands; false with no time.
-static bool turns(float *hour, float *min, float *sec)
-{
-    time_t now = time(NULL);
-    struct tm t;
-    localtime_r(&now, &t);
-    if (t.tm_year + 1900 < 2024) return false;
-    int s = t.tm_hour * 3600 + t.tm_min * 60 + t.tm_sec;
-    *hour = (float)(s % 43200) / 43200; *min = (float)(s % 3600) / 3600; *sec = (float)t.tm_sec / 60;
-    return true;
-}
-static void read_day(void)                                  // (cheap: the OS reads the records every 5 s)
-{
-    if (!allowed() || fig_health_today(&ACTIVITY_APP, &day) != FIG_OK) day = (fig_health_day_t){ 0 };
-}
-static bool face_draw(const fig_xf_t *f, float a)
-{
-    float hour, min, sec;
-    if (!turns(&hour, &min, &sec)) return false;
-    const fig_theme_t *th = fig_theme();
-    const fig_color_t black = fig_color_dim(th->onSurface, 0);
-    read_day();
-    draw_rings(f, a);
-    for (int i = 0; i < 12; i++)
-        ray(f, a, (float)i / 12, FIG_REF_C - FIG_SPACE_L + FIG_SPACE_XXS, FIG_REF_C - FIG_SPACE_XS, FIG_STROKE_MARK, i % 3 ? th->outline : th->onSurface);
-    bool upright = fabsf(sinf(hour * 2 * FIG_PI)) > 0.7071f;
-    fig_face_slot(f, a, 0, upright ? FIG_REF_C : FIG_REF_C + SLOT_AT, upright ? FIG_REF_C - SLOT_AT : FIG_REF_C, SLOT_D, "sys.date", th->primary, black, th->surfaceContainerHigh);
-    fig_face_slot(f, a, 1, upright ? FIG_REF_C : FIG_REF_C - SLOT_AT, upright ? FIG_REF_C + SLOT_AT : FIG_REF_C, SLOT_D, "activity.steps", th->primary, black, th->surfaceContainerHigh);
-    hand(f, a, hour, HOUR_R, FIG_STROKE_RING, th->onSurface, black);
-    hand(f, a, min, MINUTE_R, FIG_STROKE_INDICATOR, th->onSurface, black);
-    ray(f, a, sec, -FIG_SPACE_XXL, FIG_REF_C - FIG_SPACE_L, FIG_STROKE_MARK, th->primary);
-    fig_circle(f, FIG_REF_C, FIG_REF_C, FIG_SPACE_XS, th->primary, a);
-    fig_circle(f, FIG_REF_C, FIG_REF_C, FIG_SPACE_XXS, black, a);
-    return true;
-}
-/// The always-on display, once a minute: what of each ring is filled as a thin arc, the hands hollow; no seconds, no slots.
-static bool face_aod(const fig_xf_t *f, float a)
-{
-    float hour, min, sec;
-    if (!turns(&hour, &min, &sec)) return false;
-    const fig_theme_t *th = fig_theme();
-    const fig_color_t black = fig_color_dim(th->onSurface, 0);
-    read_day();
-    for (int i = 0; i < NRINGS; i++) {
-        float v = part(RING[i]);
-        if (v > 0) fig_gfx_arc(FIG_X(f, FIG_REF_C), FIG_Y(f, FIG_REF_C), RING_R(i) * f->k, FIG_STROKE_MARK * f->k, -FIG_PI / 2, -FIG_PI / 2 + 2 * FIG_PI * v, metric(RING[i]).c, a);
-    }
-    for (int i = 0; i < 12; i += 3) ray(f, a, (float)i / 12, FIG_REF_C - FIG_SPACE_L + FIG_SPACE_XXS, FIG_REF_C - FIG_SPACE_XS, FIG_STROKE_MARK, th->outline);
-    hollow(f, a, hour, HOUR_R, FIG_STROKE_RING, th->onSurface, black);
-    ray(f, a, min, FIG_SPACE_L, MINUTE_R + FIG_STROKE_HAIRLINE, FIG_STROKE_INDICATOR + FIG_SPACE_XS, black);
-    hollow(f, a, min, MINUTE_R, FIG_STROKE_INDICATOR, th->onSurface, black);
-    return true;
-}
-
 extern const fig_app_icon_t ACTIVITY_ICON;     // activity_icon.c (tools/gen-app-icons.py, design/round-shell/icons/activity.svg)
 const fig_app_t ACTIVITY_APP = {
     .id = "activity", .name = "Activity", .icon = FIG_ICON_STEPS, .icon_image = &ACTIVITY_ICON, .seed = 0xF3AE07,
     .needs = FIG_HW_HEALTH, .on_open = on_open, .complications = ACTIVITY_COMPS,
-    .face_draw = face_draw, .face_aod = face_aod,
 };

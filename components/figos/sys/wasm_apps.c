@@ -382,8 +382,8 @@ static int h_health_today(wasm_exec_env_t e, int32_t *out, int cap)
     *o++ = d.kcal; *o++ = d.kcal_goal; *o++ = d.hr_min; *o++ = d.hr_max;
     const uint8_t *rows[6] = { d.hr_lo, d.hr_hi, d.spo2_lo, d.spo2_hi, d.stress_lo, d.stress_hi };
     for (int k = 0; k < 6; k++) for (int h = 0; h < FIG_HEALTH_HOURS; h++) *o++ = rows[k][h];
-    // Keep ABI 1 apps built with the original buffer size working; newer apps ask for FIG_HEALTH_INTS.
-    if (cap >= FIG_HEALTH_INTS * 4) {
+    // Keep ABI 1 apps built with the original buffer size working; newer apps ask for figos_app.h's FIG_HEALTH_INTS.
+    if (cap >= base + (7 + 4 * FIG_HEALTH_HOURS) * 4) {
         o[0] = d.steps; o[1] = d.steps_goal; o[2] = d.dist_m;
         o[3] = d.active_min; o[4] = d.active_goal; o[5] = d.stand; o[6] = d.stand_goal;
         o += 7;

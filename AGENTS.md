@@ -201,7 +201,7 @@ Reference apps:
 | `apps/lamp` | the CrowPanel's own (`.needs = FIG_HW_LEDS`): the knob as the main input (`.rotary`: round a ring of hues on the rim, a level, an effect), the knob's hold for the next mode, `fig_leds_lamp` (a light the OS keeps and animates with the screen off), state in the settings |
 | `apps/orbit` | a game for a dial and a tap: a paddle turned round the rim by the knob (`.rotary`, `fig_rotary_raw`); without a knob and with an IMU the board is the dial (the paddle fixed at the bottom, the playfield turned by gravity's angle and the gyro); else a finger dragged round the rim, a tap to slow time, the balls as the screen's moving part (`.draw_moving`: only their boxes sent), an attract mode that plays itself before a round, the paddle on the LEDs as an arc of light (`fig_leds_arc`), a gem's pulse and a lost ball's red one (`fig_leds_flash`) |
 | `apps/heart` | the live heart rate (`fig_hr_*`), held only while its screen shows; the day's range by hour; health data turned off in Settings as a state; the last reading as a complication (`hr_last`, the sensor off) in its app shortcut's place (`heart.app`) |
-| `apps/activity` | the day's records (`fig_health_today`): the rings (calories, exercise, stand, as the stock's) and a page each for Steps, Calories, Exercise and Stand, its goal's gauge round the rim and the day by hour; the knob pages; steps, distance and calories as complications, each opening its page; its watch face (`.face_draw`, `.face_aod`: the rings under an analog clock, two slots inside them, the first native one) |
+| `apps/activity` | the day's records (`fig_health_today`): the rings (calories, exercise, stand, as the stock's) and a page each for Steps, Calories, Exercise and Stand, its goal's gauge round the rim and the day by hour; the knob pages; steps, distance and calories as complications, each opening its page |
 | `apps/stress`, `apps/oxygen` | a measurement the user starts (`fig_measure_*`): an EdgeButton that is Measure or Stop, the loading indicator while it runs, off the wrist and no answer as their own words, stopped when the screen goes; the last value and the day by hour (`stress_last`, `spo2_last`), and as a complication |
 | `apps/weather` | the HTTPS client and the place: a JSON API, refresh and backoff, stale data shown as "--" (`valid_until`), a scenario that plays the network (`http reply`), a tile, a complication; one reading and a forecast row (calm, no ring); the top bar: the place as its one button, no clock; its blind: the places, then Settings (a switch, an action, a fact) |
 
@@ -646,7 +646,7 @@ fig_vibrate(40, 0.5f);                    // one buzz (≤ 2 s); a pattern is th
 - Weather `code`s are the phone app's own (1…26), not mapped yet: an icon of your own or nothing, never as text. Sleep
   stages are `kind` 0…3, not yet named. Steps, their goal,
   metres, minutes of exercise and stand hours with their goals, and each by hour are there too (`d.steps`, `d.steps_h[h]`,
-  `d.active_min`, `d.stand`, `d.stand_goal`), not yet for installed apps.
+  `d.active_min`, `d.stand`, `d.stand_goal`); for installed apps in `health_today`'s longer buffer (`FIG_H_STEPS` … in `figos_app.h`).
 - Installed apps: the same as imports (`hr_start`, `hr_bpm`, `gps_get`, `health_today`, `media_*`, `weather_*`,
   `vibrate`: `tools/wasm/figos_app.h`), and, from figOS of 2026-12-22 on, its menu in the top bar (`top_bar`, `menu_row`), the
   crown (`rotary()`), sounds and the alarm, notifications, a value and a chip on the faces, left-to-right swipes and the
@@ -1417,7 +1417,8 @@ FIG_EXPORT(draw) void draw(void)                        // 466 × 466 coordinate
   to start); its stack 8 KB. Keep computations short.
   `app stats ID` on the board's console: each callback's calls and time (µs, average and most).
 - A watch face: export `face_draw()` (`wasm-apps/analog`, `wasm-apps/dial`, `wasm-apps/california`; `wasm-apps/flux`: digits
-  built from rectangles, two colours parted by an edge that rises through the minute). It draws the whole glass from the time (`fig_clock`, `fig_date`,
+  built from rectangles, two colours parted by an edge that rises through the minute; `wasm-apps/rings`: the day's
+  activity rings from `health_today` under an analog clock). It draws the whole glass from the time (`fig_clock`, `fig_date`,
   `fig_clock_24h`, `fig_battery`); the user picks it by holding the face. The OS keeps the touches and draws the unread
   dot (16, 233) and the ongoing chip (233, 428) over it (design/os/face-model.md §9). Without a `draw()` it is a face
   only: in the picker and Settings › Apps, not in the launcher.
