@@ -76,6 +76,13 @@ typedef struct fig_face_hero {
     void (*on_tap)(void);    // NULL: the app's on_open
 } fig_face_hero_t;
 
+/// A slot on a face an app draws (fig_app_t.face_draw; only while it draws): i 0…2, a circle d across at (cx, cy), filled
+/// with what the user picked for it (hold the face, Edit), else the provider `def` ("sys.battery"; NULL: none). The OS
+/// draws the value (the accent on the disc's colour, a ring round it; a ranged value as a ring of ticks; a black disc: no
+/// disc or ring, and a plain arc), opens it on a tap and keeps the choice. It may move between frames (with a hand). True: something shows there. d 0: only that answer, to
+/// lay the face out first; while the slots are edited it's true, so each has its place. Not in face_aod: false.
+bool fig_face_slot(const fig_xf_t *f, float a, int i, float cx, float cy, float d, const char *def, fig_color_t accent, fig_color_t disc, fig_color_t ring);
+
 /// A duration as a complication writes it into text (12 bytes): m:ss under an hour, 1h15 from an hour.
 void fig_comp_time(char *text12, int seconds);
 /// The data changed: faces showing it ask again on the next frame. NULL: every provider.

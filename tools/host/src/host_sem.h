@@ -30,6 +30,7 @@ typedef struct {
     char box[48];                  // SEM_SPILL: the box's name
     bool inlist;                   // drawn inside a list's row
     int ink;                       // SEM_TEXT: its glyph pixels in all (out of them, `out` outside the glass)
+    float arc[6];                  // SEM_TEXT, curved: its centre, radii from…to, angles from…to (degrees); all 0: straight
 } sem_node_t;
 
 // the recorder (the OS's hooks)

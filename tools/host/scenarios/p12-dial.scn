@@ -1,4 +1,5 @@
-# The Dial face (wasm-apps/dial): the battery and the date stand on the axis the hour hand is away from; a low battery.
+# The Dial face (wasm-apps/dial): its two slots (the date, the battery) stand on the axis the hour hand is away
+# from; a low battery; another provider picked for the first.
 console app file ../../wasm-apps/dial/dial.wasm
 frames 3
 console time set 2026-12-22 10:09
@@ -30,3 +31,21 @@ press top
 wait 1
 expect screen apps
 shot 04-launcher
+# a slot of its own choice: the picker, Edit, the top slot, the timer's time left
+press top
+wait 1
+console timer 600 272 run
+hold 233 40 0.7
+wait 1
+expect text Edit
+tap 233 420
+wait 1
+shot 08-editor
+tap 233 134
+wait 1
+tap 233 320
+wait 1
+expect setting fs0.dial timer.left
+tap 233 440
+wait 1
+shot 09-timer

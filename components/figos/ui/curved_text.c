@@ -272,7 +272,7 @@ void fig_curved_draw(const fig_curved_style_t *st, const char *text, fig_color_t
     float total = width(st, &m, s, NULL), dir = st->side == FIG_CURVED_TOP ? 1 : -1;
     float th0 = st->angle * (PI / 180) - dir * total / 2 / m.rb;
     // (the semantics tree is in the 466 reference space: the style's lengths, on the panel here, back over FIG_REF_K)
-    FIG_SEM(host_sem_curved(s, st->cx / FIG_REF_K, st->cy / FIG_REF_K, (st->side == FIG_CURVED_TOP ? m.rb + st->px * 0.2f : m.rb + st->px * 0.8f) / FIG_REF_K,
+    FIG_SEM(host_sem_curved(s, st->cx / FIG_REF_K, st->cy / FIG_REF_K, (st->side == FIG_CURVED_TOP ? m.rb + st->px * 0.8f : m.rb + st->px * 0.2f) / FIG_REF_K,
                             st->px / FIG_REF_K, th0 * 180 / PI, (th0 + dir * total / m.rb) * 180 / PI, a));
     // the frame's hash (gfx.h), over its band: an em and a half each side of the baseline and of its ends
     const float pad = 1.5f * st->px / m.rb;
@@ -307,4 +307,14 @@ void fig_curved_draw(const fig_curved_style_t *st, const char *text, fig_color_t
         pen += adv;
         prev = cp;
     }
+}
+
+void fig_text_arc(const fig_text_style_t *t, const char *s, const fig_xf_t *f, float cx, float cy, float r, float deg, fig_color_t c, float a)
+{
+    init();
+    const bool low = sinf(deg * (PI / 180)) > -0.01f;
+    fig_curved_style_t st = { t->font, t->size * f->k, low ? FIG_CURVED_BOTTOM : FIG_CURVED_TOP, FIG_X(f, cx), FIG_Y(f, cy), 1000, deg, 0, t->tracking * f->k };
+    const float base = r * f->k + (low ? 0.5f : -0.5f) * fig_text_cap_height(t) * f->k;    // the baseline's radius
+    st.radius += base - metrics(&st).rb;
+    fig_curved_draw(&st, s, c, a);
 }

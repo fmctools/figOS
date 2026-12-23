@@ -92,6 +92,24 @@ static void battery_tap(void) { fig_nav_push(&FIG_SCREEN_BATTERY, FIG_ENTER_PUSH
 static const fig_comp_provider_t SYS_BATTERY = { .id = "sys.battery", .name = "Battery",
     .types = FIG_COMP_T(FIG_COMP_SHORT_TEXT) | FIG_COMP_T(FIG_COMP_RANGED_VALUE), .get = battery_get, .on_tap = battery_tap };
 
+// sys.date: the day of the month under its weekday
+extern const fig_screen_t FIG_SCREEN_DATETIME;
+static bool date_get(fig_comp_type_t type, fig_comp_data_t *d)
+{
+    static const char DAYS[7][4] = { "SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT" };
+    time_t t = time(NULL);
+    struct tm tm;
+    if (t < FIG_CLOCK_MIN) return false;
+    localtime_r(&t, &tm);
+    snprintf(d->text, sizeof d->text, "%d", tm.tm_mday);
+    snprintf(d->title, sizeof d->title, "%s", DAYS[tm.tm_wday]);
+    snprintf(d->desc, sizeof d->desc, "%s %d", d->title, tm.tm_mday);
+    return true;
+}
+static void date_tap(void) { fig_nav_push(&FIG_SCREEN_DATETIME, FIG_ENTER_PUSH); }
+static const fig_comp_provider_t SYS_DATE = { .id = "sys.date", .name = "Date", .types = FIG_COMP_T(FIG_COMP_SHORT_TEXT),
+    .get = date_get, .on_tap = date_tap };
+
 // app shortcuts (API 1.6, Wear's "App shortcut"): for each app with artwork (fig_app_t.icon_image), "<app>.app", a
 // SMALL_IMAGE of its icon; a tap opens it (the provider has no on_tap: the app's on_open, grown out of the slot). An app
 // with a provider of its own by that id (Heart rate: the last reading) has that in the shortcut's place
@@ -151,9 +169,10 @@ static void reg_build(void)
         for (int k = 0; a->complications && a->complications[k] && nreg < MAXPROV; k++) reg[nreg++] = (reg_t){ a->complications[k], a };
     }
     shorts_build();
+    if (nreg < MAXPROV) reg[nreg++] = (reg_t){ &SYS_DATE, NULL };
     for (int i = 0; i < nshort && nreg < MAXPROV; i++) reg[nreg++] = (reg_t){ &shorts[i].p, shorts[i].app };
     {
-        int want = 1 + nshort;
+        int want = 2 + nshort;
         for (int i = 0; i < fig_app_count(); i++) for (int k = 0; fig_app_at(i)->complications && fig_app_at(i)->complications[k]; k++) want++;
         static bool told;
         if (want > MAXPROV && !told) { told = true; ESP_LOGW("figos", "%d complication providers, %d kept (MAXPROV)", want, MAXPROV); }
@@ -210,6 +229,18 @@ static const face_t FACES[NFACES] = {
         { "l", "Left", SH_CIRCLE, 140, 362, 84, { ST, SI, RV }, { "stopwatch.time" } },
         { "r", "Right", SH_CIRCLE, 326, 362, 84, { RV, ST, SI }, { "timer.left", "stopwatch.time" } } } },
 };
+// The faces apps draw (fig_app_t.face_draw) have slots too, placed as they draw them (fig_face_slot): a row each for the
+// ones drawn lately, after the OS's (the picker shows three at once)
+#define NAPPF 4
+#define NROWS (NFACES + NAPPF)
+typedef struct { char id[24]; uint32_t used; int hi; char def[3][32]; face_t f; } appf_t;   // id: its app's, "": free
+static appf_t *AF;                 // [NAPPF], PSRAM
+static const face_t *face_at(int row) { return row < NFACES ? &FACES[row] : &AF[row - NFACES].f; }
+static int app_row(const fig_app_t *a)     // its row, −1: it has drawn no slot
+{
+    for (int i = 0; a && AF && i < NAPPF; i++) if (AF[i].id[0] && !strcmp(AF[i].id, a->id)) return NFACES + i;
+    return -1;
+}
 #define HERO_X 135.0f
 #define HERO_Y 214.0f
 #define HERO_W 196.0f
@@ -239,6 +270,9 @@ static int offered(int *out)
 /// The app that is the face by drawing it (fig_app_t.face_draw: the home stays the OS's), or NULL.
 static const fig_app_t *drawn_face(void) { const fig_app_t *a = fig_face_app(); return a && a->face_draw ? a : NULL; }
 static bool faceDrew;              // its face is what the home shows now (false: the OS's, no slots of which are hidden)
+static const fig_app_t *slotsOf;   // the app whose face is being drawn (fig_face_slot is its)
+/// The row of the face that shows (−1: an app's with no slots).
+static int shown_row(void) { return faceDrew ? app_row(drawn_face()) : curFace; }
 /// An app's own face through f, or its always-on one (aod); false: it drew none (no time yet, or it can't).
 static bool app_draws(const fig_app_t *ap, bool aod, const fig_xf_t *f, float a)
 {
@@ -255,7 +289,12 @@ static bool app_draws(const fig_app_t *ap, bool aod, const fig_xf_t *f, float a)
     }
     fig__set_theme(th);
     const void *b = fig__blame_push(ap);
+    slotsOf = aod ? NULL : ap;                  // (the always-on one has none)
+    int row = app_row(ap);
+    if (row >= 0) AF[row - NFACES].hi = 0;
     bool ok = draw(f, a);
+    slotsOf = NULL;
+    if (!aod && ok && (row = app_row(ap)) >= 0) AF[row - NFACES].f.n = AF[row - NFACES].hi;   // (an update may have fewer)
     fig__blame_pop(b);
     fig__set_theme(NULL);
     return ok;
@@ -273,7 +312,7 @@ typedef struct {
     bool have, expiredAsked;       // (asked again once at its expiry)
     fig_spring_t arc, pop;             // a ranged value springs from its old value; a count pops
 } slotc_t;
-static slotc_t *SC;                // [NFACES][3], PSRAM
+static slotc_t *SC;                // [NROWS][3], PSRAM
 static uint32_t asgVer = (uint32_t)-1;
 static char heroId[NFACES][32];
 static bool dirtyAll = true;
@@ -289,30 +328,35 @@ __attribute__((weak)) const char *fig__face_product_default(const char *face, co
     return NULL;
 }
 
-static void slot_key(char *k, size_t n, int fi, const char *slot) { snprintf(k, n, "fc.%s.%s", FACES[fi].code, slot); }
+// (an app's face: fs<slot>.<its id>, cut to the settings' 15 characters)
+static void slot_key(char *k, size_t n, int fi, const char *slot)
+{
+    if (fi >= NFACES) snprintf(k, n, "fs%s.%.11s", slot, AF[fi - NFACES].id);
+    else snprintf(k, n, "fc.%s.%s", FACES[fi].code, slot);
+}
 
 static void resolve(void)
 {
     reg_build();
     if (asgVer == regVer) return;
     asgVer = regVer;
-    for (int fi = 0; fi < NFACES; fi++) {
-        for (int si = 0; si < FACES[fi].n; si++) {
-            const slot_t *s = &FACES[fi].s[si];
+    for (int fi = 0; fi < NROWS; fi++) {
+        for (int si = 0; si < face_at(fi)->n; si++) {
+            const slot_t *s = &face_at(fi)->s[si];
             char k[16], v[32] = "";
             slot_key(k, sizeof k, fi, s->id);
             int p = -1;
             bool chosen = settings_get(k, v, sizeof v);
             if (chosen) p = strcmp(v, "none") ? reg_find(v) : -1;   // an app that went: empty
             else {
-                const char *pd = fig__face_product_default(FACES[fi].code, s->id);
+                const char *pd = fi >= NFACES ? NULL : fig__face_product_default(face_at(fi)->code, s->id);
                 if (pd) p = reg_find(pd);
                 for (int j = 0; j < 3 && s->def[j] && p < 0; j++) p = reg_find(s->def[j]);
             }
             SC[fi * 3 + si].prov = p;
             SC[fi * 3 + si].chosen = chosen;
         }
-        if (FACES[fi].hero) {
+        if (face_at(fi)->hero) {
             char k[16], v[32] = "";
             slot_key(k, sizeof k, fi, "hero");
             const fig_app_t *a = settings_get(k, v, sizeof v) ? (strcmp(v, "none") ? hero_app(v) : NULL) : hero_app(NULL);
@@ -328,7 +372,7 @@ static bool provides(const fig_comp_provider_t *p, int t) { return p && (p->type
 static void query(int fi, int si)
 {
     slotc_t *c = &SC[fi * 3 + si];
-    const slot_t *s = &FACES[fi].s[si];
+    const slot_t *s = &face_at(fi)->s[si];
     fig_comp_data_t d;
     memset(&d, 0, sizeof d);
     d.icon = -1;
@@ -350,7 +394,7 @@ static void query(int fi, int si)
         }
     }
     // motion on a change: a ranged value springs from where it was; a count with an image pops
-    if (c->have && c->d.type == d.type && fi == curFace) {
+    if (c->have && c->d.type == d.type && fi == shown_row()) {
         if (d.type == FIG_COMP_RANGED_VALUE && d.count_to == 0 && d.count_from == 0 && d.value != c->d.value) {
             float r0 = clamp01((c->d.value - c->d.min) / fmaxf(1e-6f, c->d.max - c->d.min));
             fig_spring_init(&c->arc, r0, FIG_SPRING_WEAR_EXPRESSIVE_DEFAULT_SPATIAL, 0.001f);
@@ -379,8 +423,8 @@ static void refresh(bool all)
 {
     if (!SC) return;
     resolve();
-    for (int fi = 0; fi < NFACES; fi++)
-        for (int si = 0; si < FACES[fi].n; si++) {
+    for (int fi = 0; fi < NROWS; fi++)
+        for (int si = 0; si < face_at(fi)->n; si++) {
             slotc_t *c = &SC[fi * 3 + si];
             bool want = all || dirtyAll || !c->have;
             for (int k = 0; !want && k < ndirty && c->prov >= 0; k++) want = !strcmp(reg[c->prov].p->id, dirtyId[k]);
@@ -488,12 +532,12 @@ float fig_ongoing_progress(const fig_app_t *app, bool *has)
 /// or the app's hero): it isn't repeated there.
 static bool face_shows(int fi, const og_t *e)
 {
-    for (int si = 0; si < FACES[fi].n; si++) {
+    for (int si = 0; si < face_at(fi)->n; si++) {
         const slotc_t *c = &SC[fi * 3 + si];
         if (c->prov < 0 || c->idle || c->d.type == FIG_COMP_EMPTY) continue;
         if (e->same[0] ? !strcmp(reg[c->prov].p->id, e->same) : reg[c->prov].app == e->app) return true;
     }
-    return FACES[fi].hero && heroId[fi][0] && e->app && !strcmp(heroId[fi], e->app->id);
+    return face_at(fi)->hero && heroId[fi][0] && e->app && !strcmp(heroId[fi], e->app->id);
 }
 /// The activity a face (−1: an app's own, no slots) shows: the most recent one it doesn't show already (−1: none). (A pure read: timeouts are
 /// fig__face_step's.)
@@ -555,9 +599,9 @@ static bool slot_filled(int fi, int si)
 /// The editor (and an empty slot) keeps the full row's places.
 static float slot_x(int fi, int si)
 {
-    const face_t *F = &FACES[fi];
+    const face_t *F = face_at(fi);
     const slot_t *s = &F->s[si];
-    if (s->shape != SH_CIRCLE || F->hero || M.editK.value > 0.01f || !slot_filled(fi, si)) return s->x;
+    if (fi >= NFACES || s->shape != SH_CIRCLE || F->hero || M.editK.value > 0.01f || !slot_filled(fi, si)) return s->x;
     float lo = 1e9f, hi = -1e9f;
     int n = 0, k = 0, rank = 0;
     for (int j = 0; j < F->n; j++) {
@@ -577,8 +621,9 @@ static void init(void)
     Mp = heap_caps_calloc(1, sizeof *Mp, MALLOC_CAP_SPIRAM);
     if (!Mp) return;
     M.inited = true;
-    SC = heap_caps_calloc(NFACES * 3, sizeof(slotc_t), MALLOC_CAP_SPIRAM);
-    for (int i = 0; SC && i < NFACES * 3; i++) {
+    AF = heap_caps_calloc(NAPPF, sizeof *AF, MALLOC_CAP_SPIRAM);
+    SC = !AF ? NULL : heap_caps_calloc(NROWS * 3, sizeof(slotc_t), MALLOC_CAP_SPIRAM);
+    for (int i = 0; SC && i < NROWS * 3; i++) {
         fig_spring_init(&SC[i].arc, 0, FIG_SPRING_WEAR_EXPRESSIVE_DEFAULT_SPATIAL, 0.001f);
         fig_spring_init(&SC[i].pop, 1, FIG_SPRING_WEAR_EXPRESSIVE_FAST_SPATIAL, 0.001f);
         SC[i].prov = -1;
@@ -671,6 +716,7 @@ static const float SZ_SHORT_TITLED[] = { 30, 28, 26, 24 };
 static const float SZ_TITLE[] = { 20, 18 };
 #define NSZ(a) ((int)(sizeof a / sizeof a[0]))
 
+static bool tickRing;                 // render_circle in an app's face (fig_face_slot)
 static void render_circle(const fig_xf_t *f0, float a, float cx, float cy, float d, const fig_comp_data_t *D, slotc_t *anim)
 {
     float c = d / 2, inner = d - 30;
@@ -688,8 +734,15 @@ static void render_circle(const fig_xf_t *f0, float a, float cx, float cy, float
         float fr = clamp01((D->value - D->min) / fmaxf(1e-6f, D->max - D->min));
         if (anim && fig_spring_moving(&anim->arc)) fr = clamp01(anim->arc.value);
         fig_color_t col = accent_of(D);
-        fig_gfx_arc(FIG_X(f, cx), FIG_Y(f, cy), r * f->k, sw * f->k, a0, a1, FC[FC_TRACK], a);
-        if (fr > 0.004f) fig_gfx_arc(FIG_X(f, cx), FIG_Y(f, cy), r * f->k, sw * f->k, a0, a0 + (a1 - a0) * fr, col, a);
+        for (int i = 0; tickRing && i <= 30; i++) {                  // an app's face: the arc in ticks, a dot at the value
+            float t = a0 + (a1 - a0) * i / 30, cs = cosf(t), sn = sinf(t);
+            fig_gfx_line(FIG_X(f, cx + (r - 4) * cs), FIG_Y(f, cy + (r - 4) * sn), FIG_X(f, cx + (r + 3) * cs), FIG_Y(f, cy + (r + 3) * sn),
+                         3 * f->k, i <= fr * 30 ? col : FC[FC_TRACK], a);
+        }
+        if (tickRing) fig_circle(f, cx + r * cosf(a0 + (a1 - a0) * fr), cy + r * sinf(a0 + (a1 - a0) * fr), 6, col, a);
+        else fig_gfx_arc(FIG_X(f, cx), FIG_Y(f, cy), r * f->k, sw * f->k, a0, a1, FC[FC_TRACK], a);
+        if (tickRing) { }
+        else if (fr > 0.004f) fig_gfx_arc(FIG_X(f, cx), FIG_Y(f, cy), r * f->k, sw * f->k, a0, a0 + (a1 - a0) * fr, col, a);
         else fig_circle(f, cx + r * cosf(a0), cy + r * sinf(a0), sw / 2, col, a);
         const fig_text_layer_t *l = fit_layer(&FIG_TYPE_NUMERAL_SMALL, SZ_RANGED, NSZ(SZ_RANGED), D->text, inner - 2, &st);
         layer_c(f, a, l, &st, cx, cy - 2, FC[FC_INK]);
@@ -732,8 +785,75 @@ static void render_circle(const fig_xf_t *f0, float a, float cx, float cy, float
         l = fit_layer(&FIG_TYPE_TITLE_SMALL, SZ_TITLE, NSZ(SZ_TITLE), D->title, inner, &st);
         layer_c(f, a, l, &st, cx, cy + 27, FC[FC_DIM]);
     } else {
+        const bool two = D->title[0] != 0;                           // the title above it (the date)
         const fig_text_layer_t *l = fit_layer(&FIG_TYPE_NUMERAL_SMALL, SZ_SHORT, NSZ(SZ_SHORT), txt, inner, &st);
-        layer_c(f, a, l, &st, cx, cy, ink);
+        layer_c(f, a, l, &st, cx, two ? cy + 11 : cy, ink);
+        if (!two) return;
+        l = fit_layer(&FIG_TYPE_TITLE_SMALL, SZ_TITLE, NSZ(SZ_TITLE), D->title, d - 16, &st);
+        layer_c(f, a, l, &st, cx, cy - 15, FC[FC_ACCENT]);
+    }
+}
+
+bool fig_face_slot(const fig_xf_t *f, float a, int i, float cx, float cy, float d, const char *def, fig_color_t accent, fig_color_t disc, fig_color_t ring)
+{
+    if (!slotsOf || !SC || i < 0 || i > 2) return false;
+    int row = app_row(slotsOf);
+    if (row < 0) {                                                   // its first: a free row, or the one drawn longest ago
+        int k = 0;
+        for (int j = 1; j < NAPPF; j++) if (AF[j].used < AF[k].used) k = j;
+        AF[k] = (appf_t){ .f = { .code = "", .name = "" } };
+        snprintf(AF[k].id, sizeof AF[k].id, "%s", slotsOf->id);
+        static const char *const ID[] = { "0", "1", "2" }, *const LABEL[] = { "First", "Second", "Third" };
+        for (int j = 0; j < 3; j++) AF[k].f.s[j] = (slot_t){ ID[j], LABEL[j], SH_CIRCLE, 0, 0, 0, { RV, ST, SI }, { NULL } };
+        for (int j = 0; j < 3; j++) { SC[(NFACES + k) * 3 + j].prov = -1; SC[(NFACES + k) * 3 + j].have = false; SC[(NFACES + k) * 3 + j].d.type = FIG_COMP_EMPTY; }
+        row = NFACES + k;
+    }
+    static uint32_t clock_;
+    appf_t *F = &AF[row - NFACES];
+    slot_t *s = &F->f.s[i];
+    slotc_t *c = &SC[row * 3 + i];
+    F->used = ++clock_;
+    if (F->hi <= i) F->hi = i + 1;
+    if (F->f.n <= i || strcmp(F->def[i], def ? def : "")) {          // new here, or another default: its provider is found
+        snprintf(F->def[i], sizeof F->def[i], "%s", def ? def : "");  // and asked in the next step
+        s->def[0] = F->def[i][0] ? F->def[i] : NULL;
+        if (F->f.n <= i) F->f.n = i + 1;
+        asgVer = (uint32_t)-1; dirtyAll = true;
+    }
+    const bool live = row == shown_row() && M.mode != 1, editing = M.mode == 2 && drawn_face() == slotsOf;
+    fig_comp_data_t D;
+    effective(&c->d, &D);
+    const bool on = D.type != FIG_COMP_EMPTY;
+    if (d <= 0) return on || editing;
+    s->x = cx; s->y = cy; s->d = d;
+    if (!on) return editing;
+    fig_color_t was[FC_N];
+    memcpy(was, FC, sizeof was);
+    const fig_theme_t *th = fig_theme();
+    FC[FC_ACCENT] = accent; FC[FC_TRACK] = ring; FC[FC_DISK] = disc; FC[FC_INK] = th->onSurface; FC[FC_DIM] = th->onSurfaceVariant;
+    const bool bare = disc.r + disc.g + disc.b <= 0;                 // a black disc: none, and a plain arc
+    tickRing = !bare;
+    if (!bare && D.type != FIG_COMP_RANGED_VALUE) fig_circle(f, cx, cy, d / 2 + 4, ring, a);
+    const fig_app_t *sc = NULL;
+    if (D.type == FIG_COMP_SMALL_IMAGE && D.draw_image == short_draw) memcpy(&sc, D.image_ctx, sizeof sc);
+    if (sc && sc->icon > 0) { fig_circle(f, cx, cy, d / 2, disc, a); fig_icon(f, sc->icon, cx, cy, d * 0.52f, accent, a); }   // a shortcut in the face's own colour
+    else render_circle(f, a, cx, cy, d, &D, live ? c : NULL);
+    if (live && M.pressedSlot == i) fig_circle(f, cx, cy, d / 2, FC[FC_INK], a * FIG_STATE_PRESSED);
+    tickRing = false;
+    memcpy(FC, was, sizeof was);
+    return true;
+}
+
+/// An app's face went with its app (an installed one removed): what its slots were filled with too.
+void fig__face_forget(const fig_app_t *app)
+{
+    init();
+    int row = SC ? app_row(app) : -1;
+    if (row >= 0) AF[row - NFACES] = (appf_t){ .f = { .code = "", .name = "" } };
+    for (int i = 0; i < 3; i++) {
+        char k[16], v[32];
+        snprintf(k, sizeof k, "fs%d.%.11s", i, app->id);
+        if (settings_get(k, v, sizeof v)) settings_set(k, "");
     }
 }
 
@@ -1096,7 +1216,7 @@ void fig__face_draw(const fig_xf_t *f, float a)
         if (!faceDrew) { draw_face(curFace, f, a, true, 0); return; }
         colours();
         if (fig_notes_unread() > 0) fig_circle(f, 16, C, 6, TER, a);
-        draw_ongoing(-1, f, a, true);
+        draw_ongoing(shown_row(), f, a, true);
         return;
     }
     const int cur = fa ? shown_entry() : curFace;
@@ -1122,6 +1242,11 @@ void fig__face_draw(const fig_xf_t *f, float a)
                 shape_clip_round(true);
                 bool ok = app_face(ap, &g, a);
                 shape_clip_reset();
+                int r = fi == cur && ek > 0.004f ? app_row(ap) : -1;      // the editor: its slots outlined
+                for (int si = 0; r >= 0 && si < face_at(r)->n; si++) {
+                    const slot_t *s = &face_at(r)->s[si];
+                    dashed_ring(&g, a * ek * 0.8f, s->x, s->y, s->d / 2 + 4.5f, th->primary);
+                }
                 fig__set_theme(fig_theme_for_seed(fig_app_seed(ap)));
                 if (!ok) fig_app_icon(&g, a, ap, C, C, 200);
                 fig__set_theme(NULL);
@@ -1174,18 +1299,19 @@ void fig__face_step(float dt, bool visible)
     // the shown face (and the picker's neighbours) asked again every 5 s: providers that never say they changed (the
     // battery's level) stay current; a slot past its valid_until is asked once more before it shows "--" (Wear asks
     // again at expiry), so a provider that extends its validity needs no call of its own
-    for (int fi = 0; fi < NFACES; fi++) {
-        if (fi != curFace && M.mode != 1) continue;
-        for (int si = 0; si < FACES[fi].n; si++) {
+    const int row = shown_row();
+    for (int fi = 0; fi < NROWS; fi++) {
+        if (fi != row && M.mode != 1) continue;
+        for (int si = 0; si < face_at(fi)->n; si++) {
             slotc_t *c = &SC[fi * 3 + si];
             bool expired = c->d.valid_until > 0 && now >= c->d.valid_until && !c->expiredAsked;
             if (tick || expired) { query(fi, si); c->expiredAsked = expired && c->d.valid_until > 0 && now >= c->d.valid_until; }
         }
     }
-    for (int si = 0; si < FACES[curFace].n; si++) { slotc_t *c = &SC[curFace * 3 + si]; fig_spring_step(&c->arc, dt); fig_spring_step(&c->pop, dt); }
+    for (int si = 0; row >= 0 && si < face_at(row)->n; si++) { slotc_t *c = &SC[row * 3 + si]; fig_spring_step(&c->arc, dt); fig_spring_step(&c->pop, dt); }
     // the ongoing chip: scales in for a new one, out when it ends (drawn from a snapshot while it goes)
     ongoing_timeouts();
-    int oi = ongoing_for(faceDrew ? -1 : curFace);
+    int oi = ongoing_for(shown_row());
     const fig_app_t *oa = oi >= 0 ? og[oi].app : NULL;
     if (oa != ogShown) {
         if (oi >= 0) { fig_spring_to(&ogScale, 1); if (!visible) fig_spring_snap(&ogScale, 1); }
@@ -1302,7 +1428,11 @@ const char *fig__face_edge(int *icon, bool *tonal)
 {
     if (!Mp || M.mode != 1) return NULL;
     int off[MAXOFFER], n = offered(off), i = (int)roundf(M.pos.value);
-    if (i < 0 || i >= n || off[i] >= NFACES) return NULL;          // an app as the face has no slots
+    if (i < 0 || i >= n) return NULL;
+    if (off[i] >= NFACES) {                                        // an app's face: when it has slots
+        int r = app_row(fig_app_at(off[i] - NFACES));
+        if (r < 0 || !face_at(r)->n) return NULL;
+    }
     *icon = FIG_ICON_EDIT; *tonal = true;
     return "Edit";
 }
@@ -1311,19 +1441,20 @@ void fig__face_edge_tap(void)
     if (!Mp || M.mode != 1) return;
     int off[MAXOFFER], n = offered(off);
     int i = (int)roundf(M.pos.value);
-    if (i < 0 || i >= n || off[i] >= NFACES) return;
-    set_face(off[i]);
-    face_chosen();
+    if (i < 0 || i >= n) return;
+    if (off[i] >= NFACES) { fig_face_app_set(fig_app_at(off[i] - NFACES), true); faceDrew = true; }
+    else { set_face(off[i]); face_chosen(); }
     M.mode = 2;
     fig_spring_to(&M.zoom, 1); fig_spring_to(&M.editK, 1);
-    fig_spring_to(&M.pos, offeredIdx(curFace, off, n));
+    fig_spring_to(&M.pos, offeredIdx(shown_entry(), off, n));
 }
 
 // the slot under a point of the face as it shows (slot index, 3: the hero, −1: none)
 static int slot_at(int fi, float x, float y, float k, float ty)
 {
+    if (fi < 0) return -1;
     float X = (x - C) / k + C, Y = (y - C - ty) / k + C;
-    const face_t *F = &FACES[fi];
+    const face_t *F = face_at(fi);
     for (int si = 0; si < F->n; si++) {
         const slot_t *s = &F->s[si];
         float hw, hh, sx = slot_x(fi, si);
@@ -1347,7 +1478,7 @@ static void open_slot(int fi, int si, float x, float y)
     fig_sfx(FIG_SFX_CLICK);
     if (D.on_tap) { D.on_tap(D.tap_ctx); return; }
     if (r->p->on_tap) { r->p->on_tap(); return; }
-    if (r->app && r->app->on_open) { const slot_t *s = &FACES[fi].s[si]; fig_nav_open_from(s->shape == SH_INLINE ? x : slot_x(fi, si), s->y, s->shape == SH_CIRCLE ? s->d / 2 : 30); r->app->on_open(); }
+    if (r->app && r->app->on_open) { const slot_t *s = &face_at(fi)->s[si]; fig_nav_open_from(s->shape == SH_INLINE ? x : slot_x(fi, si), s->y, s->shape == SH_CIRCLE ? s->d / 2 : 30); r->app->on_open(); }
 }
 
 bool fig__face_tap(float x, float y)
@@ -1365,15 +1496,17 @@ bool fig__face_tap(float x, float y)
         return true;
     }
     if (M.mode == 2) {                                          // the editor: a slot opens its provider list
-        int si = slot_at(curFace, x, y, 0.86f, -18);
+        const int row = drawn_face() ? app_row(drawn_face()) : curFace;
+        int si = slot_at(row, x, y, 0.86f, -18);
         if (si >= 0) {
-            M.listFace = curFace; M.listSlot = si == 3 ? -1 : si;
+            M.listFace = row; M.listSlot = si == 3 ? -1 : si;
             fig_sfx(FIG_SFX_CLICK);
             fig_nav_push(&FIG_SCREEN_COMPLICATIONS, FIG_ENTER_PUSH);
         } else if (y > 400 || y < 60) { fig_sfx(FIG_SFX_CLICK); fig__face_leave(); }
         return true;
     }
-    int si = faceDrew ? -1 : slot_at(curFace, x, y, 1, 0);
+    const int row = shown_row();
+    int si = slot_at(row, x, y, 1, 0);
     if (si == 3) {
         const fig_app_t *app = heroId[curFace][0] ? hero_app(heroId[curFace]) : NULL;
         const fig_face_hero_t *H = hero_of(app);
@@ -1384,16 +1517,16 @@ bool fig__face_tap(float x, float y)
         return true;
     }
     if (si >= 0) {
-        const slot_t *s = &FACES[curFace].s[si];
+        const slot_t *s = &face_at(row)->s[si];
         // circles: only on the disc (the slot's box corners are the face's)
-        if (s->shape == SH_CIRCLE && hypotf(x - slot_x(curFace, si), y - s->y) > s->d / 2 + 8) return false;
+        if (s->shape == SH_CIRCLE && hypotf(x - slot_x(row, si), y - s->y) > s->d / 2 + 8) return false;
         fig_comp_data_t D;
-        effective(&SC[curFace * 3 + si].d, &D);
+        effective(&SC[row * 3 + si].d, &D);
         if (D.type == FIG_COMP_EMPTY) return false;
-        open_slot(curFace, si, x, y);
+        open_slot(row, si, x, y);
         return true;
     }
-    int oi = ongoing_for(faceDrew ? -1 : curFace);
+    int oi = ongoing_for(shown_row());
     if (oi >= 0 && hypotf(x - C, y - 428) < 40) {
         fig_sfx(FIG_SFX_CLICK);
         if (og[oi].o.on_tap) og[oi].o.on_tap();
@@ -1414,9 +1547,11 @@ void fig__face_press(float x, float y, bool down)
     init();
     if (down) {
         M.down = true; M.downT = fig_now(); M.downX = x; M.downY = y; M.lpFired = false;
-        if (M.mode == 0 && !faceDrew) {
-            int si = slot_at(curFace, x, y, 1, 0);
-            M.pressedSlot = si >= 0 && si < 3 && FACES[curFace].s[si].shape == SH_CIRCLE && hypotf(x - FACES[curFace].s[si].x, y - FACES[curFace].s[si].y) <= FACES[curFace].s[si].d / 2 + 8 ? si : -1;
+        const int row = shown_row();
+        if (M.mode == 0 && row >= 0) {
+            int si = slot_at(row, x, y, 1, 0);
+            const slot_t *s = si >= 0 && si < 3 ? &face_at(row)->s[si] : NULL;
+            M.pressedSlot = s && s->shape == SH_CIRCLE && hypotf(x - s->x, y - s->y) <= s->d / 2 + 8 ? si : -1;
         }
     } else { M.down = false; M.pressedSlot = -1; }
 }
@@ -1457,7 +1592,7 @@ void fig__face_reload(void) { asgVer = (uint32_t)-1; dirtyAll = true; heroVer++;
 typedef struct { fig_list_t *L; const void *prov[FIG_LIST_MAX]; char head[32]; const void *cur; } plist_t;   // providers (or apps, for the hero): pointers, not indices
 static plist_t *PL;                // PSRAM
 
-static const char *slot_label(void) { return M.listSlot < 0 ? "Hero" : FACES[M.listFace].s[M.listSlot].label; }
+static const char *slot_label(void) { return M.listSlot < 0 ? "Hero" : face_at(M.listFace)->s[M.listSlot].label; }
 
 static const fig_app_t *owner_of(const fig_comp_provider_t *p)
 {
@@ -1503,7 +1638,7 @@ static void pl_enter(void)
             PL->prov[L->n] = ap; L->h[L->n] = rowH; L->w[L->n] = FIG_ROW_W; L->r0[L->n] = FIG_RADIUS_L; L->n++;
         }
     } else {
-        const slot_t *s = &FACES[M.listFace].s[M.listSlot];
+        const slot_t *s = &face_at(M.listFace)->s[M.listSlot];
         int cp = SC[M.listFace * 3 + M.listSlot].prov;
         PL->cur = cp >= 0 ? reg[cp].p : NULL;
         for (int i = 0; i < nreg && L->n < FIG_LIST_MAX - 1; i++) {
@@ -1533,7 +1668,7 @@ static void pl_tap(float x, float y)
         slot_key(k, sizeof k, M.listFace, "hero");
         settings_set(k, p ? ((const fig_app_t *)p)->id : "none");
     } else {
-        slot_key(k, sizeof k, M.listFace, FACES[M.listFace].s[M.listSlot].id);
+        slot_key(k, sizeof k, M.listFace, face_at(M.listFace)->s[M.listSlot].id);
         settings_set(k, p ? ((const fig_comp_provider_t *)p)->id : "none");
     }
     fig__face_reload();

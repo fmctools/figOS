@@ -319,7 +319,7 @@ static const fig_comp_provider_t *const NAME_COMPS[] = { &NAME_LEFT, NULL };
 Types: SHORT_TEXT (text, icon or `draw_image`, optional title), RANGED_VALUE (value/min/max, text, icon; a 300° ring in
 circles), SMALL_IMAGE, LONG_TEXT, NO_DATA, EMPTY. The face shows the first type in the slot's order that the provider
 gives; the renderers always fit (the size steps down, then an ellipsis). Examples: `apps/timer` (`timer.left`, a
-countdown) and `stopwatch.time` (a count-up), the OS's `sys.battery`.
+countdown) and `stopwatch.time` (a count-up), the OS's `sys.battery` and `sys.date`.
 
 - **Ongoing activity** (a running task, a chip with a ring at 6 o'clock on every face that doesn't already show the
   app): `h = fig_ongoing_start(&NAME_APP, &(fig_ongoing_t){ .icon = FIG_ICON_…,
@@ -329,7 +329,9 @@ countdown) and `stopwatch.time` (a count-up), the OS's `sys.battery`.
   `animating()`; a still hero is drawn once: say `fig_comp_changed("<app>.hero")` when its look changes).
 - **A watch face of the app's**: `.face_draw = draw` (`bool draw(const fig_xf_t *f, float a)`, the whole glass): in the
   picker beside the OS's faces; swipes, the long press, the unread dot and the ongoing chip stay the OS's
-  (design/os/face-model.md §9). Its always-on version: `.face_aod`, the same signature.
+  (design/os/face-model.md §9). Its always-on version: `.face_aod`, the same signature. Slots the user fills (up to 3):
+  `fig_face_slot(f, a, i, cx, cy, d, "sys.battery", accent, disc, ring)` where each stands this frame; the OS draws the
+  value, opens it on a tap and offers Edit in the picker. Numerals round a dial: `fig_text_arc`.
 - **The app as the watch face**: `.face_screen = &MAIN`; the user turns it on in Settings › Apps › the app › Use as
   face, or picks it in the face picker; the app may ask with `fig_face_app_request(&APP, on_answer)` (the OS asks
   once, with an AlertDialog). Its screen becomes the root: home, the top button from an app and the launcher's back go
@@ -1411,6 +1413,10 @@ FIG_EXPORT(draw) void draw(void)                        // 466 × 466 coordinate
   `fig_clock_24h`, `fig_battery`); the user picks it by holding the face. The OS keeps the touches and draws the unread
   dot (16, 233) and the ongoing chip (233, 428) over it (design/os/face-model.md §9). Without a `draw()` it is a face
   only: in the picker and Settings › Apps, not in the launcher.
+- Its slots, for the user's complications: `fig_face_slot(i, cx, cy, d, FIG_S("sys.battery"), accent, disc, ring)` in
+  `face_draw`, i 0…2, wherever it stands this frame (it may move with a hand). The OS draws the value, a tap opens it,
+  and the picker's Edit fills it. false: empty; with d 0 it only answers that. Numerals round a dial: `fig_text_arc`.
+  The examples are `wasm-apps/regulator` and `wasm-apps/dial`; they need a figOS that has these calls (an older one refuses to install it).
 - Its always-on display: export `face_aod()` too (`wasm-apps/dial`). Drawn once a minute with the screen off, its colours
   at 60 %: no seconds, thin or hollow shapes on black. Without it the OS's time and date show there. In a scenario:
   `ambient on`, `shot`, `ambient off`.

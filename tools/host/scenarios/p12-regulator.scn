@@ -1,0 +1,49 @@
+# The Regulator face (wasm-apps/regulator): what stands round the minute hand goes round with it, and its slots: filled
+# by default, picked in the editor, opened by a tap, kept.
+console app file ../../wasm-apps/regulator/regulator.wasm
+frames 3
+console watch health 300 500 55 120 8000 10000
+console time set 2026-09-30 10:10
+face app regulator
+wait 45
+expect text 10:10
+expect text WED
+expect text 82
+shot 01-ten-past-ten
+console time set 2026-09-30 10:25
+wait 53
+shot 02-twenty-five-past
+# hold: the picker, and Edit now that the face has slots
+hold 233 60 0.7
+wait 1
+expect text Regulator
+expect text Edit
+shot 03-picker
+tap 233 420
+wait 1
+expect text Tap a slot
+shot 04-editor
+# the empty slot: its providers, the timer's time left picked
+console timer 600 272 run
+tap 178 286
+wait 1
+shot 05-providers
+tap 233 320
+wait 1
+expect setting fs0.regulator timer.left
+shot 06-editor-filled
+tap 233 440
+wait 1
+shot 07-three-slots
+# a tap on the slot opens its app; the top button comes back to the face
+tap 173 317
+wait 1.2
+expect app timer
+press top
+wait 1
+expect no-text Tap a slot
+# the always-on one: no slots, no seconds
+ambient on
+wait 2
+shot 08-ambient
+ambient off

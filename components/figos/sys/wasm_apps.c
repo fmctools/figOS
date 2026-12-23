@@ -226,6 +226,21 @@ static float h_text(wasm_exec_env_t e, int t, const char *s, int n, float x, flo
     if (align == 2) { float w = fig_text_width(st, b); fig_text(st, b, curF, x - w, y, col, al); return w; }
     return fig_text(st, b, curF, x, y, col, al);
 }
+static void h_text_arc(wasm_exec_env_t e, int t, const char *s, int n, float r, float deg, int c, float a)
+{
+    if (!drawing(e) || !num_ok(r) || !num_ok(deg) || r < 1 || r > FIG_REF_W) return;
+    char b[32];
+    cstr(b, sizeof b, s, n);
+    fig_text_arc(type_role(t), b, curF, FIG_REF_C, FIG_REF_C, r, deg, role(c), curA * (a < 0 ? 0 : a > 1 ? 1 : a));
+}
+/// A complication's slot on the app's watch face (fig_face_slot).
+static int h_face_slot(wasm_exec_env_t e, int i, float x, float y, float d, const char *def, int n, int accent, int disc, int ring)
+{
+    if (!drawing(e) || !num_ok(x) || !num_ok(y) || !num_ok(d) || d > FIG_REF_W) return 0;
+    char b[32];
+    cstr(b, sizeof b, def, n);
+    return fig_face_slot(curF, curA, i, x, y, d, b, role(accent), role(disc), role(ring));
+}
 static void h_wedge(wasm_exec_env_t e, float x, float y, float r, float d0, float d1, int c, float a)
 {
     if (!drawing(e) || !num_ok(x) || !num_ok(y) || !num_ok(r) || !num_ok(d0) || !num_ok(d1) || d1 <= d0 || r <= 0) return;
@@ -625,6 +640,8 @@ static const NativeSymbol NATIVES[] = {
     { "arc", (void *)h_arc, "(ffffffif)", NULL },
     { "line", (void *)h_line, "(fffffif)", NULL },
     { "text", (void *)h_text, "(i*~ffiif)f", NULL },
+    { "text_arc", (void *)h_text_arc, "(i*~ffif)", NULL },
+    { "face_slot", (void *)h_face_slot, "(ifff*~iii)i", NULL },
     { "text_width", (void *)h_text_width, "(i*~)f", NULL },
     { "text_box", (void *)h_text_box, "(i*~fffiiif)f", NULL },
     { "list", (void *)h_list, "(*~i)", NULL },
@@ -1475,6 +1492,7 @@ const char *fig__wasm_uninstall(const char *id)
     char ns[16];
     fig__settings_ns(s->m.id, ns);
     if (fig_store_clear(&s->app) != FIG_OK || !settings_erase_namespace(ns)) return "its data couldn't be removed from flash";
+    fig__face_forget(&s->app);
     // and what the user allowed it: the slot's next app, or another of this id, asks for itself
     for (int k = 0; k < FIG_PERM_KINDS; k++)
         if (fig_permission(&s->app, (fig_perm_kind_t)k) != FIG_PERM_ASK) fig__perm_set(&s->app, (fig_perm_kind_t)k, FIG_PERM_ASK);

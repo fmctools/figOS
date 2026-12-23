@@ -1,5 +1,6 @@
 // Dial: an installable watch face in the manner of the Pixel Watch's: upright numerals, a wide hour hand, a slim minute
-// hand, the battery in a ring and the date. The two stand on the axis the hour hand is away from, so it never covers them.
+// hand, and two slots (the date and the battery until the user picks others). They stand on the axis the hour hand is away
+// from, so it never covers them.
 // Build: tools/wasm/build.sh wasm-apps/dial/dial.c   Install: bin/figos install wasm-apps/dial/dial.wasm
 #include <math.h>
 #include "figos_app.h"
@@ -10,7 +11,6 @@ FIG_ICON("dial.icon");
 #define C 233.0f
 #define R_NUM 188                         // the numerals' circle
 #define R_COMP 94                         // the battery's and the date's middles, from the glass's
-#define R_RING 42
 
 static float sx(float turn, float r) { return C + r * sinf(turn * 6.2831853f); }
 static float sy(float turn, float r) { return C - r * cosf(turn * 6.2831853f); }
@@ -33,19 +33,6 @@ static void numerals(int color)
     }
 }
 
-static void battery(float x, float y)
-{
-    int b = fig_battery();
-    if (b < 0) return;
-    int pc = b & 255, low = pc <= 15 && b < 256;
-    // open at the top, where the icon sits: 300° from 1 o'clock round to 11 (0° at 3 o'clock)
-    fig_arc(x, y, R_RING, 6, -60, 240, FIG_C_SURFACE_CONTAINER_HIGH, 1);
-    if (pc) fig_arc(x, y, R_RING, 6, -60, -60 + 3.0f * pc, low ? FIG_C_ERROR : FIG_C_PRIMARY_DIM, 1);
-    fig_icon(FIG_I_BOLT, x, y - R_RING, 28, low ? FIG_C_ERROR : FIG_C_PRIMARY_DIM, 1);
-    char s[12];
-    fig_text(FIG_T_LABEL_MEDIUM, s, fig_itoa(pc, s), x, y + 2, FIG_ALIGN_MIDDLE, FIG_C_ON_SURFACE, 1);
-}
-
 static void date(float x, float y)
 {
     int d = fig_date();
@@ -64,8 +51,9 @@ FIG_EXPORT(face_draw) void face_draw(void)
     if (t < 0) return;
     float hour = (t % 43200) / 43200.0f;
     numerals(FIG_C_ON_SURFACE_VARIANT);
-    if (fabsf(sinf(hour * 6.2831853f)) > 0.7071f) { date(C, C - R_COMP); battery(C, C + R_COMP); }
-    else { date(C + R_COMP + 4, C); battery(C - R_COMP - 4, C); }
+    int upright = fabsf(sinf(hour * 6.2831853f)) > 0.7071f;
+    fig_face_slot(0, upright ? C : C + R_COMP + 4, upright ? C - R_COMP : C, 84, FIG_S("sys.date"), FIG_C_PRIMARY_DIM, FIG_C_BACKGROUND, FIG_C_SURFACE_CONTAINER_HIGH);
+    fig_face_slot(1, upright ? C : C - R_COMP - 4, upright ? C + R_COMP : C, 84, FIG_S("sys.battery"), FIG_C_PRIMARY_DIM, FIG_C_BACKGROUND, FIG_C_SURFACE_CONTAINER_HIGH);
 
     float min = (t % 3600) / 3600.0f;
     hand(hour, 104, 30, FIG_C_PRIMARY_DIM);
