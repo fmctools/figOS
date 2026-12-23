@@ -15,6 +15,7 @@
 #include "esp_lcd_panel_ops.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
+#include "fig_clock.h"
 #include "fig_console.h"
 #include "fig_wasm.h"
 #include "fig_gfx.h"
@@ -212,7 +213,8 @@ static bool notes_poll(void)
     pending = true;                                     // posted once figOS runs again (now, or at the wake's RESUME)
     return notes_poll();
 }
-bool board_phone_link(void) { return wp2_phone_link(); }
+// Nothing X (the stock's link flag) or FMC Companion; the music goes over the stock's own protocol and needs the first
+bool board_phone_link(void) { return wp2_phone_link() || wp2_host_link(); }
 int board_phone_rpc(const void *msg, int n)
 {
     int r = wp2_link_send(msg, (uint32_t)n);
@@ -238,6 +240,7 @@ void fig_console_add(const char *name, fig_console_fn fn)
 #define LINK_AWAKE_MS 2000
 static uint32_t link_until;
 static bool link_awake(void) { return (int32_t)(link_until - wp2_millis()) > 0; }
+static void phone_time(const uint8_t *m);
 static bool link_poll(void)
 {
     char line[129];
@@ -247,7 +250,9 @@ static bool link_poll(void)
         line[n] = 0;
         any = true;
         if (n >= 2 && line[0] == 'R' && line[1] == '1') {   // the phone's services answering an app: no console line
-            fig__wasm_phone(line, n);
+            if (n == 11 && line[2] == 'T') phone_time((const uint8_t *)line + 3);
+            else if (n == 4 && line[2] == 'F') wp2_find_answer(line[3]);
+            else fig__wasm_phone(line, n);
             link_until = wp2_millis() + LINK_AWAKE_MS;
             continue;
         }
@@ -481,9 +486,11 @@ static void pkg_poll(void)
     pkg_due = false;
 }
 
-// ----- the time zone: the phone's (its time sync sets the stock's offset), handed to figOS as a computer on USB hands
+// ----- the time zone: the phone's (Nothing X's time sync sets the stock's offset; FMC Companion says it in its R1T),
+// handed to figOS as a computer on USB hands
 // its own (the console's `clock EPOCH POSIX NAME`: kept as tz and tz.id, so Settings shows "UTC+3"). Only when the
-// phone's offset changed since it was last seen (setting wp2.zone), and only when figOS's zone reads otherwise now: a
+// phone's offset changed since it was last seen (settings wp2.zone and wp2.kzone, one for each app: the stock's stays
+// at an old offset while only the Companion syncs), and only when figOS's zone reads otherwise now: a
 // zone the user chose that agrees (Berlin's, with its summer time) stays, and so does one chosen while the phone's
 // stood still. ponytail: a fixed offset; across a summer-time change the phone's next sync brings the new one -----
 #define ZONE_POLL_MS 5000
@@ -495,22 +502,19 @@ static int local_offset(time_t t)
     int days = l.tm_year != g.tm_year ? (l.tm_year > g.tm_year ? 1 : -1) : l.tm_yday - g.tm_yday;
     return days * 86400 + (l.tm_hour - g.tm_hour) * 3600 + (l.tm_min - g.tm_min) * 60;
 }
-static void zone_poll(void)
+static fig_console_fn clock_cmd(void)                       // registered by figOS's clock, after the first polls
 {
-    static uint32_t at;
-    static int32_t seen = INT32_MIN;
-    if (at && wp2_millis() - at < ZONE_POLL_MS) return;
-    at = wp2_millis() | 1;
-    fig_console_fn clock = NULL;                            // (registered by figOS's clock, after the first polls)
-    for (int i = 0; i < ncmds; i++) if (!strcmp(cmds[i].name, "clock")) clock = cmds[i].fn;
-    int32_t z = wp2_zone();
-    if (!clock || z == INT32_MIN || z == seen || wp2_unix_time() < 0) return;
-    seen = z;
-    char was[16];
-    settings_get("wp2.zone", was, sizeof was);
-    if (was[0] && atoi(was) == z) return;
+    for (int i = 0; i < ncmds; i++) if (!strcmp(cmds[i].name, "clock")) return cmds[i].fn;
+    return NULL;
+}
+static void zone_from_phone(const char *key, int32_t z)
+{
+    fig_console_fn clock = clock_cmd();
+    char was[16] = "";
+    settings_get(key, was, sizeof was);
+    if (!clock || (was[0] && atoi(was) == z)) return;
     snprintf(was, sizeof was, "%ld", (long)z);
-    settings_set("wp2.zone", was);
+    settings_set(key, was);
     time_t now = time(NULL);
     if (local_offset(now) == z) return;
     int a = z < 0 ? -z : z;
@@ -525,6 +529,36 @@ static void zone_poll(void)
     snprintf(arg, sizeof arg, "%s %s", rule, id);
     clock(epoch, arg);
     ESP_LOGI("clock", "the phone's zone: %s", id);
+}
+static void zone_poll(void)
+{
+    static uint32_t at;
+    static int32_t seen = INT32_MIN;
+    if (at && wp2_millis() - at < ZONE_POLL_MS) return;
+    at = wp2_millis() | 1;
+    int32_t z = wp2_zone();
+    if (!clock_cmd() || z == INT32_MIN || z == seen || wp2_unix_time() < 0) return;
+    seen = z;
+    zone_from_phone("wp2.zone", z);
+}
+
+// ----- the time from FMC Companion: "R1T", u32 UTC seconds, i32 seconds east of UTC (little-endian; companion
+// docs/miniapp-rpc.md, "The time"). Not the stock's own time sync (0x8004): a watch more than 2 min ahead answers that
+// one with a factory recovery. The stock's clock stays as it is, figOS keeps the difference (host_time) -----
+static bool wall_phone;
+static void phone_time(const uint8_t *m)
+{
+    uint32_t t = m[0] | m[1] << 8 | m[2] << 16 | (uint32_t)m[3] << 24;
+    int32_t z = (int32_t)(m[4] | m[5] << 8 | m[6] << 16 | (uint32_t)m[7] << 24);
+    // ponytail: one that comes in the second before figOS's clock starts is lost; the Companion's next one sets it
+    if (!clock_cmd() || t < FIG_CLOCK_MIN || z < -14 * 3600 || z > 14 * 3600) return;
+    long long off = (long long)t - (long long)time(NULL);
+    if (off > 1 || off < -1) {
+        fig__clock_set((time_t)t, FIG_CLOCK_WIFI);          // ("From the phone over Bluetooth")
+        wall_phone = true;
+        ESP_LOGI("clock", "the phone's time: %lld s off", off);
+    }
+    zone_from_phone("wp2.kzone", z);
 }
 
 static void audio_pump(void);
@@ -1508,16 +1542,23 @@ int console_secret_count(void) { return 0; }
 const char *console_secret_at(int i) { (void)i; return NULL; }
 
 // ----- the wall clock: the stock's (the phone sets it); before that, figOS's own fallback date plus the uptime.
-// figOS may set it by hand (Settings > Date and time): from then on it counts from what was set. -----
-static bool wall_set;
-static time_t wall_base;
-static int64_t wall_at;
-void host_wall_set(time_t t) { wall_base = t; wall_at = esp_timer_get_time(); wall_set = true; }
+// Set by hand (Settings > Date and time) or by FMC Companion (phone_time), it is kept as a difference to that clock,
+// which runs through deep sleep. Nothing X's time sync (the link flag comes up with it) sets the stock's clock right: a
+// difference that came from the Companion goes then; one set by hand stays till a restart. -----
+static bool wall_linked;
+static int64_t wall_add;
+static int64_t wall_clock(void)
+{
+    int64_t stock = wp2_unix_time();
+    return stock >= 0 ? stock : 1792251420LL + esp_timer_get_time() / 1000000;
+}
+void host_wall_set(time_t t) { wall_add = (int64_t)t - wall_clock(); wall_phone = false; wall_linked = wp2_phone_link(); }
 time_t host_time(time_t *out)
 {
-    int64_t up = esp_timer_get_time() / 1000000;
-    int64_t stock = wp2_unix_time();
-    time_t t = wall_set ? wall_base + (time_t)(up - wall_at / 1000000) : stock >= 0 ? (time_t)stock : (time_t)(1792251420LL + up);
+    bool linked = wp2_phone_link();
+    if (linked && !wall_linked && wall_phone) { wall_add = 0; wall_phone = false; }
+    wall_linked = linked;
+    time_t t = (time_t)(wall_clock() + wall_add);
     if (out) *out = t;
     return t;
 }

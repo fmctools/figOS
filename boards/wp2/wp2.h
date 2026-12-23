@@ -53,8 +53,12 @@ int wp2_link_send(const void *data, uint32_t len);
 // copy ms, the copy's address] once it ran
 bool wp2_bench_start(uint32_t code, uint32_t len, uint32_t arg);
 bool wp2_bench_result(uint32_t out[3]);
-// the phone connected over Bluetooth (the stock's link flag)
+// the phone app of the stock (Nothing X) connected over Bluetooth: the stock's link flag, set by that app's time sync
 bool wp2_phone_link(void);
+// FMC Companion connected (it talks to the stub, so the link flag stays off)
+bool wp2_host_link(void);
+// findphone.c: FMC Companion's answer to a ring, whether the phone rings
+void wp2_find_answer(bool on);
 // the stock's newest notification (its message list entry, 252 B: +1 app type, +8 title, +0x44 text) when it arrived
 // since the last call; the first call only notes the newest
 bool wp2_note(uint8_t entry[252]);
