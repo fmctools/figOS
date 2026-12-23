@@ -53,6 +53,16 @@ int wp2_link_send(const void *data, uint32_t len);
 // copy ms, the copy's address] once it ran
 bool wp2_bench_start(uint32_t code, uint32_t len, uint32_t arg);
 bool wp2_bench_result(uint32_t out[3]);
+// the console's detest: w × h px at px (pitch bytes a row, PSRAM) filled with argb n times by the stock's Display Engine
+// (firmware/shell/src/de.rs). out: its output formats (bit 0: RGB888), its state (0: may draw), open's answer, the last
+// fill's and the last poll's (each < 0: refused), ms for the fills, the slowest one's, ms for one cache sync of the rows
+void wp2_de_fill(uint8_t *px, uint32_t pitch, uint32_t w, uint32_t h, uint32_t argb, uint32_t n, int32_t out[8]);
+// one fill as a renderer would ask for it (detest times it): 0 done; < 0 not (-1 it gave up once, -2 idle asked and a frame is still with
+// the composer, -3 no instance, -4 refused, -5 not finished in 500 ms)
+int32_t wp2_de_rect(uint8_t *px, uint32_t pitch, uint32_t w, uint32_t h, uint32_t argb, bool idle);
+// one blend in place the same way (deblend times it): argb over the w × h px, its alpha the colour's (mask NULL), or an
+// A8 mask (mpitch bytes a row, PSRAM) in argb's colour, its alpha times the mask
+int32_t wp2_de_blend(uint8_t *px, uint32_t pitch, uint32_t w, uint32_t h, uint32_t argb, uint8_t *mask, uint32_t mpitch);
 // the phone app of the stock (Nothing X) connected over Bluetooth: the stock's link flag, set by that app's time sync
 bool wp2_phone_link(void);
 // FMC Companion connected (it talks to the stub, so the link flag stays off)

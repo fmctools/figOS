@@ -317,6 +317,72 @@ pixels at a time. Shifting ready rows was dropped: only the middle one or two ro
 The same emulator, frames over 40 ms aside from an opening's first (it draws the picture): opening and closing 2048, 52-57 ms
 -> none, the mean 35 -> 26 ms; Settings scrolled, the mean 17 -> 13 ms, the slowest 34 -> 22. Not measured on the watch.
 
+### The watch's small frames at 60 (2026-12-23)
+
+The watch's loop ran every frame at 30 a second (boards/wp2/Makefile, `FRAME_HZ`): a bare 60 kept the CPU from the stock
+firmware whenever a frame took longer than its period. Now the period halves while frames are small
+(`fig__frame_period`, sys/os.c): the frame took under 8 ms of figOS's thread (the stock keeps half the CPU or more) and
+the display was done with the one before inside 15 ms, two such frames in a row; the first that isn't one goes back to
+30. Both numbers are measured each frame, so full-screen motion paces as before. The watch's console `fps` says how many
+loop rounds ran at 60.
+
+Not measured on the watch. The emulator's display takes a frame at once, so it can't say how long the stock composer
+takes for a small area: if that is as long as for a whole frame (~33 ms), the rule never holds and nothing changes.
+
+### The watch's Display Engine fills RGB888, no faster than the shapes' loop (2026-12-23)
+
+The CMF Watch Pro 2's stock has a 2D blitter, the Display Engine (`de_acts`: fill, blit, blend of an A8 mask with a
+colour, three layers, scaling), which its composer and LVGL use. The console's `detest [W [H [N]]]` (boards/wp2 board.c,
+firmware/shell/src/de.rs) fills a rectangle inside a frame-wide RGB888 buffer in PSRAM through it, from figOS's thread.
+On the watch, CPU at 187 MHz, each fill waited for (`poll`), no frame with the composer meanwhile:
+
+| Rectangle | Engine, ms | A loop of byte stores, ms |
+| --- | --- | --- |
+| 32 × 32 | 0.04 | 0.06 |
+| 200 × 60 | 0.21 | 0.85 |
+| 466 × 100 | 0.77 | 2.60 |
+| 300 × 300 | 1.50 | 6.12 |
+| 466 × 466 | 3.50 | 11.95 |
+
+The engine takes RGB888 as its target (bytes R, G, B, as figOS's frame), wrote every pixel and nothing outside the
+rectangle, at about 16 ns a pixel and under 0.04 ms a call. But the shapes don't store bytes: `fill_rgb` (shapes.c)
+stores 32-bit words, and the frame's clear is memset. The whole screen, 20 times each:
+
+| | ms |
+| --- | --- |
+| the engine as the renderer would call it (an instance opened, the rows' cache synced, the fill waited for) | 3.70 |
+| the shapes' loop | 3.30 |
+| memset | 3.05 |
+
+All three are bound by PSRAM, not by the CPU, so the engine has nothing to win on an opaque fill, and a smaller
+rectangle only adds its call. Solid fills stay the loop's. Not measured: its fills while the composer sends a frame.
+
+### Its blend is 3.5 to 7.6 times the loops' speed on large areas (2026-12-23)
+
+The console's `deblend W H N` blends in place over grey, through the engine (blend, API word 7: open, cache sync, the
+call, poll, close, all in the time) and through the renderer's own loops (`blend_run` for the colour, `gfx_cov_row`'s
+loop for the masks), N times each. Colour FF8000; "alpha": the colour at 128, no mask; "text": an A8 mask 60 % empty,
+the rest mostly full; "edges": an A8 mask that is a ramp (every pixel blended). ms a pass, engine / loop:
+
+| Size | alpha | text | edges |
+| --- | --- | --- | --- |
+| 466 × 466 | 7.00 / 53.40 | 7.80 / 33.90 | 8.00 / 60.60 |
+| 466 × 200 | 3.05 / 22.60 | 3.55 / 14.55 | 3.55 / 26.15 |
+| 414 × 104 | 1.62 / 10.70 | 1.84 / 6.68 | 1.80 / 12.08 |
+| 200 × 40 | 0.16 / 2.12 | 0.66 / 1.18 | 0.56 / 2.12 |
+| 300 × 16 | 0.30 / 1.24 | 0.32 / 0.56 | 0.34 / 1.28 |
+| 64 × 32 | 0.14 / 0.60 | 0.22 / 0.30 | 0.18 / 0.56 |
+
+The engine: about 32 to 37 ns a pixel whatever the mask, and 0.1 to 0.2 ms a call. The loops: 246 ns a pixel for a
+colour at an alpha, 280 for a mask of edges, 156 for the text-like one (they skip empty pixels). No call was refused.
+The engine's pixels differ from the loops' by at most 2 levels of 255 (rounding), every row the same. Under about
+24 × 24 and 120 × 8 the two are level (the clock's 1 ms over 50 passes can't part them).
+
+So a blend is the CPU's cost, and the engine takes it for one rectangle a call. Not routed yet: the renderer blends by
+spans (a rounded rectangle's rows, a glyph's rows), and what share of a frame is large translucent rectangles and whole
+A8 layers (`fig_layer`, a dim, a screen fading) is not measured. Its pixels aren't the loops': goldens and the
+"differs from the full re-render" check would need a tolerance or the engine's maths on the host.
+
 ## Notes dictation: release → words in the note (2026-10-20)
 
 Dictating into a note felt close to a minute on the device. Measured from the moment the mic is let go to

@@ -122,8 +122,29 @@ void shapes_arc_f(float cx, float cy, float r, float w, float a0, float a1, fig_
 void shapes_stroke_f(const float *xy, int n, float w, fig_color_t c, float a);
 void shapes_fill_poly_f(const float *xy, int n, fig_color_t c, float a);
 
+/// n px at p stored with one colour by the loop the shapes use (boards/wp2: its console's detest times the stock's
+/// blitter against it).
+void shape__fill_px(uint8_t *p, int n, uint8_t r, uint8_t g, uint8_t b);
+/// The same with the colour over them at alpha a, 1…254 (the shapes' blend_run).
+void shape__blend_px(uint8_t *p, int n, uint8_t r, uint8_t g, uint8_t b, uint8_t a);
+
 /// On the board: times every primitive (new and the old float version) into a scratch frame in PSRAM and logs
 /// µs a call and ns a pixel. Draws nothing on the screen. For the console (e.g. a "bench" command).
 void shapes_bench(void);
 /// gfx_op (gfx.h) for an arc: r its middle, w its width, panel px.
 void shape_op_arc(float cx, float cy, float r, float w, float a0, float a1);
+
+// ----- temporary: a profile of the span loops on the watch (-DFIG_SPAN_PROF, the console's `spans`) -----
+#ifdef FIG_SPAN_PROF
+typedef struct { uint32_t calls, px; uint64_t cycles; } fig_span_t;
+extern fig_span_t fig__span[4][5];      // fill, blend, mask, image × a span of ≤ 8, ≤ 32, ≤ 128, ≤ 300, more px
+extern bool fig__span_on;
+#define SPAN_NOW() (*(volatile uint32_t *)0xE0001004)                    // the core's cycle counter (DWT CYCCNT)
+#define SPAN_IN(n) const uint32_t span_n = (uint32_t)(n), span_t = fig__span_on ? SPAN_NOW() : 0
+#define SPAN_OUT(kind) do { if (fig__span_on) { \
+    fig_span_t *s_ = &fig__span[kind][span_n <= 8 ? 0 : span_n <= 32 ? 1 : span_n <= 128 ? 2 : span_n <= 300 ? 3 : 4]; \
+    s_->calls++; s_->px += span_n; s_->cycles += SPAN_NOW() - span_t; } } while (0)
+#else
+#define SPAN_IN(n) do {} while (0)
+#define SPAN_OUT(kind) do {} while (0)
+#endif

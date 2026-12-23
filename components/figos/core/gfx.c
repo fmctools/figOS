@@ -1035,6 +1035,30 @@ void gfx_cov_clip_get(int *y0, int *y1) { *y0 = cov_ry0; *y1 = cov_ry1; }
 void gfx_cov_clip_get(int *y0, int *y1) { *y0 = cov_y0; *y1 = cov_y1; }
 #endif
 
+void gfx__cov_px(uint8_t *p, const uint8_t *cov, int n, uint32_t rgb, int alpha)
+{
+    SPAN_IN(n);
+    const uint32_t cr = (rgb >> 16) & 255, cg = (rgb >> 8) & 255, cb = rgb & 255, crb = cr | cb << 16;
+    for (int i = 0; i < n; i++, p += 3) {
+        uint32_t v = cov[i];
+        if (!v) {                                         // (glyphs are mostly gaps: four at a time)
+            uint32_t w;
+            while (i + 5 <= n && (memcpy(&w, cov + i + 1, 4), !w)) { i += 4; p += 12; }
+            continue;
+        }
+        uint32_t k = ((v + (v >> 7)) * (uint32_t)alpha) >> 8;     // 0…256 (255 at full alpha is 256: the colour exactly)
+        if (k >= 256) { p[0] = cr; p[1] = cg; p[2] = cb; continue; }
+        uint32_t ik = 256 - k, rb = ((p[0] | (uint32_t)p[2] << 16) * ik + crb * k + 0x800080) >> 8;   // red and blue in one
+        p[1] = (p[1] * ik + cg * k + 128) >> 8;
+        p[0] = rb; p[2] = rb >> 16;
+    }
+    SPAN_OUT(2);
+}
+#ifdef FIG_SPAN_PROF
+fig_span_t fig__span[4][5];
+bool fig__span_on;
+#endif
+
 void gfx_cov_row(int x, int y, const uint8_t *cov, int n, uint32_t rgb, int alpha)
 {
     if (probing) { hz_dirty = true; return; }     // (text.c hashes before it gets here; any other caller can't be hashed)
@@ -1049,21 +1073,7 @@ void gfx_cov_row(int x, int y, const uint8_t *cov, int n, uint32_t rgb, int alph
     }
     if (n <= 0) return;
     if (lsnap_on) lsnap_mark(x, y, x + n, y + 1);
-    const uint32_t cr = (rgb >> 16) & 255, cg = (rgb >> 8) & 255, cb = rgb & 255, crb = cr | cb << 16;
-    uint8_t *p = fb + (y * FIG_W + x) * 3;
-    for (int i = 0; i < n; i++, p += 3) {
-        uint32_t v = cov[i];
-        if (!v) {                                         // (glyphs are mostly gaps: four at a time)
-            uint32_t w;
-            while (i + 5 <= n && (memcpy(&w, cov + i + 1, 4), !w)) { i += 4; p += 12; }
-            continue;
-        }
-        uint32_t k = ((v + (v >> 7)) * (uint32_t)alpha) >> 8;     // 0…256 (255 at full alpha is 256: the colour exactly)
-        if (k >= 256) { p[0] = cr; p[1] = cg; p[2] = cb; continue; }
-        uint32_t ik = 256 - k, rb = ((p[0] | (uint32_t)p[2] << 16) * ik + crb * k + 0x800080) >> 8;   // red and blue in one
-        p[1] = (p[1] * ik + cg * k + 128) >> 8;
-        p[0] = rb; p[2] = rb >> 16;
-    }
+    gfx__cov_px(fb + (y * FIG_W + x) * 3, cov, n, rgb, alpha);
 }
 
 void gfx_rgba_row(int x, int y, const uint8_t *px, int n, int alpha)
@@ -1080,6 +1090,7 @@ void gfx_rgba_row(int x, int y, const uint8_t *px, int n, int alpha)
     }
     if (n <= 0) return;
     if (lsnap_on) lsnap_mark(x, y, x + n, y + 1);
+    SPAN_IN(n);
     uint8_t *p = fb + (y * FIG_W + x) * 3;
     for (int i = 0; i < n; i++, p += 3, px += 4) {
         int a = px[3];
@@ -1089,6 +1100,7 @@ void gfx_rgba_row(int x, int y, const uint8_t *px, int n, int alpha)
         p[1] = (uint8_t)((p[1] * ik + px[1] * alpha + 128) >> 8);
         p[2] = (uint8_t)((p[2] * ik + px[2] * alpha + 128) >> 8);
     }
+    SPAN_OUT(3);
 }
 
 void gfx_scale_row(int y, int x0, int x1, int k)
