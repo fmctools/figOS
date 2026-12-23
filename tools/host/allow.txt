@@ -18,5 +18,6 @@ neutral-tint | * | (85, 80, 70)  # found: the same pill blend, mid-tap
 neutral-tint | * | (90, 84, 74)  # found: the slice chart's rest under a warm seed mid-drag: the same blend
 neutral-tint | * | (70, 65, 58)  # found: the slice chart's rest under a warm seed while its ring lights: the same pill blend
 glass-clip | face | .00  # the face picker: the neighbour (here the fixture stopwatch) stands half past the glass on purpose
+glass-clip | face | 82%  # the face picker again: Modular's right slot (the battery) beside Bold
 dither-cast | 03-scrolled | (206, 113, 231)  # a calendar's purple (FIG_RGB, CC73E1): the glass shows the colour asked for; the check measures from the input fig__panel_true picked for it, 4 levels off by design
 dither-cast | 04-end | (24, 174, 255)  # the same with a calendar's blue (1BADF8)

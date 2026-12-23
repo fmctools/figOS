@@ -1,0 +1,66 @@
+# The colours of the OS's own faces, picked in the editor (face-model.md §2): a swipe, the crown, a dot; each face has its
+# own, kept when the editor goes; fc.col is what a face with none picked shows.
+battery 82
+console timer 600 272 run
+wait 1
+hold 233 200 0.7
+wait 0.8
+tap 233 410
+wait 1
+shot 01-editor
+drag 320 200 140 200 0.2
+wait 0.5
+shot 02-sky
+knob +1
+wait 0.5
+shot 03-amber
+# the last dot, rose; past it nothing
+tap 314 429
+wait 0.5
+shot 04-rose
+knob +1
+wait 0.5
+tap 233 30
+wait 1
+expect setting fc.md.col rose
+shot 05-kept
+# Bold has its own: untouched by Modular's, then mint
+hold 233 200 0.7
+wait 0.8
+shot 06-picker
+drag 380 200 120 200 0.25
+wait 0.8
+tap 233 410
+wait 1
+knob +4
+wait 0.5
+press top
+wait 1
+expect setting fc.bd.col mint
+expect setting fc.md.col rose
+shot 07-bold-mint
+# a face with none picked: fc.col; and Card
+set fc.col sky
+face co
+wait 1
+shot 08-companion-default
+face cd
+wait 1
+hold 233 200 0.7
+wait 0.8
+tap 233 410
+wait 1
+knob +1
+wait 0.5
+shot 09-card-amber
+# right, past the first colour, puts the editor away
+drag 140 200 320 200 0.2
+wait 0.5
+shot 10-card-sky
+drag 140 200 320 200 0.2
+wait 0.5
+drag 140 200 320 200 0.2
+wait 1
+expect setting fc.cd.col lavender
+expect no-text Tap a slot
+shot 11-card

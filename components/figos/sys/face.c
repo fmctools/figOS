@@ -40,28 +40,23 @@ static inline float lerpf(float a, float b, float t) { return a + (b - a) * t; }
 // ===== the face colour (one per face: the date chip, arcs, icons, Bold's numerals; the rest near-white on black) =====
 // Tones of the seed (material-color-utilities HCT, as faces.js applyColour): accent 80/40, bold 90/34, chip 24/14,
 // onChip 92/14, track 24/8, disk 12/6, disk2 17/8, ink 96/6, dim 70/8 (tone/chroma); generated with the prototype's MCU.
+// The warm ones' track and discs are plain grey (chroma 0): a red or orange hue reads brown at those tones.
 enum { FC_ACCENT, FC_BOLD, FC_CHIP, FC_ONCHIP, FC_TRACK, FC_DISK, FC_DISK2, FC_INK, FC_DIM, FC_N };
 static const struct { const char *name; uint32_t c[FC_N]; } PALS[] = {
     { "lavender", { 0xd0bcff, 0xe9ddff, 0x3c3747, 0xeee4fb, 0x3b3840, 0x211f24, 0x2b2931, 0xf8f2fa, 0xafa9b4 } },
     { "sky", { 0x90cdff, 0xcce5ff, 0x2e3b46, 0xdceaf9, 0x343a40, 0x1c2024, 0x252b30, 0xf1f4f9, 0xa6acb3 } },
-    { "amber", { 0xf2be61, 0xffdea9, 0x443721, 0xfbe5c6, 0x40382c, 0x241f17, 0x30291e, 0xfdf2e5, 0xb6a999 } },
-    { "coral", { 0xffb4a6, 0xffdad4, 0x4c332f, 0xffe2dd, 0x443633, 0x271d1c, 0x342724, 0xfff0ee, 0xbca7a3 } },
+    { "amber", { 0xf2be61, 0xffdea9, 0x443721, 0xfbe5c6, 0x393939, 0x1f1f1f, 0x2a2a2a, 0xfdf2e5, 0xb6a999 } },
+    { "coral", { 0xffb4a6, 0xffdad4, 0x4c332f, 0xffe2dd, 0x393939, 0x1f1f1f, 0x2a2a2a, 0xfff0ee, 0xbca7a3 } },
+    { "mint", { 0x8ad7a7, 0xb2f1c7, 0x2c3d32, 0xd9eddd, 0x333b35, 0x1b211d, 0x242c26, 0xf0f5ee, 0xa5ada5 } },
+    { "rose", { 0xffb0cf, 0xffd9e5, 0x49333b, 0xffe0ea, 0x393939, 0x1f1f1f, 0x2a2a2a, 0xfff0f3, 0xb9a7ac } },
 };
+#define NCOL ((int)(sizeof PALS / sizeof PALS[0]))
 static fig_color_t FC[FC_N], ERR, TER;
-static int palIdx = -1;
 
-static void colours(void)
-{
-    if (palIdx < 0) {
-        char b[16] = "";
-        palIdx = 0;
-        if (settings_get("fc.col", b, sizeof b))
-            for (int i = 0; i < (int)(sizeof PALS / sizeof PALS[0]); i++) if (!strcmp(b, PALS[i].name)) palIdx = i;
-        for (int i = 0; i < FC_N; i++) FC[i] = gfx_trunc ? fig__panel_true(PALS[palIdx].c[i]) : fig_hex(PALS[palIdx].c[i]);
-        const fig_theme_t *th = fig_theme_for_seed(0x8858F8);
-        ERR = th->error; TER = th->tertiary;
-    }
-}
+/// The palettes a face offers in the editor: a colour each, the one picked (−1: not read from the settings yet), and
+/// whether it's still to be saved (as the editor goes).
+#define NPAL 8
+typedef struct { int np, pal; bool save; fig_color_t sw[NPAL]; } pal_t;
 
 // ===== providers: the apps' (fig_app_t.complications), the system's, and the old calls' (shims) =====
 
@@ -233,14 +228,12 @@ static const face_t FACES[NFACES] = {
 // ones drawn lately, after the OS's (the picker shows three at once)
 #define NAPPF 4
 #define NROWS (NFACES + NAPPF)
-#define NPAL 8
 typedef struct {
     char id[24];                   // its app's, "": free
     uint32_t used;
     int hi;                        // slots in the drawing now
-    int np, pal;                   // its palettes (fig_face_palette) and the one picked, −1: not read from the settings yet
-    bool palAsked, palSave;        // it asked in the drawing now; picked in the editor, saved as that goes
-    fig_color_t sw[NPAL];
+    pal_t p;                       // its palettes (fig_face_palette)
+    bool palAsked;                 // it asked in the drawing now
     char def[3][32];
     face_t f;
 } appf_t;
@@ -250,6 +243,47 @@ static int app_row(const fig_app_t *a)     // its row, −1: it has drawn no slo
 {
     for (int i = 0; a && AF && i < NAPPF; i++) if (AF[i].id[0] && !strcmp(AF[i].id, a->id)) return NFACES + i;
     return -1;
+}
+// the OS's faces' colours: PALS as the panel shows them, and which each face has
+static struct { fig_color_t c[NCOL][FC_N]; pal_t p[NFACES]; } *OP;      // PSRAM
+static void app_pal_key(char *k, size_t n, const char *id) { snprintf(k, n, "fp.%.12s", id); }
+static void pal_key(char *k, size_t n, int row)
+{
+    if (row < NFACES) snprintf(k, n, "fc.%s.col", FACES[row].code);
+    else app_pal_key(k, n, AF[row - NFACES].id);
+}
+/// FC in the colour of one of the OS's faces: the one picked for it, else the setting fc.col, else the first.
+static void colours(int fi)
+{
+    if (!OP) return;
+    pal_t *p = &OP->p[fi < 0 || fi >= NFACES ? 0 : fi];
+    if (p->pal < 0) {
+        char k[16], b[16] = "";
+        pal_key(k, sizeof k, (int)(p - OP->p));
+        if (!settings_get(k, b, sizeof b) || !b[0]) settings_get("fc.col", b, sizeof b);
+        p->pal = 0;
+        for (int i = 0; i < NCOL; i++) if (!strcmp(b, PALS[i].name)) p->pal = i;
+    }
+    memcpy(FC, OP->c[p->pal], sizeof FC);
+}
+static void colours_init(void)
+{
+    OP = heap_caps_calloc(1, sizeof *OP, MALLOC_CAP_SPIRAM);
+    if (!OP) return;
+    for (int i = 0; i < NCOL; i++)
+        for (int k = 0; k < FC_N; k++) OP->c[i][k] = gfx_trunc ? fig__panel_true(PALS[i].c[k]) : fig_hex(PALS[i].c[k]);
+    for (int f = 0; f < NFACES; f++) {
+        OP->p[f] = (pal_t){ .np = NCOL, .pal = -1 };
+        for (int i = 0; i < NCOL; i++) OP->p[f].sw[i] = OP->c[i][FC_ACCENT];
+    }
+    const fig_theme_t *th = fig_theme_for_seed(0x8858F8);
+    ERR = th->error; TER = th->tertiary;
+}
+/// A face's palettes, by its row (NULL: none to pick from).
+static pal_t *pal_at(int row)
+{
+    pal_t *p = row < 0 || !OP ? NULL : row < NFACES ? &OP->p[row] : &AF[row - NFACES].p;
+    return p && p->np > 1 ? p : NULL;
 }
 #define HERO_X 135.0f
 #define HERO_Y 214.0f
@@ -326,7 +360,7 @@ static bool app_draws(const fig_app_t *ap, bool aod, const fig_xf_t *f, float a)
     if (!aod && ok && (row = app_row(ap)) >= 0) {        // (an update may have fewer)
         appf_t *F = &AF[row - NFACES];
         F->f.n = F->hi;
-        if (!F->palAsked) F->np = 0;
+        if (!F->palAsked) F->p.np = 0;
     }
     fig__blame_pop(b);
     fig__set_theme(NULL);
@@ -655,7 +689,8 @@ static void init(void)
     if (!Mp) return;
     M.inited = true;
     AF = heap_caps_calloc(NAPPF, sizeof *AF, MALLOC_CAP_SPIRAM);
-    SC = !AF ? NULL : heap_caps_calloc(NROWS * 3, sizeof(slotc_t), MALLOC_CAP_SPIRAM);
+    colours_init();
+    SC = !AF || !OP ? NULL : heap_caps_calloc(NROWS * 3, sizeof(slotc_t), MALLOC_CAP_SPIRAM);
     for (int i = 0; SC && i < NROWS * 3; i++) {
         fig_spring_init(&SC[i].arc, 0, FIG_SPRING_WEAR_EXPRESSIVE_DEFAULT_SPATIAL, 0.001f);
         fig_spring_init(&SC[i].pop, 1, FIG_SPRING_WEAR_EXPRESSIVE_FAST_SPATIAL, 0.001f);
@@ -668,7 +703,7 @@ static void init(void)
     fig_spring_init(&ogScale, 0, FIG_SPRING_WEAR_EXPRESSIVE_DEFAULT_SPATIAL, 0.001f);
     for (int i = 0; i < 2; i++) fig_spring_init(&M.roll[i].p, 1, FIG_SPRING_WEAR_SLOW_EFFECTS, 0.002f);
     M.lastMin = -1; M.pressedSlot = -1;
-    colours();
+    colours(curFace);
     refresh(true);
 }
 
@@ -833,7 +868,7 @@ static int app_row_make(const fig_app_t *app)
     if (row < 0) {                                                   // its first: a free row, or the one drawn longest ago
         int k = 0;
         for (int j = 1; j < NAPPF; j++) if (AF[j].used < AF[k].used) k = j;
-        AF[k] = (appf_t){ .pal = -1, .f = { .code = "", .name = "" } };
+        AF[k] = (appf_t){ .p.pal = -1, .f = { .code = "", .name = "" } };
         snprintf(AF[k].id, sizeof AF[k].id, "%s", app->id);
         static const char *const ID[] = { "0", "1", "2" }, *const LABEL[] = { "First", "Second", "Third" };
         for (int j = 0; j < 3; j++) AF[k].f.s[j] = (slot_t){ ID[j], LABEL[j], SH_CIRCLE, 0, 0, 0, { RV, ST, SI }, { NULL } };
@@ -883,64 +918,61 @@ bool fig_face_slot(const fig_xf_t *f, float a, int i, float cx, float cy, float 
     return true;
 }
 
-static void pal_key(char *k, size_t n, const char *id) { snprintf(k, n, "fp.%.12s", id); }
 int fig_face_palette(const fig_color_t *colors, int n)
 {
     if (!palOf || !SC || !colors || n < 1) return 0;
     if (n > NPAL) n = NPAL;
     appf_t *F = &AF[app_row_make(palOf) - NFACES];
-    memcpy(F->sw, colors, n * sizeof *colors);
-    F->np = n; F->palAsked = true;
-    if (F->pal < 0) {
+    memcpy(F->p.sw, colors, n * sizeof *colors);
+    F->p.np = n; F->palAsked = true;
+    if (F->p.pal < 0) {
         char k[16], v[8] = "";
-        pal_key(k, sizeof k, F->id);
-        F->pal = settings_get(k, v, sizeof v) && v[0] >= '0' && v[0] < '0' + NPAL ? v[0] - '0' : 0;
+        pal_key(k, sizeof k, app_row(palOf));
+        F->p.pal = settings_get(k, v, sizeof v) && v[0] >= '0' && v[0] < '0' + NPAL ? v[0] - '0' : 0;
     }
-    return F->pal < n ? F->pal : 0;
+    return F->p.pal < n ? F->p.pal : 0;
 }
-/// The face in the editor, when it has palettes to pick from (else NULL).
-static appf_t *pal_face(void)
+/// The row of the face in the editor, and its palettes (NULL: none to pick from, or no editor).
+static int edit_row(void) { return drawn_face() ? app_row(drawn_face()) : curFace; }
+static pal_t *pal_face(void) { return Mp && M.mode == 2 ? pal_at(edit_row()) : NULL; }
+static int pal_now(const pal_t *p) { return p->pal >= 0 && p->pal < p->np ? p->pal : 0; }
+static bool pal_pick(pal_t *p, int i)          // false: past an end
 {
-    int r = Mp && M.mode == 2 && drawn_face() ? app_row(drawn_face()) : -1;
-    return r >= NFACES && AF[r - NFACES].np > 1 ? &AF[r - NFACES] : NULL;
-}
-static bool pal_pick(appf_t *F, int i)         // false: past an end
-{
-    int was = F->pal < F->np ? F->pal : 0;
-    i = i < 0 ? 0 : i >= F->np ? F->np - 1 : i;
-    if (i == was) return false;
-    F->pal = i; F->palSave = true;
+    i = i < 0 ? 0 : i >= p->np ? p->np - 1 : i;
+    if (i == pal_now(p)) return false;
+    p->pal = i; p->save = true;
     fig_sfx(FIG_SFX_CLICK);
     return true;
 }
 static void pal_save(void)
 {
-    for (int i = 0; AF && i < NAPPF; i++) {
-        if (!AF[i].palSave) continue;
-        AF[i].palSave = false;
+    for (int row = 0; OP && AF && row < NROWS; row++) {
+        pal_t *p = row < NFACES ? &OP->p[row] : &AF[row - NFACES].p;
+        if (!p->save) continue;
+        p->save = false;
         char k[16], v[4];
-        pal_key(k, sizeof k, AF[i].id);
-        snprintf(v, sizeof v, "%d", AF[i].pal);
-        settings_set(k, v);
+        pal_key(k, sizeof k, row);
+        snprintf(v, sizeof v, "%d", p->pal);
+        settings_set(k, row < NFACES ? PALS[p->pal].name : v);
     }
 }
 /// The knob in the editor: the next palette (−1: it has none, the turn isn't its).
 int fig__face_rotary(int d)
 {
-    appf_t *F = pal_face();
-    return F ? pal_pick(F, (F->pal < F->np ? F->pal : 0) + d) : -1;
+    pal_t *p = pal_face();
+    return p ? pal_pick(p, pal_now(p) + fig_rotary_for(d, p->np)) : -1;
 }
 // the palettes' dots along the glass's lower edge, the first at the left
 #define PAL_R 212.0f
 #define PAL_STEP 9.0f
-static float pal_deg(const appf_t *F, int i) { return 90 - (i - (F->np - 1) / 2.0f) * PAL_STEP; }
-static void pal_draw(const appf_t *F, const fig_xf_t *f, float a, fig_color_t ring)
+static float pal_deg(const pal_t *p, int i) { return 90 - (i - (p->np - 1) / 2.0f) * PAL_STEP; }
+static void pal_draw(const pal_t *p, const fig_xf_t *f, float a, fig_color_t ring)
 {
-    for (int i = 0; i < F->np; i++) {
-        float t = pal_deg(F, i) * (PI_F / 180), x = C + PAL_R * cosf(t), y = C + PAL_R * sinf(t);
-        bool on = i == (F->pal < F->np ? F->pal : 0);
+    for (int i = 0; i < p->np; i++) {
+        float t = pal_deg(p, i) * (PI_F / 180), x = C + PAL_R * cosf(t), y = C + PAL_R * sinf(t);
+        bool on = i == pal_now(p);
         if (on) fig_gfx_arc(FIG_X(f, x), FIG_Y(f, y), 14 * f->k, 3 * f->k, 0, 2 * PI_F, ring, a);
-        fig_circle(f, x, y, 9, F->sw[i], a);
+        fig_circle(f, x, y, 9, p->sw[i], a);
     }
 }
 
@@ -956,7 +988,7 @@ void fig__face_forget(const fig_app_t *app)
         if (settings_get(k, v, sizeof v)) settings_set(k, "");
     }
     char k[16], v[8];
-    pal_key(k, sizeof k, app->id);
+    app_pal_key(k, sizeof k, app->id);
     if (settings_get(k, v, sizeof v)) settings_set(k, "");
 }
 
@@ -1177,7 +1209,7 @@ static bool ambient;                  // fig__face_ambient_draw: the time and da
 
 static void draw_face(int fi, const fig_xf_t *f, float a, bool live, float outlineA)
 {
-    colours();
+    colours(fi);
     const face_t *F = &FACES[fi];
     char hm[8], hh[4], mm[4];
     time_strings(hm, sizeof hm, hh, mm);
@@ -1326,7 +1358,7 @@ void fig__face_draw(const fig_xf_t *f, float a)
         fig_xf_t g = about(f, wake_k(0, 0.94f), C, C);
         faceDrew = app_face(fa, &g, a);
         if (!faceDrew) { draw_face(curFace, f, a, true, 0); return; }
-        colours();
+        colours(curFace);
         if (fig_notes_unread() > 0) fig_circle(f, 16, C, 6, TER, a);
         draw_ongoing(shown_row(), f, a, true);
         return;
@@ -1384,8 +1416,8 @@ void fig__face_draw(const fig_xf_t *f, float a)
     }
     if (ek > 0.004f) {
         fig__set_theme(th);
-        const int r = fa ? app_row(fa) : -1;
-        if (r >= 0 && AF[r - NFACES].np > 1) pal_draw(&AF[r - NFACES], f, a * ek, th->onSurface);
+        const pal_t *p = pal_at(edit_row());
+        if (p) pal_draw(p, f, a * ek, th->onSurface);
         else fig_text_c(&FIG_TYPE_BODY_MEDIUM, "Tap a slot", f, C, 412, th->onSurfaceVariant, a * ek);
         fig__set_theme(NULL);
     }
@@ -1546,7 +1578,7 @@ const char *fig__face_edge(int *icon, bool *tonal)
     if (i < 0 || i >= n) return NULL;
     if (off[i] >= NFACES) {                                        // an app's face: when it has slots or palettes
         int r = app_row(fig_app_at(off[i] - NFACES));
-        if (r < 0 || (!face_at(r)->n && AF[r - NFACES].np < 2)) return NULL;
+        if (r < 0 || (!face_at(r)->n && !pal_at(r))) return NULL;
     }
     *icon = FIG_ICON_EDIT; *tonal = true;
     return "Edit";
@@ -1611,11 +1643,11 @@ bool fig__face_tap(float x, float y)
         return true;
     }
     if (M.mode == 2) {                                          // the editor: a slot opens its provider list
-        const int row = drawn_face() ? app_row(drawn_face()) : curFace;
+        const int row = edit_row();
         int si = slot_at(row, x, y, 0.86f, -18);
-        appf_t *F = pal_face();
-        if (F && hypotf(x - C, y - C) > 184 && y > C + 100) {   // the palettes' dots: the nearest
-            pal_pick(F, (int)roundf((90 - atan2f(y - C, x - C) * (180 / PI_F)) / PAL_STEP + (F->np - 1) / 2.0f));
+        pal_t *p = pal_face();
+        if (p && hypotf(x - C, y - C) > 184 && y > (si >= 0 ? 410 : C + 100)) {   // the palettes' dots: the nearest
+            pal_pick(p, (int)roundf((90 - atan2f(y - C, x - C) * (180 / PI_F)) / PAL_STEP + (p->np - 1) / 2.0f));
         } else if (si >= 0) {
             M.listFace = row; M.listSlot = si == 3 ? -1 : si;
             fig_sfx(FIG_SFX_CLICK);
@@ -1698,8 +1730,8 @@ bool fig__face_drag(int phase, int axis, float dx, float dy, float v)
         return true;
     }
     // the editor: a swipe is the next palette; right, before the first or with none, puts it away
-    appf_t *F = phase == FIG_DRAG_END && axis == 0 && fabsf(dx) > 60 ? pal_face() : NULL;
-    if (F && (pal_pick(F, (F->pal < F->np ? F->pal : 0) + (dx < 0 ? 1 : -1)) || dx < 0)) return true;
+    pal_t *p = phase == FIG_DRAG_END && axis == 0 && fabsf(dx) > 60 ? pal_face() : NULL;
+    if (p && (pal_pick(p, pal_now(p) + (dx < 0 ? 1 : -1)) || dx < 0)) return true;
     if (phase == FIG_DRAG_END && axis == 0 && dx > 80) { fig_sfx(FIG_SFX_CLICK); fig__face_leave(); }
     return true;
 }
@@ -1708,7 +1740,8 @@ bool fig__face_drag(int phase, int axis, float dx, float dy, float v)
 void fig__face_reload(void)
 {
     pal_save();
-    for (int i = 0; AF && i < NAPPF; i++) AF[i].pal = -1;
+    for (int i = 0; AF && i < NAPPF; i++) AF[i].p.pal = -1;
+    for (int i = 0; OP && i < NFACES; i++) OP->p[i].pal = -1;
     asgVer = (uint32_t)-1; dirtyAll = true; heroVer++;
 }
 
