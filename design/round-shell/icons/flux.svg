@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+<!-- figOS flux (wasm-apps/flux): a block numeral, the second colour risen a third of the way through it -->
+<circle id="disc" cx="96" cy="96" r="96" fill="#CFF22E"/>
+<clipPath id="glass"><circle cx="96" cy="96" r="96"/></clipPath>
+<rect x="56" y="36" width="80" height="120" fill="#101010"/>
+<rect x="84" y="64" width="24" height="64" rx="8" fill="#CFF22E"/>
+<g clip-path="url(#glass)">
+<rect x="0" y="112" width="192" height="80" fill="#6E8BFF"/>
+<rect x="56" y="112" width="80" height="44" fill="#E8E8E8"/>
+<path d="M84 112 V120 a8 8 0 0 0 8 8 h8 a8 8 0 0 0 8 -8 V112 Z" fill="#6E8BFF"/>
+</g>
+</svg>
