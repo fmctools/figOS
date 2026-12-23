@@ -15,6 +15,7 @@ macro_rules! stock {
 
 mod audio;
 mod bench;
+mod de;
 mod motor;
 mod notes;
 mod surface;

@@ -316,6 +316,212 @@ static void sramtest_cmd(const char *a, const char *rest)
     }
     heap_caps_free(b.px);
 }
+#include "shapes.h"
+// ----- the console's detest [W [H [N]]]: a rectangle inside a frame-wide RGB888 buffer filled N times by the stock's
+// Display Engine and N times by a loop here. Answers: does the engine take RGB888 as its target (the bytes read back,
+// nothing written outside the rectangle), and what a fill costs against the loop -----
+static void detest_cmd(const char *a, const char *rest)
+{
+    int w = FIG_W, h = FIG_H, n = 20;                      // N ≤ 100: figOS waits here, and 20 s of silence is a hang (main.rs)
+    if (a && atoi(a) > 0) w = atoi(a);
+    if (rest) sscanf(rest, "%d %d", &h, &n);
+    if (w < 2 || w > FIG_W || h < 1 || h > FIG_H || n < 1 || n > 100) { printf("@ERR detest [W 2..%d [H 1..%d [N 1..100]]]\n", FIG_W, FIG_H); return; }
+    uint32_t pitch = FIG_W * 3, rows = (uint32_t)h + 2, x0 = (uint32_t)(FIG_W - w) / 2;   // a row above and below as guards
+    uint8_t *px = heap_caps_malloc(pitch * rows, MALLOC_CAP_SPIRAM);
+    if (!px) { printf("@ERR detest: no memory\n"); return; }
+    memset(px, 0x40, pitch * rows);
+    uint8_t *at = px + pitch + x0 * 3;
+    int32_t o[8];
+    wp2_de_fill(at, pitch, (uint32_t)w, (uint32_t)h, 0xFF112233u, (uint32_t)n, o);      // r 11, g 22, b 33
+    uint32_t in = 0, out = 0;                              // pixels of the rectangle not all three bytes of the colour; bytes changed outside it
+    for (uint32_t y = 0; y < rows; y++)
+        for (uint32_t x = 0; x < (uint32_t)FIG_W; x++) {
+            const uint8_t *p = px + y * pitch + x * 3;
+            bool inside = y >= 1 && y <= (uint32_t)h && x >= x0 && x < x0 + (uint32_t)w;
+            if (!inside) out += (p[0] != 0x40) + (p[1] != 0x40) + (p[2] != 0x40);
+            else if (!(p[1] == 0x22 && ((p[0] == 0x11 && p[2] == 0x33) || (p[0] == 0x33 && p[2] == 0x11)))) in++;
+        }
+    printf("@DE formats 0x%lx%s, state 0x%lx, open %ld, fill %ld, poll %ld\n", (unsigned long)o[0], o[0] & 1 ? " (RGB888)" : "",
+           (unsigned long)o[1], (long)o[2], (long)o[3], (long)o[4]);
+    printf("@DE %dx%d: bytes %02x %02x %02x (%s), %lu px wrong, %lu bytes outside\n", w, h, at[0], at[1], at[2],
+           at[0] == 0x11 ? "R G B" : at[0] == 0x33 ? "B G R" : "not the colour", (unsigned long)in, (unsigned long)out);
+    // the same N times as the renderer does it, its loop (shapes.c fill_rgb) and memset (the frame's clear), and as it
+    // would call the engine: an instance opened, the rows' cache synced, the fill waited for
+    uint32_t t = wp2_millis();
+    for (int i = 0; i < n; i++)
+        for (int y = 0; y < h; y++) shape__fill_px(at + (uint32_t)y * pitch, w, (uint8_t)i, 0x22, 0x33);
+    uint32_t soft = wp2_millis() - t;
+    t = wp2_millis();
+    for (int i = 0; i < n; i++)
+        for (int y = 0; y < h; y++) memset(at + (uint32_t)y * pitch, i & 1, (size_t)w * 3);
+    uint32_t set = wp2_millis() - t;
+    int32_t bad = 0;
+    t = wp2_millis();
+    for (int i = 0; i < n; i++) {
+        at[0] = (uint8_t)i;                                // (a dirty line in the cache, as after drawing)
+        bad += wp2_de_rect(at, pitch, (uint32_t)w, (uint32_t)h, 0xFF112233u, false) != 0;
+    }
+    uint32_t call = wp2_millis() - t;
+    printf("@DE %d fills: engine %ld ms (%.2f each, slowest %ld); one cache sync %ld ms\n", n, (long)o[5], (double)o[5] / n, (long)o[6], (long)o[7]);
+    printf("@DE each: a call of the engine %.2f ms (%ld refused), the shapes' loop %.2f, memset %.2f\n", (double)call / n, (long)bad,
+           (double)soft / n, (double)set / n);
+    heap_caps_free(px);
+}
+// ----- the console's deblend [W [H [N]]]: the engine's blends in place against the loops they would replace, on a grey
+// rectangle inside a frame-wide buffer. A colour at half alpha against the shapes' blend_run; an A8 mask in a colour
+// against gfx_cov_row's loop, the mask once like text (6 px of gap, an edge, 2 px full, an edge) and once all edges.
+// For each: the engine's bytes and the loop's for the same pixels (the worst difference of a channel), then the times -----
+static void deblend_cmd(const char *a, const char *rest)
+{
+    int w = FIG_W, h = FIG_H, n = 10;
+    if (a && atoi(a) > 0) w = atoi(a);
+    if (rest) sscanf(rest, "%d %d", &h, &n);
+    if (w < 16 || w > FIG_W || h < 2 || h > FIG_H || n < 1 || n > 50) { printf("@ERR deblend [W 16..%d [H 2..%d [N 1..50]]]\n", FIG_W, FIG_H); return; }
+    uint32_t pitch = FIG_W * 3, x0 = (uint32_t)(FIG_W - w) / 2;
+    uint8_t *px = heap_caps_malloc(pitch * (uint32_t)h, MALLOC_CAP_SPIRAM), *mask = heap_caps_malloc((size_t)w * h, MALLOC_CAP_SPIRAM);
+    static uint8_t row[FIG_W * 3], cov[2][FIG_W];           // (one command at a time; .bss is PSRAM here)
+    if (!px || !mask) { printf("@ERR deblend: no memory\n"); heap_caps_free(px); heap_caps_free(mask); return; }
+    uint8_t *at = px + x0 * 3;
+    static const uint8_t like_text[10] = { 0, 0, 0, 0, 0, 0, 96, 255, 255, 160 };
+    for (int x = 0; x < w; x++) { cov[0][x] = like_text[x % 10]; cov[1][x] = (uint8_t)(1 + x * 253 / (w - 1)); }
+    const uint32_t rgb = 0xFF8000;                          // r FF, g 80, b 00
+    for (int k = 0; k < 3; k++) {                           // 0 the colour at alpha 128; 1 the text-like mask; 2 the mask of edges
+        if (k) for (int y = 0; y < h; y++) memcpy(mask + (size_t)y * w, cov[k - 1], (size_t)w);
+        // once each on the same grey: are the engine's pixels the loop's?
+        memset(px, 0x40, pitch * (uint32_t)h);
+        int32_t e = wp2_de_blend(at, pitch, (uint32_t)w, (uint32_t)h, (k ? 0xFF000000u : 0x80000000u) | rgb, k ? mask : NULL, (uint32_t)w);
+        memset(row, 0x40, sizeof row);
+        if (k) gfx__cov_px(row, cov[k - 1], w, rgb, 256);
+        else shape__blend_px(row, w, 0xFF, 0x80, 0x00, 128);
+        int worst = 0, rows = 0, mid = k == 1 ? 7 : w / 2;  // (a pixel to show: under a full part of the text-like mask)
+        for (int i = 0; i < w * 3; i++) { int d = abs(at[i] - row[i]); if (d > worst) worst = d; }
+        for (int y = 1; y < h; y++) rows += memcmp(at, at + (uint32_t)y * pitch, (size_t)w * 3) != 0;
+        printf("@DEB %s %dx%d: answer %ld, engine %02x %02x %02x, loop %02x %02x %02x, worst difference %d, %d rows differ from the first\n",
+               k == 0 ? "alpha" : k == 1 ? "text" : "edges", w, h, (long)e, at[mid * 3], at[mid * 3 + 1], at[mid * 3 + 2],
+               row[mid * 3], row[mid * 3 + 1], row[mid * 3 + 2], worst, rows);
+        // N times each: the grey again before each pass, outside the time (a blend's cost doesn't depend on what's under it, but the
+        // shapes' loop stores without blending over black, and a blend repeated ends as the colour)
+        uint32_t eng = 0, loop = 0;
+        int32_t bad = 0;
+        for (int i = 0; i < n; i++) {
+            memset(px, 0x40 + i, pitch * (uint32_t)h);
+            uint32_t t = wp2_millis();
+            bad += wp2_de_blend(at, pitch, (uint32_t)w, (uint32_t)h, (k ? 0xFF000000u : 0x80000000u) | rgb, k ? mask : NULL, (uint32_t)w) != 0;
+            eng += wp2_millis() - t;
+            memset(px, 0x40 + i, pitch * (uint32_t)h);
+            t = wp2_millis();
+            for (int y = 0; y < h; y++) {
+                if (k) gfx__cov_px(at + (uint32_t)y * pitch, mask + (size_t)y * w, w, rgb, 256);
+                else shape__blend_px(at + (uint32_t)y * pitch, w, 0xFF, 0x80, 0x00, 128);
+            }
+            loop += wp2_millis() - t;
+        }
+        printf("@DEB %s each: engine %.2f ms (%ld refused), loop %.2f ms\n", k == 0 ? "alpha" : k == 1 ? "text" : "edges",
+               (double)eng / n, (long)bad, (double)loop / n);
+    }
+    heap_caps_free(px);
+    heap_caps_free(mask);
+}
+// ----- the console's awake S: the panel kept on for S seconds (0: let go), so a measurement can run with nobody at the
+// watch: asleep on a table the stock deletes the face's view, and the console has nobody to answer -----
+static bool screen_want;
+static uint32_t awake_until;
+static void screen_apply(void)
+{
+    if (awake_until && (int32_t)(awake_until - wp2_millis()) <= 0) awake_until = 0;
+    wp2_keep_screen_on(screen_want || awake_until);
+}
+static void awake_cmd(const char *a, const char *rest)
+{
+    (void)rest;
+    int s = a ? atoi(a) : 0;
+    awake_until = s > 0 ? (wp2_millis() + (uint32_t)(s > 900 ? 900 : s) * 1000) | 1 : 0;
+    screen_apply();
+    printf("@AWAKE %d s\n", s > 900 ? 900 : s > 0 ? s : 0);
+}
+// ----- cached text layers blended by the Display Engine, a call a layer (gfx_hw_cov; design/os/performance.md). The
+// console's `de on|off`; `de`: what it took since the last `de`. On at boot, with a guard, since it has not been measured
+// in real frames yet: the setting de.try counts the boots that used it and did not stay up 5 minutes (a crash or a
+// hang in the engine restarts the watch), and after two of them it stays off until `de on`. Off in safe mode -----
+#define DE_HEALTHY_MS 300000u
+bool fig_safe_mode(void);                   // (sys/recovery.h)
+static bool de_on;
+static int8_t de_state = -1;                 // −1 not decided this boot, 0 off, 1 on and counted, 2 on and proved
+static uint32_t de_calls, de_px, de_refused;
+static void de_tick(void)                    // the event loop: up long enough, the count is cleared
+{
+    if (de_state == 1 && de_on && wp2_millis() > DE_HEALTHY_MS) { settings_set("de.try", "0"); de_state = 2; }
+}
+static bool de_cov(uint8_t *px, int w, int h, const uint8_t *cov, uint32_t rgb, int alpha)
+{
+    if (de_state < 0) {
+        char v[4] = "";
+        settings_get("de.try", v, sizeof v);
+        const int tries = atoi(v);
+        de_on = !fig_safe_mode() && tries < 2;
+        if (de_on) { v[0] = (char)('1' + tries); v[1] = 0; settings_set("de.try", v); }
+        de_state = de_on;
+    }
+    if (!de_on) return false;
+    // ponytail: only what deblend proved on the watch: an even width, the mask's address a multiple of 4. A text layer of
+    // an odd width (most are) stays the loop's until deblend runs odd widths and offset masks on a watch
+    if ((w & 1) || ((uintptr_t)cov & 3)) return false;
+    const uint32_t a = alpha >= 256 ? 255 : (uint32_t)alpha;
+    if (wp2_de_blend(px, FIG_W * 3, (uint32_t)w, (uint32_t)h, a << 24 | rgb, (uint8_t *)(uintptr_t)cov, (uint32_t)w)) { de_refused++; return false; }
+    de_calls++;
+    de_px += (uint32_t)(w * h);
+    return true;
+}
+static void de_cmd(const char *a, const char *rest)
+{
+    (void)rest;
+    if (a && (!strcmp(a, "on") || !strcmp(a, "off"))) {
+        de_on = a[1] == 'n';
+        de_state = de_on ? 2 : 0;
+        if (de_on) settings_set("de.try", "0");
+    }
+    printf("@DE %s: %lu layers, %lu px, %lu refused\n", de_on ? "on" : "off", (unsigned long)de_calls, (unsigned long)de_px, (unsigned long)de_refused);
+    de_calls = de_px = de_refused = 0;
+}
+// ----- temporary (-DFIG_SPAN_PROF): the console's `spans on`, a motion, `spans`: the time in the span loops by span length
+// against the frame loop's work. The core's cycle counter is turned on by the command, not at boot -----
+#ifdef FIG_SPAN_PROF
+static void spans_cmd(const char *a, const char *rest)
+{
+    (void)rest;
+    extern uint32_t wp2_frames, fig__work_ms;
+    static uint32_t f0, w0, per_ms;
+    if (a && !strcmp(a, "on")) {
+        *(volatile uint32_t *)0xE000EDFC |= 1u << 24;       // DEMCR.TRCENA
+        *(volatile uint32_t *)0xE0001000 |= 1;              // DWT_CTRL.CYCCNTENA
+        uint32_t t = wp2_millis(), c;
+        while (wp2_millis() == t) {}                        // a ms edge, then the cycles of 20 ms
+        t = wp2_millis(); c = SPAN_NOW();
+        while (wp2_millis() - t < 20) {}
+        per_ms = (SPAN_NOW() - c) / 20;
+        if (!per_ms) { printf("@ERR spans: no cycle counter\n"); return; }
+        memset(fig__span, 0, sizeof fig__span);
+        f0 = wp2_frames; w0 = fig__work_ms; fig__span_on = true;
+        printf("@SPANS on, %lu cycles a ms\n", (unsigned long)per_ms);
+        return;
+    }
+    if (!fig__span_on) { printf("@ERR spans on first\n"); return; }
+    static const char *const kind[4] = { "fill", "blend", "mask", "image" }, *const len[5] = { "<=8", "<=32", "<=128", "<=300", ">300" };
+    double sum[4] = { 0 };
+    for (int k = 0; k < 4; k++) for (int b = 0; b < 5; b++) {
+        const fig_span_t *s = &fig__span[k][b];
+        if (!s->calls) continue;
+        double ms = (double)s->cycles / per_ms;
+        sum[k] += ms;
+        printf("@SPAN %s %s: %lu calls, %lu px, %.1f ms\n", kind[k], len[b], (unsigned long)s->calls, (unsigned long)s->px, ms);
+    }
+    printf("@SPANS %lu frames, work %lu ms: fill %.0f, blend %.0f, mask %.0f, image %.0f\n", (unsigned long)(wp2_frames - f0),
+           (unsigned long)(fig__work_ms - w0), sum[0], sum[1], sum[2], sum[3]);
+    memset(fig__span, 0, sizeof fig__span);
+    f0 = wp2_frames; w0 = fig__work_ms;
+    if (a && !strcmp(a, "off")) fig__span_on = false;
+}
+#endif
 // ----- how the last run ended (Settings › About › Diagnostics, console `diag`). The stock's reboot reason 0x10148D74:
 // type 0 a restart asked for (reason 70: figOS hung, main.rs hang_tick; 71: figOS asked, its Restart), 1 and 3 a key or power, 4 none of the known, a
 // watchdog among them, 5 the power controller's. And its coredump partition, written by its fatal error handler and
@@ -455,14 +661,22 @@ static void fps_cmd(const char *a, const char *rest)
     extern uint32_t wp2_frames;
     static uint32_t f0, t0;
     uint32_t f = wp2_frames, t = wp2_millis();
-    if (t0 && t != t0) printf("@FPS %.1f (%lu frames in %.1f s)\n", (f - f0) * 1000.0 / (t - t0), (unsigned long)(f - f0), (t - t0) / 1000.0);
+    extern uint32_t fig__fast_frames;                // (os.c: loop rounds at the doubled rate, small frames)
+    static uint32_t q0;
+    if (t0 && t != t0) printf("@FPS %.1f (%lu frames in %.1f s; %lu loops at %d Hz)\n", (f - f0) * 1000.0 / (t - t0), (unsigned long)(f - f0),
+                              (t - t0) / 1000.0, (unsigned long)(fig__fast_frames - q0), 2 * FIG_FRAME_HZ);
     else printf("@FPS counting: send fps again\n");
+    q0 = fig__fast_frames;
     extern void wp2_surface_stats(uint32_t out[5]);
     uint32_t s[5];
     wp2_surface_stats(s);
     if (t0 && s[0]) printf("@SEND per frame ms: queued %.1f, cache sync %.1f, post %.1f, composer %.1f (%lu posts)\n",
                            (double)s[1] / s[0], (double)s[2] / s[0], (double)(s[3] - s[2]) / s[0], (double)s[4] / s[0],
                            (unsigned long)s[0]);
+    extern uint32_t fig__work_ms;                    // (os.c: ms of figOS's work in its frame loop, the waits for a buffer left out)
+    static uint32_t w0;
+    if (t0 && f != f0) printf("@WORK %.1f ms a frame sent\n", (double)(fig__work_ms - w0) / (f - f0));
+    w0 = fig__work_ms;
     f0 = f; t0 = t;
 }
 static void pkg_poll(void)
@@ -577,6 +791,8 @@ void wp2_input_poll(uint32_t timeout_ms)
         audio_pump();
         zone_poll();
         pkg_poll();
+        if (awake_until) screen_apply();
+        de_tick();
         if (notes_poll() | link_poll()) break;
         int32_t left = (int32_t)(until - wp2_millis());
         extern int64_t wp2_waited_us;
@@ -852,6 +1068,14 @@ void board_init(void)
     fig_console_add("pkg", pkg_cmd);
     fig_console_add("sramtest", sramtest_cmd);
     fig_console_add("fps", fps_cmd);
+    fig_console_add("detest", detest_cmd);
+    fig_console_add("deblend", deblend_cmd);
+    fig_console_add("awake", awake_cmd);
+    fig_console_add("de", de_cmd);
+    gfx_hw_cov = de_cov;
+#ifdef FIG_SPAN_PROF
+    fig_console_add("spans", spans_cmd);
+#endif
     fig_console_add("diag", diag_cmd);
     { extern void rtw_cmd(const char *, const char *); fig_console_add("rtw", rtw_cmd); }
     fig_console_add("threads", threads_cmd);
@@ -872,7 +1096,7 @@ void board_brightness(int pct)
     bool save = pct == fig_brightness() * 100 / 8;
     ((int (*)(uint32_t *))(save ? 0x101B9A85 : 0x101B9A8B))(&v);
 }
-void board_screen(bool on) { wp2_keep_screen_on(on); }
+void board_screen(bool on) { screen_want = on; screen_apply(); }
 uint32_t board_te_count(int64_t *t_rise) { if (t_rise) *t_rise = 0; return 0; }
 bool board_te_wait(int waiter, uint32_t n, int timeout_ms) { (void)waiter; (void)n; (void)timeout_ms; return false; }
 int board_te_period_us(void) { return 0; }

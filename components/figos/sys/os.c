@@ -891,6 +891,20 @@ static void frame(float dt, double tn)
     gfx_end();
 }
 
+/// A board that sets its own rate (FIG_FRAME_HZ, boards/wp2): this frame's period in seconds. Twice the rate while the
+/// frames are small: each took under a quarter of the board's period of this thread (work; the stock firmware's
+/// threads keep the rest) and the display was done with it inside the short period (send). *fit counts such frames in
+/// a row: two before the rate doubles, and the first that isn't one ends it. A bare 60 on the watch starved the stock
+/// (boards/wp2/Makefile, FRAME_HZ); both numbers are measured, so a display that is slow for small frames stays at hz.
+uint32_t fig__fast_frames;              // frames paced at the short period (the watch's console: fps)
+uint32_t fig__work_ms;                  // ms of work in those loops, the waits for a buffer left out (the watch's console: fps)
+double fig__frame_period(int hz, double work, double send, int *fit)
+{
+    double fast = 0.5 / hz;
+    *fit = work < fast * 0.5 && send < fast * 0.9 ? *fit + 1 : 0;
+    return *fit >= 2 ? fast : 1.0 / hz;
+}
+
 #ifndef HOST
 // Frame pacing: the loop starts on the panel's refresh edges (board_te_*), every k-th one, so frames come at an even
 // 59.4, 29.7 or 19.8 a second rather than whenever they're ready (an uneven cadence reads as judder even when the
@@ -1234,7 +1248,13 @@ void fig_run(void)
 #ifdef FIG_BOARD_CROWPANEL
         int wait = (int)((1.0 / 50 - spent) * 1000);   // (no refresh edges: 50 a second, the GC9A01's frame is 11.5 ms on the wire)
 #elif defined(FIG_FRAME_HZ)
-        int wait = (int)((1.0 / FIG_FRAME_HZ - spent) * 1000);   // a board with no refresh edges of its own sets its rate (boards/wp2)
+        // a board with no refresh edges of its own sets its rate (boards/wp2), doubled while frames are small
+        extern volatile int64_t gfx_send_occ_us, gfx_begin_wait_us;
+        static int fit;
+        double period = fig__frame_period(FIG_FRAME_HZ, spent - gfx_begin_wait_us / 1e6, gfx_send_occ_us / 1e6, &fit);
+        if (period < 1.0 / FIG_FRAME_HZ) fig__fast_frames++;
+        fig__work_ms += (uint32_t)((spent - gfx_begin_wait_us / 1e6) * 1000 + 0.5);
+        int wait = (int)((period - spent) * 1000);
 #else
         int wait = (int)((1.0 / 30 - spent) * 1000);
 #endif

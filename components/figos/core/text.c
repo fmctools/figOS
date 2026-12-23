@@ -69,6 +69,10 @@ static void scratch_free(void *p)
     if (p && !(scratch && (uint8_t *)p >= scratch && (uint8_t *)p < scratch + SCRATCH_BYTES)) heap_caps_free(p);
 }
 
+// curved_text.c rasterises with the same stb_truetype: its glyphs start on an empty scratch too. Without this they
+// filled it (nothing of theirs reset it) and then took every outline and edge list from the heap
+void text__scratch_reset(void) { scratch_used = 0; }
+
 static void glyphs_init(void);
 static bool layers_init(void);
 
@@ -898,6 +902,10 @@ const fig_text_layer_t *fig_text_layer(const fig_text_style_t *st, const char *s
 
 /// The frame's hash (gfx.h): a layer by what it holds (a cached text layer by its key; any other, an icon, by its bytes),
 /// where and how it's drawn. True in a probe (draw nothing).
+static const fig_text_layer_t *known_l;
+static uint32_t known_id;
+void text__layer_known(const fig_text_layer_t *l, uint32_t id) { known_l = l; known_id = id; }
+
 static bool probe_layer(int tag, const fig_text_layer_t *l, float x, float y, float k, fig_color_t c, float a)
 {
     const char *p = (const char *)l, *lo = (const char *)layers, *hi = lo + sizeof(layer_t) * LAYERS;
@@ -914,6 +922,7 @@ static bool probe_layer(int tag, const fig_text_layer_t *l, float x, float y, fl
         id = L->hash;
         if (L->str) gfx_hash_bytes(L->str, strlen(L->str));
     }
+    else if (l == known_l) id = known_id;                       // (an icon: hashing its bytes was 12 % of a list's scroll)
     else { gfx_hash_bytes(l->cov, (size_t)l->w * l->h); id = 0; }
     gfx_hash_bytes(&id, sizeof id);
     const float v[8] = { l->w, l->h, l->ox, l->oy, x, y, k, a };
@@ -1099,7 +1108,7 @@ static void layer_out_px(const fig_text_layer_t *l, float x, float y, float k, f
         int gx = (int)floorf(x + 0.5f) + pl->ox, gy = (int)floorf(y + 0.5f) + pl->oy;
         gfx_touch(gx, gy, gx + pl->w, gy + pl->h);
         uint32_t col = rgb8(c);
-        for (int j = 0; j < pl->h; j++) gfx_cov_row(gx, gy + j, pl->cov + j * pl->w, pl->w, col, al);
+        gfx_cov_rect(gx, gy, pl->cov, pl->w, pl->h, col, al);
         emoji_layer_px(pl, gx - pl->ox, gy - pl->oy, 1, al);
         return;
     }
@@ -1120,7 +1129,7 @@ void fig_text_layer_draw(const fig_text_layer_t *l, float x, float y, fig_color_
     int gx = (int)floorf(x + 0.5f) + l->ox, gy = (int)floorf(y + 0.5f) + l->oy;
     gfx_touch(gx, gy, gx + l->w, gy + l->h);
     uint32_t col = rgb8(c);
-    for (int j = 0; j < l->h; j++) gfx_cov_row(gx, gy + j, l->cov + j * l->w, l->w, col, al);
+    gfx_cov_rect(gx, gy, l->cov, l->w, l->h, col, al);
     emoji_layer_px(l, gx - l->ox, gy - l->oy, 1, al);
 }
 
@@ -1151,7 +1160,7 @@ void text__layer_draw_px(const fig_text_layer_t *l, float x, float y, float k, f
         int gx = (int)x + l->ox, gy = (int)y + l->oy;
         gfx_touch(gx, gy, gx + l->w, gy + l->h);
         uint32_t col = rgb8(c);
-        for (int j = 0; j < l->h; j++) gfx_cov_row(gx, gy + j, l->cov + j * l->w, l->w, col, al);
+        gfx_cov_rect(gx, gy, l->cov, l->w, l->h, col, al);
         emoji_layer_px(l, (float)(gx - l->ox), (float)(gy - l->oy), 1, al);
         return;
     }

@@ -291,6 +291,7 @@ static inline uint8_t *at(const ctx_t *c, int x, int y) { return c->fb + (y * FI
 // n pixels of one colour: a store, 12 bytes (4 pixels) as three 32-bit words once aligned
 static void fill_rgb(uint8_t *p, int n, uint8_t r, uint8_t g, uint8_t b)
 {
+    SPAN_IN(n);
     const uint8_t col[3] = { r, g, b };
     int bytes = 3 * n, ph = 0;
     while (((uintptr_t)p & 3) && bytes) { *p++ = col[ph]; ph = ph == 2 ? 0 : ph + 1; bytes--; }
@@ -310,12 +311,14 @@ static void fill_rgb(uint8_t *p, int n, uint8_t r, uint8_t g, uint8_t b)
         bytes %= 12;
     }
     while (bytes--) { *p++ = col[ph]; ph = ph == 2 ? 0 : ph + 1; }
+    SPAN_OUT(0);
 }
 
 // n pixels with one colour over them at alpha a (0 < a < 255). Over black (a list's dimmed rows, a screen fading in) that's
 // one colour: 4 black pixels at a time are stored, not blended
 static void blend_run(uint8_t *p, int n, uint32_t r, uint32_t g, uint32_t b, uint32_t a)
 {
+    SPAN_IN(n);
     uint32_t k = 255 - a, rba = (r | b << 16) * a + 0x800080, ga = g * a, t = (rba + (rba >> 8 & 0xFF00FF)) >> 8;
     const uint32_t br = t & 0xFF, bg = shape_div255(ga), bb = t >> 16 & 0xFF;
     const uint32_t w0 = br | bg << 8 | bb << 16 | br << 24, w1 = bg | bb << 8 | br << 16 | bg << 24, w2 = bb | br << 8 | bg << 16 | bb << 24;
@@ -337,7 +340,10 @@ static void blend_run(uint8_t *p, int n, uint32_t r, uint32_t g, uint32_t b, uin
             p[0] = t; p[2] = t >> 16;
         }
     }
+    SPAN_OUT(1);
 }
+
+void shape__blend_px(uint8_t *p, int n, uint8_t r, uint8_t g, uint8_t b, uint8_t a) { blend_run(p, n, r, g, b, a); }
 
 // [x0, x1) of row y at alpha a (already clipped and marked)
 static inline void run_a(ctx_t *c, int y, int x0, int x1, const paint_t *p, uint32_t a)
@@ -345,6 +351,9 @@ static inline void run_a(ctx_t *c, int y, int x0, int x1, const paint_t *p, uint
     if (a >= 255) fill_rgb(at(c, x0, y), x1 - x0, p->r, p->g, p->b);
     else if (a) blend_run(at(c, x0, y), x1 - x0, p->r, p->g, p->b, a);
 }
+
+/// n px stored with one colour by the shapes' own loop (shapes.h)
+void shape__fill_px(uint8_t *p, int n, uint8_t r, uint8_t g, uint8_t b) { fill_rgb(p, n, r, g, b); }
 
 // a span at a coverage that's the same all along it (4096 = inside)
 static void span_cov(ctx_t *c, int y, int x0, int x1, const paint_t *p, uint32_t cov)

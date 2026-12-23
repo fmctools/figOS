@@ -88,6 +88,14 @@ static const fig_text_layer_t *layer(int id, int size)
     return &old->l;
 }
 
+/// The icon's layer, known to the frame's hash by its id and size (text.h).
+static const fig_text_layer_t *layer_known(int id, int size)
+{
+    const fig_text_layer_t *l = layer(id, size);
+    if (l) text__layer_known(l, 0x1C000000u | (uint32_t)id << 12 | (uint32_t)size);
+    return l;
+}
+
 void icon_draw(int id, float cx, float cy, float size, float k, fig_color_t c, float a)
 {
     if (id <= 0 || id >= FIG_ICON_COUNT || size < 2 || a <= 0.004f) return;
@@ -95,7 +103,7 @@ void icon_draw(int id, float cx, float cy, float size, float k, fig_color_t c, f
     {   // rasterised at the panel's size (reference px × FIG_REF_K), placed in panel px
         int sp = (int)(size * FIG_REF_K + 0.5f);
         if (sp < 2) sp = 2;
-        const fig_text_layer_t *lp = layer(id, sp);
+        const fig_text_layer_t *lp = layer_known(id, sp);
         if (!lp) return;
         float dp = sp * k;
         text__layer_draw_px(lp, gfx_px(cx) - dp / 2, gfx_px(cy) - dp / 2, k, c, a);
@@ -103,7 +111,7 @@ void icon_draw(int id, float cx, float cy, float size, float k, fig_color_t c, f
     }
 #endif
     int s = (int)(size + 0.5f);
-    const fig_text_layer_t *l = layer(id, s);
+    const fig_text_layer_t *l = layer_known(id, s);
     if (!l) return;
     float d = s * k;
     if (fabsf(k - 1) < 1e-4f) fig_text_layer_draw(l, cx - s / 2.0f, cy - s / 2.0f, c, a);
