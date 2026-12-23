@@ -1,0 +1,40 @@
+# The Rings face (wasm-apps/rings): the day's rings from health_today's activity fields under the hands.
+# The OS asks for health data the first time it shows; every goal met; its always-on version; the picker; data switched
+# off in Settings: the tracks alone.
+console watch health 320 500 52 148 8432 10000 24 30 9 12
+console app file ../../wasm-apps/rings/rings.wasm
+frames 3
+console time set 2026-12-22 10:09
+face app rings
+wait 1.4
+expect dialog
+expect text Allow Rings
+shot 01-asks
+tap 305 357
+wait 35
+expect no-dialog
+expect text TUE
+shot 02-ten-past-ten
+console watch health 640 500 52 148 12890 10000 45 30 12 12
+console time set 2026-12-22 12:32
+wait 8.2
+shot 03-goals-met
+console watch health 320 500 52 148 8432 10000 24 30 9 12
+console time set 2026-12-22 10:09
+wait 6
+ambient on
+wait 1
+shot 04-aod
+ambient off
+wait 4
+expect screen face
+hold 233 40 0.7
+wait 1
+expect text Rings
+expect text Edit
+shot 05-picker
+press top
+wait 1
+perm rings health off
+wait 61
+shot 06-health-off

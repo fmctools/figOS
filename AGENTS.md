@@ -646,7 +646,7 @@ fig_vibrate(40, 0.5f);                    // one buzz (≤ 2 s); a pattern is th
 - Weather `code`s are the phone app's own (1…26), not mapped yet: an icon of your own or nothing, never as text. Sleep
   stages are `kind` 0…3, not yet named. Steps, their goal,
   metres, minutes of exercise and stand hours with their goals, and each by hour are there too (`d.steps`, `d.steps_h[h]`,
-  `d.active_min`, `d.stand`, `d.stand_goal`), not yet for installed apps.
+  `d.active_min`, `d.stand`, `d.stand_goal`); for installed apps in `health_today`'s longer buffer (`FIG_H_STEPS` … in `figos_app.h`).
 - Installed apps: the same as imports (`hr_start`, `hr_bpm`, `gps_get`, `health_today`, `media_*`, `weather_*`,
   `vibrate`: `tools/wasm/figos_app.h`), and, from figOS of 2026-12-22 on, its menu in the top bar (`top_bar`, `menu_row`), the
   crown (`rotary()`), sounds and the alarm, notifications, a value and a chip on the faces, left-to-right swipes and the
@@ -1416,7 +1416,9 @@ FIG_EXPORT(draw) void draw(void)                        // 466 × 466 coordinate
 - A callback has 250 ms and 1.5 million instructions (about 250 ms on the board); its memory is 256 KB at most (64 KB
   to start); its stack 8 KB. Keep computations short.
   `app stats ID` on the board's console: each callback's calls and time (µs, average and most).
-- A watch face: export `face_draw()` (`wasm-apps/analog`, `wasm-apps/dial`). It draws the whole glass from the time (`fig_clock`, `fig_date`,
+- A watch face: export `face_draw()` (`wasm-apps/analog`, `wasm-apps/dial`, `wasm-apps/california`; `wasm-apps/flux`: digits
+  built from rectangles, two colours parted by an edge that rises through the minute; `wasm-apps/rings`: the day's
+  activity rings from `health_today` under an analog clock). It draws the whole glass from the time (`fig_clock`, `fig_date`,
   `fig_clock_24h`, `fig_battery`); the user picks it by holding the face. The OS keeps the touches and draws the unread
   dot (16, 233) and the ongoing chip (233, 428) over it (design/os/face-model.md §9). Without a `draw()` it is a face
   only: in the picker and Settings › Apps, not in the launcher.
