@@ -312,8 +312,8 @@ figOS adds roles that Wear does not have:
 - Only an app's own art carries strong colour. The roles are muted on purpose.
 
 ### 4.2 Shipped seeds
-- The schemes exist for these seeds: 0x8858F8 (the system's), 0xD97757, 0xF3AE07, 0x9BC2E5, 0xFACD35, 0xE52B3F, 0xFA674F,
-  and two greys (0xF4F4F6, 0xFFFFFF).
+- The schemes exist for these seeds: 0x8858F8 (the system's by default: it takes the watch face's colour), 0xD97757, 0xF3AE07, 0x9BC2E5, 0xFACD35, 0xE52B3F, 0xFA674F,
+  0x8AD7A7, 0xFFB0CF, and two greys (0xF4F4F6, 0xFFFFFF).
 - Any other seed gets the shipped scheme nearest in hue. A grey seed gets the greyest.
 - In a warm seed's scheme (red, orange or yellow) the roles `primaryContainer`, `surfaceContainerLow`, `surfaceContainer`,
   `surfaceContainerHigh`, `onSurface`, `onSurfaceVariant`, `outline`, `outlineVariant` and `secondaryDim` are plain grey.

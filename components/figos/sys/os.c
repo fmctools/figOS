@@ -120,8 +120,8 @@ const fig_app_t *fig_app_at(int i) { return i >= 0 && i < napps ? apps[i] : NULL
 const fig_app_t *fig_app_foreground(void) { return fig_nav_depth() ? fig_nav_top()->app : NULL; }
 uint32_t fig_app_seed(const fig_app_t *app) { return !app ? fig_system_seed() : app->seed_now ? app->seed_now() : app->seed; }
 
-static uint32_t systemSeed = 0x8858F8;
-uint32_t fig_system_seed(void) { return systemSeed; }
+static uint32_t systemSeed;             // the setting "seed" (0: none, the face's colour)
+uint32_t fig_system_seed(void) { return systemSeed ? systemSeed : fig__face_seed(); }
 
 static double t0;
 double fig_now(void) { return esp_timer_get_time() / 1e6 - t0; }

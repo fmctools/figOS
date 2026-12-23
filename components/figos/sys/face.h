@@ -30,9 +30,11 @@ const char *fig__face_name(void);
 void fig__face_wake(void);
 const char *fig__face_edge(int *icon, bool *tonal);
 void fig__face_edge_tap(void);
-/// An installed app was removed: its face's slots and their choices go.
+/// The seed of the colour the face has now (an app's: its palette's, else the app's): the system's screens take it.
+uint32_t fig__face_seed(void);
 /// The knob in the face's editor: 1 taken, 0 an end, −1 not its.
 int fig__face_rotary(int detents);
+/// An installed app was removed: its face's slots and their choices go.
 void fig__face_forget(const fig_app_t *app);
 /// The slots' choices read again from the settings.
 void fig__face_reload(void);

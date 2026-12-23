@@ -168,7 +168,7 @@ void fig_notify_with(const fig_app_t *app, const char *title, const char *text, 
 
 /// Boots the board and the services, starts the apps, and runs the frame loop (never returns).
 void fig_run(void);
-/// The system's own seed (its screens' colours: setting "seed", else #8858F8).
+/// The system's own seed (its screens' colours): the watch face's colour, unless the setting "seed" names one.
 uint32_t fig_system_seed(void);
 /// Seconds since boot, as the frame loop counts them.
 double fig_now(void);

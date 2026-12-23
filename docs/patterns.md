@@ -258,7 +258,7 @@ Reference: the template, `apps/pomodoro` (`start_pause` says the click is made).
 
 ## Colour
 
-- **Pick one of the six shipped seeds**: 0xD97757, 0xF3AE07, 0x9BC2E5, 0xFACD35, 0xE52B3F, 0xFA674F. Any other seed gets
+- **Pick one of the eight shipped seeds**: 0xD97757, 0xF3AE07, 0x9BC2E5, 0xFACD35, 0xE52B3F, 0xFA674F, 0x8AD7A7, 0xFFB0CF. Any other seed gets
   the nearest by hue. Write it in `.seed` and in `figos.json`.
 - **Don't use `FIG_SEED_VIVID`.** No app in `apps/` uses it, because its containers read brown.
 - **Colours only from `fig_theme()` and `fig_field()`.** The background is black. Draw nothing for it.

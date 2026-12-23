@@ -28,7 +28,7 @@ These rules hold for every app. `bin/figos check NAME` enforces most of them, an
 | --- | --- | --- | --- |
 | Colour roles | `fig_theme()` returns a `fig_theme_t` | `fig_theme.h` (`fig_theme()` is in `fig_nav.h`) | [Colour, type, spacing and motion tokens](#colour-type-spacing-and-motion-tokens) |
 | Seed tones and colour fields | `toneField` … `vivid`; `FIG_FIELD_*` with `fig_field()` | `fig_theme.h` | the same |
-| The app's seed | `.seed`, one of six shipped seeds; `FIG_SEED_VIVID` | `fig_theme.h` | the same |
+| The app's seed | `.seed`, one of eight shipped seeds; `FIG_SEED_VIVID` | `fig_theme.h` | the same |
 | Type roles | `FIG_TYPE_*` | `fig_text.h` | the same |
 | Spacing and padding | `FIG_SPACE_XXS` … `FIG_SPACE_XXL`, `FIG_PAD_*` | `fig_theme.h` | the same |
 | Corner radius | `FIG_RADIUS_S`, `_M`, `_L`, `FIG_RADIUS_FULL(h)` | `fig_theme.h` | the same |
@@ -1074,7 +1074,7 @@ New board bring-up (the console's commands go through `bin/figos dev --target bo
   - the semantic colours `success … onInfoContainer` and the seed tones `toneField … vivid`, both below.
 
   Background is black (draw nothing). figOS ships schemes for the seeds 0xD97757 0xF3AE07 0x9BC2E5 0xFACD35 0xE52B3F
-  0xFA674F (plus 0x8858F8, the system's, and two greys); any other seed gets the nearest by hue, so pick one of these.
+  0xFA674F 0x8AD7A7 0xFFB0CF (plus 0x8858F8, the system's until the watch face has another colour, and two greys); any other seed gets the nearest by hue, so pick one of these.
   Wear's dark schemes are muted on purpose, so that only your own art (a character, a chart) carries strong colour. A
   warm seed's (red, orange, yellow) surfaces, outlines, text and primaryContainer are plain grey, because at those
   dark tones its hue read brown.

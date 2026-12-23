@@ -55,6 +55,10 @@ Type codes: RV is RANGED_VALUE, ST is SHORT_TEXT, SI is SMALL_IMAGE.
   `fc.<face>.col`. A face with none picked shows `fc.col`.
 - Each is a fixed set of HCT tones of its hue (`face.c`, `PALS`): accent, bold, chip, text on the chip, track, disc, the
   ongoing chip's disc, ink and dim. The warm ones' track and discs are plain grey: their hue reads brown at those tones.
+- The system's screens (the launcher, notifications, quick settings, Settings, the power menu, dialogs of the OS's own)
+  take the scheme of the face's colour, as Wear OS 6 does (`fig__face_seed`): `PALS` names a shipped seed for each; a face
+  an app draws gives the palette picked for it, or without palettes its app's seed. Apps keep their own seeds. The setting
+  `seed` (a hex colour) overrides it.
 - Error and attention colours come from the system seed's theme (`error`, `tertiary`).
 
 ## 3. How a slot draws its data (the renderers)
