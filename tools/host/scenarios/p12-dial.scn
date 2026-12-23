@@ -46,6 +46,10 @@ wait 1
 tap 233 320
 wait 1
 expect setting fs0.dial timer.left
-tap 233 440
+knob +1
+wait 0.5
+shot 10-palette
+tap 233 30
 wait 1
+expect setting fp.dial 1
 shot 09-timer

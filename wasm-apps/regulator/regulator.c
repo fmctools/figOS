@@ -11,16 +11,16 @@ FIG_ICON("regulator.icon");
 #define C 233.0f
 #define R_SEC 212                         // the seconds' ring, the minutes' inside it
 #define R_MIN 182
-// its palette (a face's own: figos_app.h, FIG_RGB)
-#define LIME FIG_RGB(0xCDFF8A)
-#define MOSS FIG_RGB(0x7E9A58)            // ticks, rings
-#define MOSS_DIM FIG_RGB(0x4A5A36)
-#define DISC FIG_RGB(0x1A2114)
-#define PILL FIG_RGB(0x34422C)
-#define VIOLET FIG_RGB(0xA58CFF)
+// its palettes (a face's own: figos_app.h, FIG_RGB): the main colour, and the accent of the hour hand and the slots
+#define NPAL 6
+static const int MAIN[NPAL] = { FIG_RGB(0xCDFF8A), FIG_RGB(0x9FE8FF), FIG_RGB(0xFFD27A), FIG_RGB(0xFFB3D1), FIG_RGB(0xD2C2FF), FIG_RGB(0xE8E8E8) };
+static const int ACCENT[NPAL] = { FIG_RGB(0xA58CFF), FIG_RGB(0xFF8A70), FIG_RGB(0x7FB8FF), FIG_RGB(0x7CE8C0), FIG_RGB(0xC8F06A), FIG_RGB(0xFF5A4F) };
 #define WHITE FIG_RGB(0xFFFFFF)
 #define GREY FIG_RGB(0x8C9088)
 #define BLACK FIG_C_BACKGROUND
+
+/// A colour at pc % of its light.
+static int shade(int c, int pc) { return FIG_RGB((c >> 16 & 255) * pc / 100 << 16 | (c >> 8 & 255) * pc / 100 << 8 | (c & 255) * pc / 100); }
 
 /// A point r from (x, y) at `deg` clockwise from 12.
 static float px(float x, float deg, float r) { return x + r * sinf(deg * 0.017453293f); }
@@ -54,19 +54,19 @@ static void minutes(int ink, int tick, int dot, int capsule)
 }
 
 /// The seconds: the ring turned so that `sec` is at 3 o'clock, in the capsule.
-static void seconds(int sec)
+static void seconds(int sec, int main_)
 {
     char s[2];
     for (int v = 0; v < 60; v++) {
         int off = ((sec - v) % 60 + 60) % 60;                 // seconds past the capsule, clockwise
         if (off < 3 || off > 57) continue;
-        if (v % 2) { float d = 90 + off * 6; fig_fill_circle(px(C, d, R_SEC), py(C, d, R_SEC), 2, MOSS_DIM, 1); }
+        if (v % 2) { float d = 90 + off * 6; fig_fill_circle(px(C, d, R_SEC), py(C, d, R_SEC), 2, shade(main_, 36), 1); }
         else fig_text_arc(FIG_T_BODY_SMALL, s, two(v, s), R_SEC, (float)(off * 6), GREY, 1);
     }
     float x = C + (R_SEC + R_MIN) / 2 + 2;
-    fig_fill_rrect(x - 28, C - 21, 56, 42, 21, MOSS, 1);
+    fig_fill_rrect(x - 28, C - 21, 56, 42, 21, shade(main_, 60), 1);
     fig_fill_rrect(x - 24, C - 17, 48, 34, 17, BLACK, 1);
-    fig_text(FIG_T_LABEL_MEDIUM, s, two(sec, s), x, C, FIG_ALIGN_MIDDLE, LIME, 1);
+    fig_text(FIG_T_LABEL_MEDIUM, s, two(sec, s), x, C, FIG_ALIGN_MIDDLE, main_, 1);
 }
 
 /// The hour's dial: a hollow hand, the hour written across from it.
@@ -107,23 +107,25 @@ FIG_EXPORT(face_draw) void face_draw(void)
     int t = fig_clock();                  // seconds since midnight (the OS calls a face only once the time is known)
     if (t < 0) return;
     float min = (t % 3600) / 10.0f;       // the minute hand's degrees
-    seconds(t % 60);
-    minutes(WHITE, MOSS, VIOLET, 1);
+    const int p = fig_face_palette(MAIN, sizeof MAIN), lime = MAIN[p], violet = ACCENT[p];
+    const int moss = shade(lime, 60), dim = shade(lime, 36), disc = shade(lime, 13);
+    seconds(t % 60, lime);
+    minutes(WHITE, moss, violet, 1);
 
     int five = fig_face_slot(2, 0, 0, 0, FIG_S("sys.date"), 0, 0, 0);
     float x[NP], y[NP];
     for (int i = 0; i < NP; i++) { x[i] = px(C, min + DEG[five][i], DIST[five][i]); y[i] = py(C, min + DEG[five][i], DIST[five][i]); }
-    fig_face_slot(0, x[P_A], y[P_A], 84, FIG_S("heart.app"), VIOLET, DISC, MOSS_DIM);
-    fig_face_slot(1, x[P_B], y[P_B], 84, FIG_S("sys.battery"), VIOLET, DISC, MOSS_DIM);
-    if (five) fig_face_slot(2, x[P_THIRD], y[P_THIRD], 64, FIG_S("sys.date"), LIME, DISC, MOSS_DIM);
-    hours(x[P_HOURS], y[P_HOURS], t, VIOLET, LIME, MOSS_DIM);
-    fig_fill_rrect(x[P_TIME] - 54, y[P_TIME] - 28, 108, 56, 28, MOSS_DIM, 1);
+    fig_face_slot(0, x[P_A], y[P_A], 84, FIG_S("heart.app"), violet, disc, dim);
+    fig_face_slot(1, x[P_B], y[P_B], 84, FIG_S("sys.battery"), violet, disc, dim);
+    if (five) fig_face_slot(2, x[P_THIRD], y[P_THIRD], 64, FIG_S("sys.date"), lime, disc, dim);
+    hours(x[P_HOURS], y[P_HOURS], t, violet, lime, dim);
+    fig_fill_rrect(x[P_TIME] - 54, y[P_TIME] - 28, 108, 56, 28, dim, 1);
     fig_fill_rrect(x[P_TIME] - 51, y[P_TIME] - 25, 102, 50, 25, BLACK, 1);
-    fig_fill_rrect(x[P_TIME] - 48, y[P_TIME] - 22, 96, 44, 22, PILL, 1);
+    fig_fill_rrect(x[P_TIME] - 48, y[P_TIME] - 22, 96, 44, 22, shade(lime, 25), 1);
     digital(x[P_TIME], y[P_TIME], t, WHITE);
 
-    hollow(C, C, min, 32, 142, 21, 4, LIME);
-    fig_arc(C, C, 9, 4, 0, 360, MOSS, 1);
+    hollow(C, C, min, 32, 142, 21, 4, lime);
+    fig_arc(C, C, 9, 4, 0, 360, moss, 1);
 }
 
 /// The always-on display, once a minute: no seconds, no slots, dimmer.
@@ -132,9 +134,9 @@ FIG_EXPORT(face_aod) void face_aod(void)
     int t = fig_clock();
     if (t < 0) return;
     float min = (t % 3600) / 10.0f;
-    const int ink = FIG_RGB(0x8E948A), lime = FIG_RGB(0x7B9A53), dim = FIG_RGB(0x39452B);
-    minutes(ink, dim, FIG_RGB(0x635494), 0);
-    hours(px(C, min + DEG[0][P_HOURS], DIST[0][P_HOURS]), py(C, min + DEG[0][P_HOURS], DIST[0][P_HOURS]), t, FIG_RGB(0x635494), lime, dim);
+    const int p = fig_face_palette(MAIN, sizeof MAIN), ink = FIG_RGB(0x909090), lime = shade(MAIN[p], 60), dim = shade(MAIN[p], 28), violet = shade(ACCENT[p], 60);
+    minutes(ink, dim, violet, 0);
+    hours(px(C, min + DEG[0][P_HOURS], DIST[0][P_HOURS]), py(C, min + DEG[0][P_HOURS], DIST[0][P_HOURS]), t, violet, lime, dim);
     digital(px(C, min + DEG[0][P_TIME], DIST[0][P_TIME]), py(C, min + DEG[0][P_TIME], DIST[0][P_TIME]), t, ink);
     hollow(C, C, min, 32, 142, 21, 3, lime);
     fig_arc(C, C, 9, 3, 0, 360, dim, 1);

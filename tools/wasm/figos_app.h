@@ -247,6 +247,10 @@ FIG_IMPORT(text_arc) void fig_text_arc(int type, const char *s, int n, float r, 
 /// ring round it; a value with a range as a ring of ticks; FIG_C_BACKGROUND as disc: neither, and a plain arc. 1: something shows there. d 0: only that answer, to lay the
 /// face out first (while the slots are edited every one is there). Not in face_aod(): 0.
 FIG_IMPORT(face_slot) int fig_face_slot(int i, float cx, float cy, float d, const char *def, int n, int accent, int disc, int ring);
+/// The face's palettes (in face_draw() and face_aod(), first and every time): a colour for each (FIG_RGB or a role), 8 at
+/// most, that stands for it when the user picks one (hold the face, Edit: a swipe, the crown or a tap on its dot).
+/// bytes: sizeof colors. The one picked, 0 until then; the OS keeps it.
+FIG_IMPORT(face_palette) int fig_face_palette(const int *colors, int bytes);
 
 // ----- helpers (no libc needed) -----
 static inline int fig_strlen(const char *s) { int n = 0; while (s[n]) n++; return n; }

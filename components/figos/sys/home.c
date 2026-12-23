@@ -464,7 +464,11 @@ static bool home_drag(int phase, int axis, float dx, float dy, float v)
 static bool home_rotary(int d)
 {
     extern void fig__rotary_pass(void);
-    if (fig__face_editing()) { fig__rotary_pass(); return false; }   // the picker's or the editor's list
+    if (fig__face_editing()) {
+        int took = fig__face_rotary(d);                              // the editor's palettes
+        if (took < 0) fig__rotary_pass();                            // the picker's or the editor's list
+        return took > 0;
+    }
     if (P.dragging) return true;
     int page = P.page;
     if (page == FIG_PAGE_NOTES && NL && NL->n > 0) {

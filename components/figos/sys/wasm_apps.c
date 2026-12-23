@@ -143,10 +143,10 @@ static fig_color_t role(int c)
 {
     const fig_theme_t *t = theme_of(cur);
     if (c >> 24 == 1) {                            // FIG_RGB, as the panel shows it (kept: the search is some 100 steps)
-        static struct { int c; fig_color_t v; } kept[16];
+        static struct { int c; fig_color_t v; } kept[32];
         static int at;
-        for (int i = 0; i < 16; i++) if (kept[i].c == c) return kept[i].v;
-        at = (at + 1) % 16;
+        for (int i = 0; i < 32; i++) if (kept[i].c == c) return kept[i].v;
+        at = (at + 1) % 32;
         kept[at].c = c; kept[at].v = fig__panel_true((uint32_t)c & 0xFFFFFF);
         return kept[at].v;
     }
@@ -240,6 +240,15 @@ static int h_face_slot(wasm_exec_env_t e, int i, float x, float y, float d, cons
     char b[32];
     cstr(b, sizeof b, def, n);
     return fig_face_slot(curF, curA, i, x, y, d, b, role(accent), role(disc), role(ring));
+}
+/// The palettes of the app's watch face (fig_face_palette).
+static int h_face_palette(wasm_exec_env_t e, const int32_t *c, int bytes)
+{
+    if (!drawing(e)) return 0;
+    fig_color_t v[8];
+    int n = bytes / 4 > 8 ? 8 : bytes / 4;
+    for (int i = 0; i < n; i++) v[i] = role(c[i]);
+    return fig_face_palette(v, n);
 }
 static void h_wedge(wasm_exec_env_t e, float x, float y, float r, float d0, float d1, int c, float a)
 {
@@ -642,6 +651,7 @@ static const NativeSymbol NATIVES[] = {
     { "text", (void *)h_text, "(i*~ffiif)f", NULL },
     { "text_arc", (void *)h_text_arc, "(i*~ffif)", NULL },
     { "face_slot", (void *)h_face_slot, "(ifff*~iii)i", NULL },
+    { "face_palette", (void *)h_face_palette, "(*~)i", NULL },
     { "text_width", (void *)h_text_width, "(i*~)f", NULL },
     { "text_box", (void *)h_text_box, "(i*~fffiiif)f", NULL },
     { "list", (void *)h_list, "(*~i)", NULL },
