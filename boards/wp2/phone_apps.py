@@ -81,6 +81,10 @@ def patches():
     return out
 
 
+# the ones an app can ask to be handed (include/fig_notifications.h); the rest count as "other"
+SOURCES = {'messages', 'whatsapp', 'telegram', 'messenger', 'facebook', 'instagram', 'discord', 'gmail', 'outlook', 'phone'}
+
+
 def main():
     spec = importlib.util.spec_from_file_location('gen', os.path.join(HERE, '../../tools/gen-app-icons.py'))
     gen = importlib.util.module_from_spec(spec)
@@ -100,8 +104,9 @@ def main():
             out.append(f'static const uint8_t {id}_{s}[{len(px)}] = {{')
             out += ['    ' + ','.join(str(v) for v in px[i:i + 32]) + ',' for i in range(0, len(px), 32)] + ['};']
             masks.append(f'{{ {s}, {{ {x}, {y}, {w}, {h}, {id}_{s} }}, {{ 0 }} }}')
+        source = f', .notification_source = FIG_NOTIFY_SOURCE_{id.upper()}' if id in SOURCES else ''
         out += [f'static const fig_app_icon_t {id}_icon = {{ .disc = 0x{disc}, .glyph = 0x{glyph}, .nm = {len(SIZES)}, .mask = {{ {", ".join(masks)} }} }};',
-                f'static const fig_app_t app_{id} = {{ .id = "phone.{id}", .name = "{name}", .seed = 0x{disc}, .icon = FIG_ICON_NOTIFICATIONS, .icon_image = &{id}_icon }};', '']
+                f'static const fig_app_t app_{id} = {{ .id = "phone.{id}", .name = "{name}", .seed = 0x{disc}, .icon = FIG_ICON_NOTIFICATIONS, .icon_image = &{id}_icon{source} }};', '']
         cases += [f'    case 0x{t:02X}: return &app_{id};' for t in types]
     out += ['const fig_app_t *phone_app(uint8_t type)', '{', '    switch (type) {'] + cases + ['    }', '    return &app_other;', '}', '']
     open(os.path.join(HERE, 'phone_apps.c'), 'w').write('\n'.join(out))

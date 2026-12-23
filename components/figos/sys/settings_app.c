@@ -15,6 +15,7 @@
 #include "fig_device.h"
 #include "fig_home.h"
 #include "figos.h"
+#include "fig_notify.h"
 #include "widgets.h"
 
 #define C 233.0f
@@ -494,6 +495,8 @@ static rows_t *Ap;                        // the list (PSRAM)
 static const fig_app_t *appRow[MAXROWS];
 static const fig_app_t *appShown;          // the app page's
 extern const fig_screen_t FIG_SCREEN_APP;
+extern const fig_screen_t FIG_SCREEN_APP_NOTIFICATIONS;
+extern const fig_screen_t FIG_SCREEN_APP_BADGE;
 
 static void app_avatar(const fig_xf_t *f, float a, float cx, float cy, float size, void *ctx)
 {
@@ -534,8 +537,45 @@ static bool apps_drag(int p, int axis, float dx, float dy, float v) { return Ap 
 const fig_screen_t FIG_SCREEN_APPS = { .name = "apps", .time = true, .enter = apps_enter, .step = apps_step, .draw = apps_draw,
                                        .press = apps_press, .tap = apps_tap, .drag = apps_drag };
 
+// ----- "Add a widget" (the home's last page): the apps with a tile; one opens its page settings -----
+static rows_t *Wp;
+static const fig_app_t *widgetRow[MAXROWS];
+static void widgets_enter(void)
+{
+    if (!Wp) Wp = heap_caps_calloc(1, sizeof(rows_t), MALLOC_CAP_SPIRAM);
+    if (!Wp) return;
+    memset(Wp->kind, 0, sizeof Wp->kind);
+    Wp->head = "Add a widget";
+    int n = 1;
+    for (int i = 0; i < fig_app_count() && n < MAXROWS; i++) {
+        const fig_app_t *a = fig_app_at(i);
+        if (!fig__home_can_page(a)) continue;
+        int at = fig__home_tile_position(a);
+        if (at) snprintf(Wp->sub[n], sizeof Wp->sub[n], "Page %d", at);
+        else snprintf(Wp->sub[n], sizeof Wp->sub[n], "Not added");
+        widgetRow[n] = a;
+        Wp->b[n] = (fig_button_t){ .icon = -1, .draw_avatar = app_avatar, .ctx = (void *)a, .label = a->name, .sub = Wp->sub[n] };
+        n++;
+    }
+    rows_layout(Wp, n);
+}
+static void widgets_step(float dt) { if (Wp) fig_list_step(&Wp->L, dt); }
+static void widgets_draw(const fig_xf_t *f, float a) { if (Wp) fig_list_draw(&Wp->L, f, a); }
+static void widgets_press(float x, float y, bool d) { if (Wp) fig_list_press(&Wp->L, x, y, d); }
+static void widgets_tap(float x, float y)
+{
+    int i = Wp ? fig_list_hit(&Wp->L, x, y) : -1;
+    if (i < 1 || i >= Wp->L.n) return;
+    fig_sfx(FIG_SFX_CLICK);
+    appShown = widgetRow[i];
+    fig_nav_push(&FIG_SCREEN_APP_BADGE, FIG_ENTER_PUSH);
+}
+static bool widgets_drag(int p, int axis, float dx, float dy, float v) { return Wp ? fig_list_drag(&Wp->L, p, axis, dy) : false; }
+const fig_screen_t FIG_SCREEN_ADD_WIDGET = { .name = "add widget", .time = true, .enter = widgets_enter, .step = widgets_step,
+                                             .draw = widgets_draw, .press = widgets_press, .tap = widgets_tap, .drag = widgets_drag };
+
 static rows_t *Pp;                        // an app's page
-static int rowFace = -1, rowOpen = -1;
+static int rowFace = -1, rowOpen = -1, rowNotifications = -1, rowBadge = -1;
 static int8_t rowPerm[FIG_PERM_KINDS];
 static void app_fill(void)
 {
@@ -543,7 +583,7 @@ static void app_fill(void)
     memset(Pp->kind, 0, sizeof Pp->kind);
     Pp->head = a->name;
     int n = 1;
-    rowFace = rowOpen = -1;
+    rowFace = rowOpen = rowNotifications = rowBadge = -1;
     if (a->face_screen || a->face_draw) {
         bool on = fig_face_app() == a;
         rowFace = n;
@@ -560,7 +600,27 @@ static void app_fill(void)
         Pp->b[n++] = (fig_button_t){ .icon = icon, .label = label, .sub = v == FIG_PERM_ALLOWED ? allowed : "Not allowed",
                                      .trailing = v == FIG_PERM_ALLOWED ? FIG_TRAIL_SWITCH_ON : FIG_TRAIL_SWITCH_OFF };
     }
-    if (a->on_open) { rowOpen = n; Pp->b[n++] = (fig_button_t){ .icon = FIG_ICON_PLAY, .label = "Open" }; }
+    if (a->notification_sources) {
+        uint32_t requested = a->notification_sources;
+        uint32_t allowed = fig_notification_access(a);
+        int total = 0, granted = 0;
+        for (unsigned j = 0; j < 11; j++) { uint32_t bit = fig_notification_source_at(j); if (requested & bit) { total++; if (allowed & bit) granted++; } }
+        rowNotifications = n;
+        if (!granted) snprintf(Pp->sub[n], sizeof Pp->sub[n], "Blocked");
+        else if (granted == total) snprintf(Pp->sub[n], sizeof Pp->sub[n], "All allowed");
+        else snprintf(Pp->sub[n], sizeof Pp->sub[n], "%d of %d allowed", granted, total);
+        Pp->b[n] = (fig_button_t){ .icon = FIG_ICON_NOTIFICATIONS, .label = "Notifications", .sub = Pp->sub[n] };
+        n++;
+    }
+    if (a->on_open || a->on_notification) { rowOpen = n; Pp->b[n++] = (fig_button_t){ .icon = FIG_ICON_PLAY, .label = "Play" }; }
+    if (fig__home_can_page(a)) {
+        rowBadge = n;
+        int at = fig__home_tile_position(a);
+        if (at) snprintf(Pp->sub[n], sizeof Pp->sub[n], "Page %d", at);
+        else snprintf(Pp->sub[n], sizeof Pp->sub[n], "Not added");
+        Pp->b[n] = (fig_button_t){ .icon = FIG_ICON_GRID, .label = "Widget", .sub = Pp->sub[n] };
+        n++;
+    }
     Pp->L.n = n;
 }
 static void app_enter(void)
@@ -579,10 +639,168 @@ static void app_tap(float x, float y)
     if (i < 1) return;
     fig_sfx(FIG_SFX_CLICK);
     if (i == rowFace) fig_face_app_set(appShown, fig_face_app() != appShown);   // the user's choice: no question asked
-    else if (i == rowOpen) { fig_nav_jump(NULL); if (appShown->on_open && fig_nav_root() != appShown->face_screen) appShown->on_open(); }
+    else if (i == rowNotifications) fig_nav_push(&FIG_SCREEN_APP_NOTIFICATIONS, FIG_ENTER_PUSH);
+    else if (i == rowBadge) fig_nav_push(&FIG_SCREEN_APP_BADGE, FIG_ENTER_PUSH);
+    else if (i == rowOpen) { fig_nav_jump(NULL); if (appShown->on_open) { if (fig_nav_root() != appShown->face_screen) appShown->on_open(); } else if (appShown->on_notification) appShown->on_notification(NULL); }
     else for (int k = 0; k < FIG_PERM_KINDS; k++) if (i == rowPerm[k])
         fig__perm_set(appShown, (fig_perm_kind_t)k, fig_permission(appShown, (fig_perm_kind_t)k) == FIG_PERM_ALLOWED ? FIG_PERM_DENIED : FIG_PERM_ALLOWED);
 }
 static bool app_drag(int p, int axis, float dx, float dy, float v) { return Pp ? fig_list_drag(&Pp->L, p, axis, dy) : false; }
 const fig_screen_t FIG_SCREEN_APP = { .name = "app settings", .time = true, .enter = app_enter, .step = app_step, .draw = app_draw,
                                       .press = app_press, .tap = app_tap, .drag = app_drag };
+
+
+// ----- notification access: each app may ask for all sources or a declared subset -----
+static rows_t *Napp;
+static int notifyAllRow = -1;
+static int notifySourceRow[11];
+static void app_notifications_fill(void)
+{
+    if (!Napp || !appShown) return;
+    memset(Napp->kind, 0, sizeof Napp->kind);
+    Napp->head = "Notifications";
+    int n = 1;
+    uint32_t requested = appShown->notification_sources;
+    uint32_t allowed = fig_notification_access(appShown);
+    notifyAllRow = -1;
+    for (unsigned j = 0; j < 11; j++) notifySourceRow[j] = -1;
+    if (requested == FIG_NOTIFY_SOURCE_ALL) {
+        notifyAllRow = n;
+        Napp->b[n++] = (fig_button_t){ .icon = FIG_ICON_NOTIFICATIONS, .label = "All notifications",
+            .sub = (allowed == requested) ? "Allowed" : allowed ? "Some allowed" : "Blocked",
+            .trailing = (allowed == requested) ? FIG_TRAIL_SWITCH_ON : FIG_TRAIL_SWITCH_OFF };
+    }
+    for (unsigned j = 0; j < 11; j++) {
+        uint32_t bit = fig_notification_source_at(j);
+        if (!(requested & bit)) continue;
+        notifySourceRow[j] = n;
+        Napp->b[n++] = (fig_button_t){ .icon = FIG_ICON_NOTIFICATIONS, .label = fig_notification_source_name(bit),
+            .trailing = (allowed & bit) ? FIG_TRAIL_SWITCH_ON : FIG_TRAIL_SWITCH_OFF };
+    }
+    if (n == 1) {
+        Napp->kind[n] = 2;
+        Napp->b[n++].label = "This app hasn't requested notification access.";
+    }
+    rows_layout(Napp, n);
+}
+static void app_notifications_enter(void)
+{
+    if (!Napp) Napp = heap_caps_calloc(1, sizeof(rows_t), MALLOC_CAP_SPIRAM);
+    app_notifications_fill();
+}
+static void app_notifications_step(float dt)
+{
+    if (!Napp || !appShown) return;
+    fig_list_step(&Napp->L, dt);
+}
+static void app_notifications_draw(const fig_xf_t *f, float a) { if (Napp) fig_list_draw(&Napp->L, f, a); }
+static void app_notifications_press(float x, float y, bool d) { if (Napp) fig_list_press(&Napp->L, x, y, d); }
+static void app_notifications_tap(float x, float y)
+{
+    int i = Napp ? fig_list_hit(&Napp->L, x, y) : -1;
+    if (i < 1 || !appShown) return;
+    uint32_t requested = appShown->notification_sources;
+    uint32_t allowed = fig_notification_access(appShown);
+    fig_sfx(FIG_SFX_CLICK);
+    if (i == notifyAllRow) allowed = (allowed == requested) ? 0 : requested;
+    else for (unsigned j = 0; j < 11; j++) if (i == notifySourceRow[j]) {
+        uint32_t bit = fig_notification_source_at(j);
+        allowed = (allowed & bit) ? (allowed & ~bit) : (allowed | bit);
+        break;
+    }
+    fig_notification_access_set(appShown, allowed);
+    app_notifications_fill();
+}
+static bool app_notifications_drag(int p, int axis, float dx, float dy, float v)
+{ return Napp ? fig_list_drag(&Napp->L, p, axis, dy) : false; }
+const fig_screen_t FIG_SCREEN_APP_NOTIFICATIONS = { .name = "app notifications", .time = true,
+    .enter = app_notifications_enter, .step = app_notifications_step, .draw = app_notifications_draw,
+    .press = app_notifications_press, .tap = app_notifications_tap, .drag = app_notifications_drag };
+
+
+// ----- an app's home tile page (Settings > Apps > app > Badge) -----
+static rows_t *Bapp;
+enum { BADGE_ADD = 1, BADGE_REMOVE, BADGE_REPLACE };             // its rows, in this order
+static void app_badge_fill(void)
+{
+    if (!Bapp || !appShown) return;
+    memset(Bapp->kind, 0, sizeof Bapp->kind);
+    Bapp->head = "Widget";
+    int current = fig__home_tile_position(appShown);
+    int others = 0;
+    while (fig__home_page_app(others + 1)) others++;
+    if (current) { others--; snprintf(Bapp->sub[BADGE_ADD], sizeof Bapp->sub[0], "On page %d", current); }
+    Bapp->b[BADGE_ADD] = (fig_button_t){ .icon = FIG_ICON_ADD, .label = "Add", .sub = current ? Bapp->sub[BADGE_ADD] : "After the last page" };
+    Bapp->b[BADGE_REMOVE] = (fig_button_t){ .icon = FIG_ICON_REMOVE, .label = "Remove", .sub = current ? NULL : "Not added" };
+    Bapp->b[BADGE_REPLACE] = (fig_button_t){ .icon = FIG_ICON_GRID, .label = "Replace", .sub = others > 0 ? "Pick a widget" : "No other widgets" };
+    rows_layout(Bapp, BADGE_REPLACE + 1);
+}
+// ----- Replace: every other widget; a tap puts this app in its place -----
+static rows_t *Rp;
+static int replacePage[MAXROWS];
+static void replace_enter(void)
+{
+    if (!Rp) Rp = heap_caps_calloc(1, sizeof(rows_t), MALLOC_CAP_SPIRAM);
+    if (!Rp || !appShown) return;
+    memset(Rp->kind, 0, sizeof Rp->kind);
+    Rp->head = "Replace";
+    int n = 1;
+    const fig_app_t *on;
+    for (int page = 1; (on = fig__home_page_app(page)) && n < MAXROWS; page++) {
+        if (on == appShown) continue;
+        snprintf(Rp->sub[n], sizeof Rp->sub[n], "Page %d", page);
+        replacePage[n] = page;
+        Rp->b[n] = (fig_button_t){ .icon = -1, .draw_avatar = app_avatar, .ctx = (void *)on, .label = on->name, .sub = Rp->sub[n] };
+        n++;
+    }
+    rows_layout(Rp, n);
+}
+static void replace_step(float dt) { if (Rp) fig_list_step(&Rp->L, dt); }
+static void replace_draw(const fig_xf_t *f, float a) { if (Rp) fig_list_draw(&Rp->L, f, a); }
+static void replace_press(float x, float y, bool d) { if (Rp) fig_list_press(&Rp->L, x, y, d); }
+static void replace_tap(float x, float y)
+{
+    int i = Rp ? fig_list_hit(&Rp->L, x, y) : -1;
+    if (i < 1 || i >= Rp->L.n || !appShown) return;
+    fig_sfx(FIG_SFX_CLICK);
+    if (!fig__home_tile_replace(appShown, replacePage[i])) return;
+    app_badge_fill();
+    if (Pp) { app_fill(); rows_layout(Pp, Pp->L.n); }
+    fig_nav_back();
+}
+static bool replace_drag(int p, int axis, float dx, float dy, float v) { return Rp ? fig_list_drag(&Rp->L, p, axis, dy) : false; }
+static const fig_screen_t REPLACE = { .name = "replace widget", .time = true, .enter = replace_enter, .step = replace_step,
+                                      .draw = replace_draw, .press = replace_press, .tap = replace_tap, .drag = replace_drag };
+
+static void app_badge_enter(void)
+{
+    if (!Bapp) Bapp = heap_caps_calloc(1, sizeof(rows_t), MALLOC_CAP_SPIRAM);
+    app_badge_fill();
+}
+static void app_badge_step(float dt)
+{
+    if (!Bapp || !appShown) return;
+    fig_list_step(&Bapp->L, dt);
+}
+static void app_badge_draw(const fig_xf_t *f, float a) { if (Bapp) fig_list_draw(&Bapp->L, f, a); }
+static void app_badge_press(float x, float y, bool d) { if (Bapp) fig_list_press(&Bapp->L, x, y, d); }
+static void app_badge_tap(float x, float y)
+{
+    int i = Bapp ? fig_list_hit(&Bapp->L, x, y) : -1;
+    if (i < 1 || !appShown) return;
+    int current = fig__home_tile_position(appShown), pages = 0;
+    while (fig__home_page_app(pages + 1)) pages++;
+    bool done = false;
+    if (i == BADGE_ADD && !current) done = fig__home_tile_position_set(appShown, pages + 1);
+    else if (i == BADGE_REMOVE && current) done = fig__home_tile_remove(appShown);
+    else if (i == BADGE_REPLACE && pages > (current ? 1 : 0)) { fig_sfx(FIG_SFX_CLICK); fig_nav_push(&REPLACE, FIG_ENTER_PUSH); return; }
+    if (!done) return;
+    fig_sfx(FIG_SFX_CLICK);
+    app_badge_fill();
+    if (Pp) { app_fill(); rows_layout(Pp, Pp->L.n); }
+}
+static bool app_badge_drag(int p, int axis, float dx, float dy, float v)
+{ return Bapp ? fig_list_drag(&Bapp->L, p, axis, dy) : false; }
+const fig_screen_t FIG_SCREEN_APP_BADGE = { .name = "app badge", .time = true,
+    .enter = app_badge_enter, .step = app_badge_step, .draw = app_badge_draw,
+    .press = app_badge_press, .tap = app_badge_tap, .drag = app_badge_drag };

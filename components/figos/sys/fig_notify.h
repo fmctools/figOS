@@ -6,6 +6,11 @@
 
 struct fig_app;
 
+// Internal OS controls for per-app notification-source grants (not part of the app-facing SDK).
+uint32_t fig_notification_access(const struct fig_app *app);
+void fig_notification_access_set(const struct fig_app *app, uint32_t allowed_sources);
+void fig_notification_access_forget(const struct fig_app *app);
+
 void fig_notify_step(float dt);
 void fig_notify_draw(void);
 /// The touch: true when the card took it.
@@ -25,6 +30,8 @@ typedef struct {
 } fig_note_t;
 int fig_notes_count(void);
 /// Kept in the list only, no card or sound (a board's notifications from before figOS started); wall: when it came.
+/// The newest one's time as the phone gave it (a board's, right after fig_notify).
+void fig_note_set_time(time_t wall);
 void fig_note_keep(const struct fig_app *app, const char *title, const char *text, time_t wall);
 /// Newest first.
 const fig_note_t *fig_note_at(int i);

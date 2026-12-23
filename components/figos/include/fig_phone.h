@@ -12,6 +12,24 @@
 #pragma once
 #include <stdbool.h>
 #include <time.h>
+#include <stdint.h>
+
+// CMF Watch Pro 2 stock notification source IDs. Used to attach matching app artwork to bridged notifications.
+enum {
+    FIG_PHONE_APP_MESSAGES = 0x00,
+    FIG_PHONE_APP_WHATSAPP = 0x08,
+    FIG_PHONE_APP_TELEGRAM = 0x0C,
+    FIG_PHONE_APP_MESSENGER = 0x0D,
+    FIG_PHONE_APP_FACEBOOK = 0x11,
+    FIG_PHONE_APP_INSTAGRAM = 0x12,
+    FIG_PHONE_APP_DISCORD = 0x15,
+    FIG_PHONE_APP_GMAIL = 0x1B,
+    FIG_PHONE_APP_OUTLOOK = 0x1D,
+    FIG_PHONE_APP_PHONE = 0xFD,
+};
+struct fig_app;
+/// Notification app attribution for a CMF stock source ID; unknown IDs use the generic Other apps identity.
+/// These descriptors are for notification attribution, not launcher registration.
 
 /// The phone is connected now.
 bool fig_phone_linked(void);

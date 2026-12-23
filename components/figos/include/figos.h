@@ -45,12 +45,13 @@
 #include "fig_link_status.h"
 #include "fig_console.h"
 #include "fig_hw.h"
+#include "fig_notifications.h"
 
 // The C SDK's version. It is experimental: compile your app from source against the firmware it ships in. A later
 // version may change or remove anything, and it says so in AGENTS.md. There is no binary compatibility: apps are compiled
 // into the firmware, and a struct may grow, or a field move, in any release.
 #define FIG_API_MAJOR 0
-#define FIG_API_MINOR 1
+#define FIG_API_MINOR 2
 
 enum { FIG_HOLD_DOWN, FIG_HOLD_UP };
 
@@ -100,8 +101,6 @@ typedef struct fig_app {
     /// colours are at 60 % there. NULL or false: the OS's time and
     /// date instead.
     bool (*face_aod)(const fig_xf_t *f, float a);
-    /// The part of face_draw's face that moves at every frame, drawn over it (fig_face_ring says where). NULL: none.
-    bool (*face_moving)(const fig_xf_t *f, float a);
     /// Its icon as rendered artwork (ui/app_icon.h: tools/gen-app-icons.py makes it from an SVG): the launcher, the
     /// notifications, its tile, Settings and the ongoing chip draw it. NULL: draw_icon, else .icon on a disc.
     const fig_app_icon_t *icon_image;
@@ -114,6 +113,14 @@ typedef struct fig_app {
     /// The parts it can't work without (FIG_HW_* or'ed, fig_hw.h; Android's required features): on a board without
     /// them the OS leaves it out (no launcher entry, tile, complication or face; its on_start doesn't run). 0: none.
     uint32_t needs;
+    /// Notification sources this app requests: FIG_NOTIFY_SOURCE_ALL, or an OR of source bits. 0: no access.
+    uint32_t notification_sources;
+    /// Among apps granted the same source, the highest priority receives notification taps. Ties: first registered.
+    int8_t notification_priority;
+    /// Called after on_open when a permitted notification is tapped; receives its source, title and body.
+    void (*on_notification)(const fig_notification_t *notification);
+    /// Set only on notification-attribution descriptors (e.g. WhatsApp), not on apps requesting notification access.
+    uint32_t notification_source;
 } fig_app_t;
 
 // ----- tiles pages right of the watch face, one per app that has one, in the order apps register -----
@@ -168,7 +175,7 @@ void fig_notify_with(const fig_app_t *app, const char *title, const char *text, 
 
 /// Boots the board and the services, starts the apps, and runs the frame loop (never returns).
 void fig_run(void);
-/// The system's own seed (its screens' colours): the watch face's colour, unless the setting "seed" names one.
+/// The system's own seed (its screens' colours: setting "seed", else #8858F8).
 uint32_t fig_system_seed(void);
 /// Seconds since boot, as the frame loop counts them.
 double fig_now(void);

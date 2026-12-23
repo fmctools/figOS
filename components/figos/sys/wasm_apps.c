@@ -32,6 +32,7 @@
 #include "fig_perm_int.h"
 #include "fig_store_int.h"
 #include "figos.h"
+#include "fig_notify.h"
 #include "fig_icons.h"
 #include "fig_wasm.h"
 #include "recovery.h"
@@ -53,13 +54,13 @@ static const char *TAG = "apps";
 
 // ----- the app's exports (ABI 1) -----
 enum { X_ENTER, X_STEP, X_DRAW, X_TAP, X_PRESS, X_DRAG, X_TOP_PRESS, X_FRAME, X_EDGE_TAP, X_START,
-       X_ROTARY, X_MENU_COUNT, X_MENU_ITEM, X_MENU_PICK, X_FACE, X_FACE_DRAW, X_FACE_AOD, X_FACE_MOVING, X_LIST_ROW, X_LIST_TAP, NX };
+       X_ROTARY, X_MENU_COUNT, X_MENU_ITEM, X_MENU_PICK, X_FACE, X_FACE_DRAW, X_FACE_AOD, X_LIST_ROW, X_LIST_TAP, X_NOTIFICATION, NX };
 static const char *const XNAME[NX] = { "enter", "step", "draw", "tap", "press", "drag", "top_press", "frame", "edge_tap", "start",
-                                         "rotary", "menu_count", "menu_item", "menu_pick", "face", "face_draw", "face_aod", "face_moving", "list_row", "list_tap" };
+                                         "rotary", "menu_count", "menu_item", "menu_pick", "face", "face_draw", "face_aod", "list_row", "list_tap", "notification" };
 // each export's signature (i i32, f f32): its parameters, then its results after the ':'. WAMR writes an export's results
 // into the call's argv whatever the caller expects, so a module whose exports differ is refused, never called.
 static const char *const XSIG[NX] = { ":", "f:", ":", "ff:", "ffi:", "iifff:i", ":i", "f:", ":", ":",
-                                        "i:i", "i:i", "ii:i", "ii:", ":", ":", ":", ":", "ifffi:", "i:" };
+                                        "i:i", "i:i", "ii:i", "ii:", ":", ":", ":", "ifffi:", "i:", "i:" };
 
 typedef struct {
     uint32_t magic;                        // 'FWA1'
@@ -71,10 +72,15 @@ typedef struct {
     char name[24];
     uint8_t face;                          // it exports face_draw(): a watch face (a record from before it: 0, its padding); 2: and no draw(), a face only
     uint32_t version;                      // the store's build number (a WP2A header's u32 at 0x20); 0: none given
-} manifest_t;                              // (appended: a record written before it is shorter, and reads as version 0)
+    uint32_t notification_sources;          // requested FIG_NOTIFY_SOURCE_* mask (appended after manifest v1)
+    int8_t notification_priority;           // higher wins when multiple apps are granted the same source
+    uint8_t reserved[3];
+} manifest_t;
 #define MAGIC 0x31415746u
-#define MANIFEST_V0 offsetof(manifest_t, version)   // the record's size before the version
+#define MANIFEST_V0 offsetof(manifest_t, version)              // old record without version
+#define MANIFEST_V1 offsetof(manifest_t, notification_sources) // record with version, before notification fields
 _Static_assert(MANIFEST_V0 == 64, "the manifest's fields before the version keep their places");
+_Static_assert(MANIFEST_V1 == 68, "the manifest's version field keeps its place");
 
 typedef struct {
     bool used;
@@ -109,6 +115,9 @@ typedef struct {
     fig_list_t *list;                      // its list (fig_list; PSRAM), or NULL
     int imu;                               // its hold of the motion sensor + 1 (0: none), only while its screen shows
     bool loadReq;                          // load it when its screen has gone (an update of an app with background work)
+    uint32_t noteSource;                    // available only during notification()
+    uint32_t noteId, noteTime;
+    char noteSourceName[24], noteTitle[48], noteText[120];
     uint32_t nCall[NX], usMax[NX];         // each callback's time, for `app stats ID` (measured on the board)
     uint64_t usSum[NX];
 } slot_t;
@@ -143,10 +152,10 @@ static fig_color_t role(int c)
 {
     const fig_theme_t *t = theme_of(cur);
     if (c >> 24 == 1) {                            // FIG_RGB, as the panel shows it (kept: the search is some 100 steps)
-        static struct { int c; fig_color_t v; } kept[32];
+        static struct { int c; fig_color_t v; } kept[16];
         static int at;
-        for (int i = 0; i < 32; i++) if (kept[i].c == c) return kept[i].v;
-        at = (at + 1) % 32;
+        for (int i = 0; i < 16; i++) if (kept[i].c == c) return kept[i].v;
+        at = (at + 1) % 16;
         kept[at].c = c; kept[at].v = fig__panel_true((uint32_t)c & 0xFFFFFF);
         return kept[at].v;
     }
@@ -226,31 +235,6 @@ static float h_text(wasm_exec_env_t e, int t, const char *s, int n, float x, flo
     if (align == 2) { float w = fig_text_width(st, b); fig_text(st, b, curF, x - w, y, col, al); return w; }
     return fig_text(st, b, curF, x, y, col, al);
 }
-static void h_text_arc(wasm_exec_env_t e, int t, const char *s, int n, float r, float deg, int c, float a)
-{
-    if (!drawing(e) || !num_ok(r) || !num_ok(deg) || r < 1 || r > FIG_REF_W) return;
-    char b[32];
-    cstr(b, sizeof b, s, n);
-    fig_text_arc(type_role(t), b, curF, FIG_REF_C, FIG_REF_C, r, deg, role(c), curA * (a < 0 ? 0 : a > 1 ? 1 : a));
-}
-/// A complication's slot on the app's watch face (fig_face_slot).
-static int h_face_slot(wasm_exec_env_t e, int i, float x, float y, float d, const char *def, int n, int accent, int disc, int ring)
-{
-    if (!drawing(e) || !num_ok(x) || !num_ok(y) || !num_ok(d) || d > FIG_REF_W) return 0;
-    char b[32];
-    cstr(b, sizeof b, def, n);
-    return fig_face_slot(curF, curA, i, x, y, d, b, role(accent), role(disc), role(ring));
-}
-static void h_face_ring(wasm_exec_env_t e, float r, float x, float y, float w, float h) { if (drawing(e)) fig_face_ring(r, x, y, w, h); }
-/// The palettes of the app's watch face (fig_face_palette).
-static int h_face_palette(wasm_exec_env_t e, const int32_t *c, int bytes)
-{
-    if (!drawing(e)) return 0;
-    fig_color_t v[8];
-    int n = bytes / 4 > 8 ? 8 : bytes / 4;
-    for (int i = 0; i < n; i++) v[i] = role(c[i]);
-    return fig_face_palette(v, n);
-}
 static void h_wedge(wasm_exec_env_t e, float x, float y, float r, float d0, float d1, int c, float a)
 {
     if (!drawing(e) || !num_ok(x) || !num_ok(y) || !num_ok(r) || !num_ok(d0) || !num_ok(d1) || d1 <= d0 || r <= 0) return;
@@ -306,18 +290,6 @@ static int h_clock(wasm_exec_env_t e)
     struct tm tm;
     localtime_r(&t, &tm);
     return tm.tm_hour * 3600 + tm.tm_min * 60 + tm.tm_sec;
-}
-/// The same in milliseconds, for a hand that sweeps. The clock counts whole seconds: where one starts is learnt from
-/// fig_now() as they pass (right from the first that does).
-static int h_clock_ms(wasm_exec_env_t e)
-{
-    const int s = h_clock(e);
-    if (s < 0) return -1;
-    static double start = 1e9;                        // fig_now() where second 0 would have started
-    const double x = fig_now() - s;
-    if (x < start || x > start + 1.05) start = x;   // (set, or past midnight: from here)
-    else if (x > start + 0.999) start = x - 0.999;
-    return s * 1000 + (int)((x - start) * 1000);
 }
 static void h_wake_at(wasm_exec_env_t e, double t) { slot_t *s = slot_of(e); if (s) fig_wake_at(&s->app, t != t ? -1 : t); }
 static void h_keep_on(wasm_exec_env_t e, int on) { slot_t *s = slot_of(e); if (s) fig_screen_keep_on(&s->app, on != 0); }
@@ -602,6 +574,22 @@ static int h_imu_get(wasm_exec_env_t e, float *out, int cap)
     return 1;
 }
 static void h_vibrate(wasm_exec_env_t e, int ms, float strength) { if (!late(e) && strength == strength) fig_vibrate(ms, strength); }
+static int notification_copy(wasm_exec_env_t e, const char *value, char *out, int cap)
+{
+    if (!slot_of(e) || !value || cap <= 0) return -1;
+    int n = (int)strlen(value), copy = n < cap - 1 ? n : cap - 1;
+    memcpy(out, value, (size_t)copy); out[copy] = 0;
+    return n;
+}
+static int h_notification_source(wasm_exec_env_t e) { slot_t *s = slot_of(e); return s ? (int)s->noteSource : 0; }
+static int h_notification_id(wasm_exec_env_t e) { slot_t *s = slot_of(e); return s ? (int)s->noteId : 0; }
+static int h_notification_time(wasm_exec_env_t e) { slot_t *s = slot_of(e); return s ? (int)s->noteTime : 0; }
+static int h_notification_source_name(wasm_exec_env_t e, char *out, int cap)
+{ slot_t *s = slot_of(e); return s ? notification_copy(e, s->noteSourceName, out, cap) : -1; }
+static int h_notification_title(wasm_exec_env_t e, char *out, int cap)
+{ slot_t *s = slot_of(e); return s ? notification_copy(e, s->noteTitle, out, cap) : -1; }
+static int h_notification_text(wasm_exec_env_t e, char *out, int cap)
+{ slot_t *s = slot_of(e); return s ? notification_copy(e, s->noteText, out, cap) : -1; }
 // ----- imports: its data -----
 static bool key_from(char k[FSTORE_KEY], const char *s, int n)
 {
@@ -662,10 +650,6 @@ static const NativeSymbol NATIVES[] = {
     { "arc", (void *)h_arc, "(ffffffif)", NULL },
     { "line", (void *)h_line, "(fffffif)", NULL },
     { "text", (void *)h_text, "(i*~ffiif)f", NULL },
-    { "text_arc", (void *)h_text_arc, "(i*~ffif)", NULL },
-    { "face_slot", (void *)h_face_slot, "(ifff*~iii)i", NULL },
-    { "face_palette", (void *)h_face_palette, "(*~)i", NULL },
-    { "face_ring", (void *)h_face_ring, "(fffff)", NULL },
     { "text_width", (void *)h_text_width, "(i*~)f", NULL },
     { "text_box", (void *)h_text_box, "(i*~fffiiif)f", NULL },
     { "list", (void *)h_list, "(*~i)", NULL },
@@ -674,7 +658,6 @@ static const NativeSymbol NATIVES[] = {
     { "display_size", (void *)h_display_size, "()i", NULL },
     { "now", (void *)h_now, "()F", NULL },
     { "clock", (void *)h_clock, "()i", NULL },
-    { "clock_ms", (void *)h_clock_ms, "()i", NULL },
     { "wake_at", (void *)h_wake_at, "(F)", NULL },
     { "keep_on", (void *)h_keep_on, "(i)", NULL },
     { "close", (void *)h_close, "()", NULL },
@@ -725,6 +708,12 @@ static const NativeSymbol NATIVES[] = {
     { "menu_row", (void *)h_menu_row, "(*~*~i)", NULL },
     { "imu_stop", (void *)h_imu_stop, "()", NULL },
     { "imu_get", (void *)h_imu_get, "(*~)i", NULL },
+    { "notification_source", (void *)h_notification_source, "()i", NULL },
+    { "notification_id", (void *)h_notification_id, "()i", NULL },
+    { "notification_time", (void *)h_notification_time, "()i", NULL },
+    { "notification_source_name", (void *)h_notification_source_name, "(*~)i", NULL },
+    { "notification_title", (void *)h_notification_title, "(*~)i", NULL },
+    { "notification_text", (void *)h_notification_text, "(*~)i", NULL },
 };
 #define NNATIVES ((int)(sizeof NATIVES / sizeof NATIVES[0]))
 
@@ -804,7 +793,7 @@ static const char *manifest_read(const uint8_t *b, uint32_t n, manifest_t *m)
         i = end;
     }
     if (!sec) return "it has no figOS manifest (FIG_APP in figos_app.h)";
-    char abi[8] = "", seed[16] = "", icon[24] = "";
+    char abi[8] = "", seed[16] = "", icon[24] = "", notifications[128] = "", priority[12] = "";
     for (uint32_t p = 0; p < secn;) {
         uint32_t q = p;
         while (q < secn && sec[q] != '\n') q++;
@@ -818,6 +807,8 @@ static const char *manifest_read(const uint8_t *b, uint32_t n, manifest_t *m)
             else if (kn == 4 && !memcmp(l, "name", 4)) { dst = m->name; cap = sizeof m->name; }
             else if (kn == 4 && !memcmp(l, "seed", 4)) { dst = seed; cap = sizeof seed; }
             else if (kn == 4 && !memcmp(l, "icon", 4)) { dst = icon; cap = sizeof icon; }
+            else if (kn == 13 && !memcmp(l, "notifications", 13)) { dst = notifications; cap = sizeof notifications; }
+            else if (kn == 21 && !memcmp(l, "notification_priority", 21)) { dst = priority; cap = sizeof priority; }
             if (dst) { if (vn >= cap) return "a manifest field is too long"; memcpy(dst, eq + 1, vn); dst[vn] = 0; }
         }
         p = q + 1;
@@ -832,6 +823,24 @@ static const char *manifest_read(const uint8_t *b, uint32_t n, manifest_t *m)
     m->seed = (uint32_t)sv;
     m->icon = FIG_ICON_APPS;
     for (int k = 0; k < NICONS; k++) if (!strcmp(icon, ICONS[k].name)) m->icon = (int16_t)ICONS[k].icon;
+    m->notification_sources = 0;
+    if (notifications[0]) {
+        if (!strcmp(notifications, "all")) m->notification_sources = FIG_NOTIFY_SOURCE_ALL;
+        else {
+            char list[sizeof notifications]; snprintf(list, sizeof list, "%s", notifications);
+            char *save = NULL;
+            for (char *token = strtok_r(list, ",", &save); token; token = strtok_r(NULL, ",", &save)) {
+                uint32_t bit = fig_notification_source_from_name(token);
+                if (!bit || bit == FIG_NOTIFY_SOURCE_ALL || (m->notification_sources & bit)) return "notifications must be all or a comma-separated list of known sources";
+                m->notification_sources |= bit;
+            }
+        }
+    }
+    if (priority[0]) {
+        char *pe = NULL; long pv = strtol(priority, &pe, 10);
+        if (*pe || pv < -100 || pv > 100) return "notification_priority must be between -100 and 100";
+        m->notification_priority = (int8_t)pv;
+    }
     return NULL;
 }
 
@@ -1023,6 +1032,19 @@ static bool t_comp(slot_t *s, fig_comp_data_t *d)
     return true;
 }
 static void t_open(slot_t *s) { fig_nav_push(&s->scr, FIG_ENTER_PUSH); }
+static void t_notification(slot_t *s, const fig_notification_t *n)
+{
+    if (!s || !n || !load(s)) return;
+    s->noteSource = n->source;
+    s->noteId = n->id;
+    s->noteTime = n->time;
+    snprintf(s->noteSourceName, sizeof s->noteSourceName, "%s", n->source_name ? n->source_name : "");
+    snprintf(s->noteTitle, sizeof s->noteTitle, "%s", n->title ? n->title : "");
+    snprintf(s->noteText, sizeof s->noteText, "%s", n->text ? n->text : "");
+    uint32_t args[1] = { n->source };
+    call(s, X_NOTIFICATION, 1, args);
+    s->noteSource = 0; s->noteSourceName[0] = s->noteTitle[0] = s->noteText[0] = 0;
+}
 static void t_frame(slot_t *s, float dt)
 {
     if (s->trapped || s->closeReq) {                 // close it here, on the frame loop (never inside a draw)
@@ -1065,21 +1087,20 @@ static void t_frame(slot_t *s, float dt)
     static const char *ea##k(int *i, bool *t) { return t_edge_action(&S[k], i, t); } \
     static void et##k(void) { t_edge_tap(&S[k]); } \
     static void o##k(void) { t_open(&S[k]); } \
+    static void nn##k(const fig_notification_t *n) { t_notification(&S[k], n); } \
     static void f##k(float dt) { t_frame(&S[k], dt); } \
     static bool g##k(fig_comp_type_t t, fig_comp_data_t *d) { (void)t; return t_comp(&S[k], d); } \
     static bool fd##k(const fig_xf_t *f, float a) { return t_face_draw(&S[k], X_FACE_DRAW, f, a); } \
-    static bool fa##k(const fig_xf_t *f, float a) { return t_face_draw(&S[k], X_FACE_AOD, f, a); } \
-    static bool fm##k(const fig_xf_t *f, float a) { return t_face_draw(&S[k], X_FACE_MOVING, f, a); }
+    static bool fa##k(const fig_xf_t *f, float a) { return t_face_draw(&S[k], X_FACE_AOD, f, a); }
 T(0) T(1) T(2) T(3) T(4) T(5) T(6) T(7) T(8) T(9) T(10) T(11) T(12) T(13) T(14) T(15)
 T(16) T(17) T(18) T(19) T(20) T(21) T(22) T(23) T(24) T(25) T(26) T(27) T(28) T(29) T(30) T(31)
 _Static_assert(FIG_WASM_MAX == 32, "one T(k) and R(k) a slot");
-#define R(k) { e##k, st##k, d##k, ta##k, p##k, dr##k, tp##k, ea##k, et##k, o##k, f##k, g##k, fd##k, fa##k, fm##k }
+#define R(k) { e##k, st##k, d##k, ta##k, p##k, dr##k, tp##k, ea##k, et##k, o##k, nn##k, f##k, g##k, fd##k, fa##k }
 static const struct {
     void (*enter)(void); void (*step)(float); void (*draw)(const fig_xf_t *, float); void (*tap)(float, float);
     void (*press)(float, float, bool); bool (*drag)(int, int, float, float, float); bool (*top_press)(void);
-    const char *(*edge_action)(int *, bool *); void (*edge_tap)(void); void (*open)(void); void (*frame)(float);
+    const char *(*edge_action)(int *, bool *); void (*edge_tap)(void); void (*open)(void); void (*notification)(const fig_notification_t *); void (*frame)(float);
     bool (*comp)(fig_comp_type_t, fig_comp_data_t *); bool (*face_draw)(const fig_xf_t *, float); bool (*face_aod)(const fig_xf_t *, float);
-    bool (*face_moving)(const fig_xf_t *, float);
 } TR[FIG_WASM_MAX] = {
     R(0), R(1), R(2), R(3), R(4), R(5), R(6), R(7), R(8), R(9), R(10), R(11), R(12), R(13), R(14), R(15),
     R(16), R(17), R(18), R(19), R(20), R(21), R(22), R(23), R(24), R(25), R(26), R(27), R(28), R(29), R(30), R(31),
@@ -1091,14 +1112,14 @@ static void face_fill(slot_t *s)
     int k = (int)(s - S);
     s->app.face_draw = s->m.face ? TR[k].face_draw : NULL;
     s->app.face_aod = s->m.face ? TR[k].face_aod : NULL;             // (false without the export: known only once loaded)
-    s->app.face_moving = s->m.face ? TR[k].face_moving : NULL;       // (the same)
     s->app.on_open = s->m.face == 2 ? NULL : TR[k].open;
 }
 static void slot_fill(slot_t *s)
 {
     int k = (int)(s - S);
     s->app = (fig_app_t){ .id = s->m.id, .name = s->m.name, .icon = s->m.icon, .seed = s->m.seed,
-                          .on_frame = TR[k].frame };
+                          .on_frame = TR[k].frame, .on_notification = TR[k].notification,
+                          .notification_sources = s->m.notification_sources, .notification_priority = s->m.notification_priority };
     face_fill(s);
     s->scr = (fig_screen_t){ .name = s->m.id, .app = &s->app, .enter = TR[k].enter, .step = TR[k].step, .draw = TR[k].draw,
                              .tap = TR[k].tap, .press = TR[k].press, .drag = TR[k].drag, .top_press = TR[k].top_press,
@@ -1124,8 +1145,9 @@ static bool manifest_get(const char *key, manifest_t *m)
 {
     memset(m, 0, sizeof *m);
     int n = fstore_get(store(), OWNER, key, m, sizeof *m);
-    if ((n != (int)sizeof *m && n != (int)MANIFEST_V0) || m->magic != MAGIC) return false;
+    if ((n != (int)sizeof *m && n != (int)MANIFEST_V1 && n != (int)MANIFEST_V0) || m->magic != MAGIC) return false;
     if (n == (int)MANIFEST_V0) m->version = 0;
+    if (n != (int)sizeof *m) { m->notification_sources = 0; m->notification_priority = 0; }
     return true;
 }
 
@@ -1479,6 +1501,7 @@ const char *fig__wasm_install(const uint8_t *bytes, uint32_t size, uint32_t vers
     // installed: the old version's chunks go, the slot takes the new one
     if (old) {
         manifest_t was = old->m;
+        uint32_t keptNotificationAccess = fig_notification_access(&old->app) & m.notification_sources;
         if (fig_nav_on_stack(&old->scr)) fig_nav_home();
         unload(old);
         int on = nchunks(was.size);
@@ -1490,6 +1513,8 @@ const char *fig__wasm_install(const uint8_t *bytes, uint32_t size, uint32_t vers
         face_fill(old);
         old->app.name = old->m.name; old->app.icon = old->m.icon; old->app.seed = old->m.seed;
         art_set(old, bytes, size);
+        old->app.notification_sources = old->m.notification_sources; old->app.notification_priority = old->m.notification_priority;
+        fig_notification_access_set(&old->app, keptNotificationAccess);
         ESP_LOGI(TAG, "%s: updated (%lu bytes, v%lu)", m.id, (unsigned long)size, (unsigned long)version);
         if (m.bg) { if (fig_nav_on_stack(&old->scr)) old->loadReq = true; else load_room(old); }
         return NULL;
@@ -1520,7 +1545,6 @@ const char *fig__wasm_uninstall(const char *id)
     char ns[16];
     fig__settings_ns(s->m.id, ns);
     if (fig_store_clear(&s->app) != FIG_OK || !settings_erase_namespace(ns)) return "its data couldn't be removed from flash";
-    fig__face_forget(&s->app);
     // and what the user allowed it: the slot's next app, or another of this id, asks for itself
     for (int k = 0; k < FIG_PERM_KINDS; k++)
         if (fig_permission(&s->app, (fig_perm_kind_t)k) != FIG_PERM_ASK) fig__perm_set(&s->app, (fig_perm_kind_t)k, FIG_PERM_ASK);
@@ -1528,6 +1552,7 @@ const char *fig__wasm_uninstall(const char *id)
     mkey(mk, s->m.id);
     fstore_op_t op = { FSTORE_DEL, mk, NULL, 0 };
     if (fstore_commit(st, OWNER, OWNER_QUOTA, &op, 1) != FIG_OK) return "it couldn't be removed from flash";
+    fig_notification_access_forget(&s->app);
     // gone from the list from here (a cut now: the sweep removes the chunks at the next boot)
     if (CUT(CUT_UNLIST)) return "(test) the power was cut";
     fig__app_unregister(&s->app);
@@ -1538,7 +1563,7 @@ const char *fig__wasm_uninstall(const char *id)
     // the slot is free; its app record keeps valid strings and no callbacks (anything that still holds it reads a
     // dead app, never NULL), until a new install takes the slot
     s->used = false; s->damaged = false; s->trapped = false; s->closeReq = false; s->loadReq = false;
-    s->app.on_frame = NULL; s->app.on_open = NULL; s->app.face_draw = s->app.face_aod = s->app.face_moving = NULL;
+    s->app.on_frame = NULL; s->app.on_open = NULL; s->app.face_draw = s->app.face_aod = NULL;
     art_set(s, NULL, 0);
     return NULL;
 }

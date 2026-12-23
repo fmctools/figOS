@@ -12,6 +12,9 @@
 #include "fig_clock.h"
 #include "esp_heap_caps.h"
 #include "fig_notify.h"
+#include "fig_wasm.h"
+#include "fig_notifications.h"
+#include "secret.h"
 #include "fig_device.h"
 #include "figos.h"
 #include "fig_list_detail.h"
@@ -34,6 +37,124 @@ static rec_t *recs;                  // FIG_NOTES_MAX, PSRAM; recs[0] the newest
 static int nrecs, unread;
 static uint32_t nextId = 1, version;
 
+// ----- notification-source names and per-app grants -----
+
+typedef struct { uint32_t bit; const char *token, *label; } source_t;
+static const source_t SOURCES[] = {
+    { FIG_NOTIFY_SOURCE_MESSAGES,  "messages",  "Messages" },
+    { FIG_NOTIFY_SOURCE_WHATSAPP,  "whatsapp",  "WhatsApp" },
+    { FIG_NOTIFY_SOURCE_TELEGRAM,  "telegram",  "Telegram" },
+    { FIG_NOTIFY_SOURCE_MESSENGER, "messenger", "Messenger" },
+    { FIG_NOTIFY_SOURCE_FACEBOOK,  "facebook",  "Facebook" },
+    { FIG_NOTIFY_SOURCE_INSTAGRAM, "instagram", "Instagram" },
+    { FIG_NOTIFY_SOURCE_DISCORD,   "discord",   "Discord" },
+    { FIG_NOTIFY_SOURCE_GMAIL,     "gmail",     "Gmail" },
+    { FIG_NOTIFY_SOURCE_OUTLOOK,   "outlook",   "Outlook" },
+    { FIG_NOTIFY_SOURCE_PHONE,     "phone",     "Phone" },
+    { FIG_NOTIFY_SOURCE_OTHER,     "other",     "Other apps" },
+};
+#define NSOURCES (sizeof SOURCES / sizeof SOURCES[0])
+
+typedef struct { const fig_app_t *app; uint32_t mask; bool loaded; } access_t;
+static access_t accessCache[FIG_APPS_MAX];
+
+uint32_t fig_notification_source_from_name(const char *name)
+{
+    if (!name) return 0;
+    if (!strcmp(name, "all")) return FIG_NOTIFY_SOURCE_ALL;
+    for (unsigned i = 0; i < NSOURCES; i++) if (!strcmp(name, SOURCES[i].token)) return SOURCES[i].bit;
+    return 0;
+}
+uint32_t fig_notification_source_at(unsigned index) { return index < NSOURCES ? SOURCES[index].bit : 0; }
+const char *fig_notification_source_name(uint32_t source)
+{
+    for (unsigned i = 0; i < NSOURCES; i++) if (SOURCES[i].bit == source) return SOURCES[i].label;
+    return "Other apps";
+}
+static void access_key(const fig_app_t *app, char key[16])
+{
+    uint32_t h = 2166136261u;
+    const char *id = app && app->id ? app->id : "";
+    for (const unsigned char *c = (const unsigned char *)id; *c; c++) h = (h ^ *c) * 16777619u;
+    snprintf(key, 16, "na%08x", (unsigned)h);
+}
+static access_t *access_slot(const fig_app_t *app, bool create)
+{
+    access_t *empty = NULL;
+    for (unsigned i = 0; i < FIG_APPS_MAX; i++) {
+        if (accessCache[i].app == app) return &accessCache[i];
+        if (!accessCache[i].app && !empty) empty = &accessCache[i];
+    }
+    if (!create || !empty) return NULL;
+    empty->app = app;
+    return empty;
+}
+uint32_t fig_notification_access(const fig_app_t *app)
+{
+    if (!app || !app->id) return 0;
+    access_t *slot = access_slot(app, true);
+    if (!slot) return 0;
+    if (!slot->loaded) {
+        char key[16]; uint32_t mask = 0;
+        access_key(app, key);
+        if (secret_get(key, &mask, sizeof mask) == (int)sizeof mask) slot->mask = mask;
+        slot->loaded = true;
+    }
+    return slot->mask & app->notification_sources;
+}
+void fig_notification_access_set(const fig_app_t *app, uint32_t allowed_sources)
+{
+    if (!app || !app->id) return;
+    allowed_sources &= app->notification_sources;
+    char key[16]; access_key(app, key);
+    bool ok = allowed_sources ? secret_set(key, &allowed_sources, sizeof allowed_sources) : secret_erase(key);
+    if (!ok) { printf("@APP notifications %s: couldn't save access\n", app->id); return; }
+    access_t *slot = access_slot(app, true);
+    if (slot) { slot->mask = allowed_sources; slot->loaded = true; }
+    printf("@APP notifications %s: 0x%03lx allowed\n", app->id, (unsigned long)allowed_sources);
+}
+void fig_notification_access_forget(const fig_app_t *app)
+{
+    if (!app || !app->id) return;
+    char key[16]; access_key(app, key); secret_erase(key);
+    access_t *slot = access_slot(app, false);
+    if (slot) memset(slot, 0, sizeof *slot);
+}
+static const fig_app_t *notification_handler(uint32_t source)
+{
+    const fig_app_t *best = NULL;
+    for (int i = 0; i < fig_app_count(); i++) {
+        const fig_app_t *candidate = fig_app_at(i);
+        if (!candidate || !(candidate->notification_sources & source) ||
+            !(fig_notification_access(candidate) & source) || (!candidate->on_open && !candidate->on_notification)) continue;
+        if (!best || candidate->notification_priority > best->notification_priority) best = candidate;
+    }
+    return best;
+}
+static bool route_notification(const fig_app_t *sourceApp, const char *title, const char *text, uint32_t id, time_t wall)
+{
+    // Notifications without a phone-source descriptor (including OS/system notifications) belong to Other apps.
+    // This lets an app that requested all/other handle them too, while a subset request stays narrowly scoped.
+    uint32_t source = sourceApp ? sourceApp->notification_source : 0;
+    if (!source) source = FIG_NOTIFY_SOURCE_OTHER;
+    const fig_app_t *target = notification_handler(source);
+    if (!target) return false;
+    fig_notification_t notification = {
+        .source = source,
+        .source_name = fig_notification_source_name(source),
+        .title = title ? title : "",
+        .text = text ? text : "",
+        .id = id,
+        .time = wall > 1700000000 ? (uint32_t)wall : 0,
+    };
+    printf("@APP notification route source=%s app=%s priority=%d id=%lu time=%lu from=\"%s\"\n", notification.source_name,
+           target->id, (int)target->notification_priority, (unsigned long)notification.id, (unsigned long)notification.time,
+           notification.title);
+    if (target->on_open) target->on_open();
+    if (target->on_notification) target->on_notification(&notification);
+    return true;
+}
+
 static void keep(const fig_app_t *app, const char *title, const char *text, void (*tap)(void *), void *ctx, const void *data, int n)
 {
     if (!recs) recs = heap_caps_calloc(FIG_NOTES_MAX, sizeof(rec_t), MALLOC_CAP_SPIRAM);
@@ -48,6 +169,11 @@ static void keep(const fig_app_t *app, const char *title, const char *text, void
     r->tap = tap; r->ctx = ctx;
     if (data && n > 0) { r->hasData = true; memcpy(r->data, data, n > 32 ? 32 : n); }
     nrecs++; unread++; version++;
+}
+
+void fig_note_set_time(time_t wall)
+{
+    if (recs && nrecs && wall > 1700000000) recs[0].n.wall = wall;
 }
 
 void fig_note_keep(const fig_app_t *app, const char *title, const char *text, time_t wall)
@@ -105,21 +231,26 @@ static void read_note(const fig_note_t *n)
     if (fig_nav_top() != &READ) fig_nav_push(&READ, FIG_ENTER_PUSH);
 }
 
-static void run_tap(const fig_app_t *app, void (*tap)(void *), void *arg)
+static void run_tap(const fig_app_t *app, void (*tap)(void *), void *arg, const char *title, const char *text,
+                    uint32_t id, time_t wall)
 {
-    if (tap) tap(arg);
-    else if (app && app->on_open) app->on_open();
+    if (tap) { tap(arg); return; }                 // an explicit per-notification action always wins
+    if (route_notification(app, title, text, id, wall)) return;
+    if (app && app->on_open) app->on_open();       // the source app's normal behaviour when no handler is granted
 }
 
 void fig_note_open(int i)
 {
     if (i < 0 || i >= nrecs) return;
-    if (!recs[i].tap && !(recs[i].n.app && recs[i].n.app->on_open)) { read_note(&recs[i].n); return; }
+    // with nothing to run it is read whole, unless an app was granted this source
+    const fig_app_t *from = recs[i].n.app;
+    uint32_t source = from && from->notification_source ? from->notification_source : FIG_NOTIFY_SOURCE_OTHER;
+    if (!recs[i].tap && !(from && from->on_open) && !notification_handler(source)) { read_note(&recs[i].n); return; }
     rec_t r = recs[i];                                         // a copy: the tap may notify again
     static uint8_t data[32];                                   // the data the tap is handed lives here meanwhile
     memcpy(data, r.data, sizeof data);
     fig_note_dismiss(i);
-    run_tap(r.n.app, r.tap, r.hasData ? data : r.ctx);
+    run_tap(r.n.app, r.tap, r.hasData ? data : r.ctx, r.n.title, r.n.text, r.n.id, r.n.wall);
 }
 
 void fig_note_when(const fig_note_t *n, char *out, int len)
@@ -228,7 +359,7 @@ bool fig_notify_touch(bool on, float x, float y)
         hide(); fig_sfx(FIG_SFX_CLICK);
         int i = fig_note_find(N.id);
         if (i >= 0) fig_note_open(i);
-        else if (N.app && N.app->on_open) N.app->on_open();    // already cleared from the list: its app
+        else if (!route_notification(N.app, N.title, N.text, N.id, 0) && N.app && N.app->on_open) N.app->on_open();    // already cleared from the list: route or source app
     }
     return true;
 }

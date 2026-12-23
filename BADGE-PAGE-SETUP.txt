@@ -1,0 +1,20 @@
+figOS widget pages
+==================
+
+Settings > Apps > (app) > Widget
+
+  Add      puts the app's widget after the last page
+  Remove   takes its page away
+  Replace  lists the widgets already placed; tap one to put this app there
+
+There is no page limit. Only apps that have a widget (Timer, Weather,
+Pomodoro) get this option.
+
+The "Add a widget" page at the end of the pages comes from zip 3.
+
+INSTALL (in this order)
+  1-quick-reply.zip, 2-widget-pages.zip, 3-add-widget-page.zip
+
+Unzip each into the figOS folder with "unzip -o", then rebuild:
+
+  bin/figos sim --profile cmf-watch-pro-2

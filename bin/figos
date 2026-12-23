@@ -27,7 +27,7 @@ project's apps/ and figOS's apps/.
         adds its own network client), so apps reach the network. --link: figOS Link on real sockets and DNS-SD: the
         simulator is a device on the LAN that host apps pair with (its secret store: ~/.figos/sim/APP/secret.txt).
   figos dev [--target sim|board] COMMAND...
-        one command to the running simulator (or the board): tap X Y, drag X0 Y0 X1 Y1 S, swipe up|down|left|right|back,
+        one command to the running simulator (or the board): phone-notify APP TITLE|TEXT, tap X Y, drag X0 Y0 X1 Y1 S, swipe up|down|left|right|back,
         press top|bottom, button top|bottom down|up, wait S, open APP, home, shot NAME, film NAME N [EVERY],
         record DIR, record stop, info, log [N], budgets, expect screen|app|text|no-text|dialog|no-dialog|still …;
         and: gif NAME SECONDS (record, then a GIF). The simulator's socket is one per checkout ($TMPDIR/figos-HASH.sock;
@@ -655,6 +655,25 @@ def board_send(words):
 def dev(args):
     target = arg(args, '--target', 'sim')
     if not args: die('usage: figos dev [--target sim|board] COMMAND ...')
+    if args[0] == 'phone-notify':
+        if target != 'sim': die('phone-notify is currently supported by the Linux/macOS simulator only')
+        if len(args) < 3:
+            die('usage: bin/figos dev phone-notify APP "SENDER|MESSAGE"')
+        names = {
+            'messages': 'phone_messages', 'sms': 'phone_messages',
+            'whatsapp': 'phone_whatsapp', 'telegram': 'phone_telegram',
+            'messenger': 'phone_messenger', 'facebook': 'phone_facebook',
+            'instagram': 'phone_instagram', 'discord': 'phone_discord',
+            'gmail': 'phone_gmail', 'outlook': 'phone_outlook',
+            'phone': 'phone_call', 'calls': 'phone_call', 'other': 'phone_other'
+        }
+        app = names.get(args[1].lower())
+        if not app: die('unknown phone app; use: ' + ', '.join(names))
+        payload = ' '.join(args[2:])
+        try: reply = sim_send(f'notify {app} {payload}')
+        except RuntimeError as e: die(str(e))
+        print(reply)
+        sys.exit(0 if reply.startswith('ok') else 1)
     if args[0] == 'gif':
         if len(args) < 3: die('usage: figos dev gif NAME SECONDS')
         name, secs = args[1], float(args[2])

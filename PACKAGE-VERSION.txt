@@ -1,0 +1,4 @@
+Package: figOS Badge Page Placement
+Version: 1.0
+Requires: figos-quick-reply.zip notification-access OS/SDK layer
+Contains: Settings app page and home tile ordering source only
