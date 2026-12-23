@@ -329,7 +329,8 @@ countdown) and `stopwatch.time` (a count-up), the OS's `sys.battery` and `sys.da
   `animating()`; a still hero is drawn once: say `fig_comp_changed("<app>.hero")` when its look changes).
 - **A watch face of the app's**: `.face_draw = draw` (`bool draw(const fig_xf_t *f, float a)`, the whole glass): in the
   picker beside the OS's faces; swipes, the long press, the unread dot and the ongoing chip stay the OS's
-  (design/os/face-model.md §9). Its always-on version: `.face_aod`, the same signature. Slots the user fills (up to 3):
+  (design/os/face-model.md §9). Its always-on version: `.face_aod`, the same signature. A ring that moves at every frame:
+  `.face_moving` with `fig_face_ring` (design/os/face-model.md §9). Slots the user fills (up to 3):
   `fig_face_slot(f, a, i, cx, cy, d, "sys.battery", accent, disc, ring)` where each stands this frame; the OS draws the
   value, opens it on a tap and offers Edit in the picker. Numerals round a dial: `fig_text_arc`. Its palettes:
   `int p = fig_face_palette(colours, n)` first in both drawings (a colour each, up to 8; Edit offers them as dots).
@@ -1424,6 +1425,10 @@ FIG_EXPORT(draw) void draw(void)                        // 466 × 466 coordinate
 - Its palettes, for the user to pick one: `int p = fig_face_palette(MAIN, sizeof MAIN)` first in `face_draw` and
   `face_aod`: an array of colours (`FIG_RGB` or roles), up to 8, one that stands for each palette. Edit shows them as a
   row of dots (a swipe, the crown or a tap picks); the answer is the index, and the face draws in its colours.
+- A ring that turns smoothly (`wasm-apps/regulator`'s seconds): draw it in the export `face_moving()` from `fig_clock_ms()`,
+  and call `fig_face_ring(r, x, y, w, h)` in `face_draw`, every time: `face_moving` keeps outside the circle r and in the
+  box, and `face_draw` draws nothing there. While the rest stands still the CMF Watch Pro 2 redraws the ring alone, so
+  change the rest rarely (Regulator's minute hand steps every 5 s). Numerals on it: `fig_text_arc`, at any angle.
 - Its always-on display: export `face_aod()` too (`wasm-apps/dial`). Drawn once a minute with the screen off, its colours
   at 60 %: no seconds, thin or hollow shapes on black. Without it the OS's time and date show there. In a scenario:
   `ambient on`, `shot`, `ambient off`.

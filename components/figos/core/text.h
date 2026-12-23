@@ -19,6 +19,7 @@ void text_flush(void);
 
 /// A layer drawn in panel px (gfx.h), its top-left at (x, y), scaled k; hashed as fig_text_layer_draw_scaled hashes, so a
 /// probe draws nothing. For the icons, which rasterise at the panel's size themselves.
+void text__layer_turned(const fig_text_layer_t *l, float px, float py, float x, float y, float k, float phi, fig_color_t c, float a);   // turned about a point of it, panel px (text.c)
 void text__layer_draw_px(const fig_text_layer_t *l, float x, float y, float k, fig_color_t c, float a);
 
 /// Colour glyphs (emoji) a board supplies for what no font has: has() says whether it has cp; pixels() writes its

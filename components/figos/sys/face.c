@@ -282,6 +282,13 @@ static const fig_app_t *drawn_face(void) { const fig_app_t *a = fig_face_app(); 
 static bool faceDrew;              // its face is what the home shows now (false: the OS's, no slots of which are hidden)
 static const fig_app_t *slotsOf;   // the app whose face is being drawn (fig_face_slot is its)
 static const fig_app_t *palOf;     // the same, its always-on one too (fig_face_palette)
+static struct { int r, box[4]; } ring;   // what the face drawn last moves alone (fig_face_ring; r 0: nothing)
+bool fig__face_ring_only;
+void fig_face_ring(float r, float x, float y, float w, float h)
+{
+    if (!slotsOf || !(r > 0 && r < FIG_REF_C) || !(x >= 0 && y >= 0 && w >= 0 && h >= 0 && x + w <= FIG_REF_W && y + h <= FIG_REF_H)) return;
+    ring.r = (int)r; ring.box[0] = (int)x; ring.box[1] = (int)y; ring.box[2] = (int)ceilf(x + w); ring.box[3] = (int)ceilf(y + h);
+}
 /// The row of the face that shows (−1: an app's with no slots).
 static int shown_row(void) { return faceDrew ? app_row(drawn_face()) : curFace; }
 /// An app's own face through f, or its always-on one (aod); false: it drew none (no time yet, or it can't).
@@ -300,12 +307,22 @@ static bool app_draws(const fig_app_t *ap, bool aod, const fig_xf_t *f, float a)
     }
     fig__set_theme(th);
     const void *b = fig__blame_push(ap);
-    slotsOf = aod ? NULL : ap;                  // (the always-on one has none)
     palOf = ap;
+    if (!aod && fig__face_ring_only) {          // (os.c: the rest is as the panel shows it)
+        ap->face_moving(f, a);
+        palOf = NULL;
+        fig__blame_pop(b);
+        fig__set_theme(NULL);
+        return true;
+    }
+    slotsOf = aod ? NULL : ap;                  // (the always-on one has none)
+    ring.r = 0;
     int row = app_row(ap);
     if (row >= 0) { AF[row - NFACES].hi = 0; AF[row - NFACES].palAsked = false; }
     bool ok = draw(f, a);
-    slotsOf = palOf = NULL;
+    slotsOf = NULL;
+    if (ok && !aod && ap->face_moving && !fig__nav_still_only) ap->face_moving(f, a);
+    palOf = NULL;
     if (!aod && ok && (row = app_row(ap)) >= 0) {        // (an update may have fewer)
         appf_t *F = &AF[row - NFACES];
         F->f.n = F->hi;
@@ -1289,6 +1306,15 @@ void fig__face_ambient_draw(void)
 
 static int shown_entry(void);
 static int offeredIdx(int fi, const int *off, int n) { for (int i = 0; i < n; i++) if (off[i] == fi) return i; return 0; }
+
+bool fig__face_ring(int *r, int box[4])
+{
+    const fig_app_t *fa = drawn_face();
+    if (!SC || !fa || !fa->face_moving || !faceDrew || !ring.r || M.mode != 0 || M.waking || clamp01(M.zoom.value) <= 0.999f || M.editK.value >= 0.001f) return false;
+    if (ongoing_for(shown_row()) >= 0 || (ogSnapOn && fig_spring_moving(&ogScale))) return false;   // its chip stands across the ring's edge
+    *r = ring.r; memcpy(box, ring.box, sizeof ring.box);
+    return true;
+}
 
 void fig__face_draw(const fig_xf_t *f, float a)
 {

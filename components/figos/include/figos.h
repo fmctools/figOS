@@ -100,6 +100,8 @@ typedef struct fig_app {
     /// colours are at 60 % there. NULL or false: the OS's time and
     /// date instead.
     bool (*face_aod)(const fig_xf_t *f, float a);
+    /// The part of face_draw's face that moves at every frame, drawn over it (fig_face_ring says where). NULL: none.
+    bool (*face_moving)(const fig_xf_t *f, float a);
     /// Its icon as rendered artwork (ui/app_icon.h: tools/gen-app-icons.py makes it from an SVG): the launcher, the
     /// notifications, its tile, Settings and the ongoing chip draw it. NULL: draw_icon, else .icon on a disc.
     const fig_app_icon_t *icon_image;

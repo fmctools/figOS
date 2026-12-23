@@ -498,6 +498,23 @@ bool gfx_frame_clip_get(int *x0, int *y0, int *x1, int *y1)
 }
 void gfx_retain(void) { if (fc_on || nreg) retain = true; }
 void gfx_retain_next(void) { keep_next = true; }
+static int ring_r, ring_box[4];          // gfx_ring_next: the next frame's (0: none)
+bool gfx_ring_ok(void) { return board_frames && !GFX_SCALED; }
+void gfx_ring_next(int r, const int box[4]) { keep_next = true; ring_r = r; memcpy(ring_box, box, sizeof ring_box); }
+static void clear_part(int x0, int y, int x1) { memset(fb + (y * FIG_W + x0) * 3, 0, (x1 - x0) * 3); }
+static void dither_part(int x0, int y, int x1) { gfx__dither(fb, x0, y, x1, y + 1); }
+/// What a ring's frame redraws, a row at a time: outside the circle, and the box.
+static void ring_rows(void (*part)(int x0, int y, int x1))
+{
+    const int bx0 = ring_box[0] < 0 ? 0 : ring_box[0], bx1 = ring_box[2] > FIG_W ? FIG_W : ring_box[2];
+    for (int y = 0; y < FIG_H; y++) {
+        const int dy = 2 * y + 1 - FIG_H, q = 4 * ring_r * ring_r - dy * dy;     // (in half pixels, to the row's middle)
+        const int in = q > 0 ? (int)(sqrtf((float)q) / 2) : 0;                   // how far each side of the middle it keeps
+        part(0, y, FIG_W / 2 - in);
+        part(FIG_W / 2 + in, y, FIG_W);
+        if (y >= ring_box[1] && y < ring_box[3] && bx0 < bx1) part(bx0, y, bx1);
+    }
+}
 static void clear_rect(rect_t r);
 /// The frame clip now is one of this retained frame's regions (os.c: a screen's moving parts, .moving_boxes): each is
 /// drawn under its own clip, after this, and gfx_end sends each on its own (the panel keeps what's between them).
@@ -804,12 +821,16 @@ void gfx_begin(void)
     fb = fbs[cur];
     // nothing to clear: the sender zeroed every row it sent, and what this buffer drew is inside what it sent
     keep = keep_next && board_frames; keep_next = false;
-    if (keep) {                                          // the frame before last, brought up to the last
+    static bool ring_was;                                // (between two ring frames only the ring changed, and it's redrawn)
+    if (keep && !(ring_r && ring_was)) {                 // the frame before last, brought up to the last
         for (int y = last_r.y0; y < last_r.y1; y++) {
             size_t o = (y * FIG_W + last_r.x0) * 3;
             memcpy(fb + o, fbs[cur ^ 1] + o, (last_r.x1 - last_r.x0) * 3);
         }
-    } else if (board_frames) clear_rect(drawn[cur]);
+    } else if (board_frames && !keep) clear_rect(drawn[cur]);
+    if (!keep) ring_r = 0;
+    if (ring_r) ring_rows(clear_part);
+    ring_was = ring_r;
     now = (rect_t){ FIG_W, FIG_H, 0, 0 };
     nraw = 0;
     fc_on = retain = false;
@@ -938,7 +959,9 @@ void gfx_end(void)
                        now.x1 > prev.x1 ? now.x1 : prev.x1, now.y1 > prev.y1 ? now.y1 : prev.y1 };
     drawn[cur] = now;
     last_r = r;
-    if (gfx_trunc) gfx__dither(fb, r.x0, r.y0, r.x1, r.y1);
+    if (gfx_trunc && ring_r) ring_rows(dither_part);             // (the rest was, when it was drawn)
+    else if (gfx_trunc) gfx__dither(fb, r.x0, r.y0, r.x1, r.y1);
+    ring_r = 0;
     if (begun < 2) begun++;
     // what the panel will show: stable when it's the frame it showed already (then the next frames are probed first)
     if (tl_commit) { hz = probe_hz; tl_valid = !hz_dirty; }      // (drawn a region at a time: the probe saw all of it)

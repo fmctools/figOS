@@ -32,6 +32,7 @@ static int part;
 // what is drawn outside a screen's own drawing (nav.c draws the screens) is the OS's over them: dialogs, notifications,
 // the gesture tour, the blind
 void host_sem_frame_begin(void) { nbuild = 0; building = true; part = SEM_PART_OVERLAY; }
+void host_sem_frame_keep(void) { building = false; }     // a frame of a ring alone (os.c): the tree stays the last whole one's
 void host_sem_frame_end(void)
 {
     if (!building) return;

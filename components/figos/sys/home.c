@@ -494,7 +494,20 @@ static bool home_top_press(void)
     return true;
 }
 
+/// The face's ring (fig_face_ring) as the screen's moving part: the whole glass, so that os.c looks whether the rest is
+/// still. The face draws it itself (face.c app_draws).
+static void home_moving(const fig_xf_t *f, float a) { (void)f; (void)a; }
+static bool home_moving_box(int b[4])
+{
+    int r;
+    if (P.pos.value != FIG_PAGE_FACE || fig__home_paging() || fig_spring_moving(&P.zoom) || fig_spring_moving(&P.bounce) || P.zoom.value < 1 ||
+        P.pindA.value > 0.004f || !gfx_ring_ok() || !fig__face_ring(&r, b)) return false;
+    b[0] = b[1] = 0; b[2] = FIG_REF_W; b[3] = FIG_REF_H;
+    return true;
+}
+
 const fig_screen_t FIG_SCREEN_FACE = { .name = "face", .time = true, .time_alpha = home_time_alpha, .enter = home_enter,
-                                       .step = home_step, .draw = home_draw, .press = home_press, .tap = home_tap,
+                                       .step = home_step, .draw = home_draw, .draw_moving = home_moving, .moving_box = home_moving_box,
+                                       .press = home_press, .tap = home_tap,
                                        .drag = home_drag, .swipe = FIG_SWIPE_CONTENT, .top_press = home_top_press, .rotary = home_rotary,
                                        .edge_action = fig__face_edge, .edge_tap = fig__face_edge_tap };
