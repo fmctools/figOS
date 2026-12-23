@@ -579,6 +579,7 @@ void wp2_input_poll(uint32_t timeout_ms)
         case WP2_CROWN: in.crown += ev.delta; in.knob += in.crown / KNOB_DIV; in.crown %= KNOB_DIV; break;
         case WP2_BUTTON: in.button_until = wp2_millis() + BUTTON_HOLD_MS; break;
         case WP2_COVER: { extern void fig__lock_now(void); fig__lock_now(); } break;
+        case WP2_REPAINT: gfx_invalidate(); break;
         case WP2_PAUSE: in.paused = true; in.cancel = in.on; in.qn = 0; in.on = false; wp2_pauses++; rtw_pauses++; break;
         // the stock drew over the panel meanwhile (or LVGL refreshed the view): every pixel again, nothing kept
         // the panel on again: a raise of the wrist (with the AOD on, figOS wakes as the AOD ends), a tap or the button

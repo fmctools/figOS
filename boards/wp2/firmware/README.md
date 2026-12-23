@@ -83,6 +83,9 @@ repository is Apache-2.0 (NOTICE).
   `0x380484E1`, set at "ota app start" and kept until the reboot), pauses it: the motor off, queued input dropped, PAUSE
   then RESUME (figOS repaints everything); paused, its thread waits in `wp2_event` and draws nothing. Screen-off pauses frames; with the AOD setting on the stub keeps SUSPEND
   from the image and figOS draws its ambient face.
+- **Repaint.** figOS sends only what changed, so it must know when the panel lost its picture: when the panel comes on
+  (after WAKE: ~165 ms in the emulator, no frame is taken before) or the view gets the focus back, the stock resumes LVGL,
+  which draws the view black. The view's message `0xC` or FOCUS then pauses LVGL again and has figOS send every pixel.
 - **Sound.** The speaker and the mic are the stock's audio_track and audio_record at 16 kHz (`shell/src/audio.rs`, ported
   from cmf-watch-sdk's loader): every stock audio call runs on the UI tick, figOS's thread only copies samples into a
   6 KiB ring (out) and from an 8 KiB one (in), in `wp2_input_poll`, which waits 10 ms at most while sound plays or the
