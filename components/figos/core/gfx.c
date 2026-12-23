@@ -1076,6 +1076,32 @@ void gfx_cov_row(int x, int y, const uint8_t *cov, int n, uint32_t rgb, int alph
     gfx__cov_px(fb + (y * FIG_W + x) * 3, cov, n, rgb, alpha);
 }
 
+bool (*gfx_hw_cov)(uint8_t *px, int w, int h, const uint8_t *cov, uint32_t rgb, int alpha);
+#ifdef GFX_HW_COV_SELFTEST   // the host plays the board: the bench's frame hashes must stay what they are without it
+static bool cov_selftest(uint8_t *px, int w, int h, const uint8_t *cov, uint32_t rgb, int alpha)
+{
+    for (int j = 0; j < h; j++) gfx__cov_px(px + j * FIG_W * 3, cov + j * w, w, rgb, alpha);
+    return true;
+}
+__attribute__((constructor)) static void cov_selftest_on(void) { gfx_hw_cov = cov_selftest; }
+#endif
+
+void gfx_cov_rect(int x, int y, const uint8_t *cov, int w, int h, uint32_t rgb, int alpha)
+{
+    // the board's blend takes a mask whose rows are w apart: so only one uncut across (rows may be cut), and large
+    // enough to pay for the call
+    if (gfx_hw_cov && !probing && alpha > 0 && x >= 0 && x + w <= FIG_W && (!fc_on || (x >= fc.x0 && x + w <= fc.x1))) {
+        int y0 = y < cov_y0 ? cov_y0 : y, y1 = y + h > cov_y1 ? cov_y1 : y + h;
+        if (fc_on) { if (y0 < fc.y0) y0 = fc.y0; if (y1 > fc.y1) y1 = fc.y1; }
+        if (y1 > y0 && w * (y1 - y0) >= GFX_HW_COV_MIN
+            && gfx_hw_cov(fb + (y0 * FIG_W + x) * 3, w, y1 - y0, cov + (y0 - y) * w, rgb, alpha > 256 ? 256 : alpha)) {
+            if (lsnap_on) lsnap_mark(x, y0, x + w, y1);
+            return;
+        }
+    }
+    for (int j = 0; j < h; j++) gfx_cov_row(x, y + j, cov + j * w, w, rgb, alpha);
+}
+
 void gfx_rgba_row(int x, int y, const uint8_t *px, int n, int alpha)
 {
     if (probing) { hz_dirty = true; return; }     // (text.c hashes the string before it gets here)

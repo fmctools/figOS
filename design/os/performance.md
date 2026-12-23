@@ -378,10 +378,16 @@ colour at an alpha, 280 for a mask of edges, 156 for the text-like one (they ski
 The engine's pixels differ from the loops' by at most 2 levels of 255 (rounding), every row the same. Under about
 24 × 24 and 120 × 8 the two are level (the clock's 1 ms over 50 passes can't part them).
 
-So a blend is the CPU's cost, and the engine takes it for one rectangle a call. Not routed yet: the renderer blends by
-spans (a rounded rectangle's rows, a glyph's rows), and what share of a frame is large translucent rectangles and whole
-A8 layers (`fig_layer`, a dim, a screen fading) is not measured. Its pixels aren't the loops': goldens and the
-"differs from the full re-render" check would need a tolerance or the engine's maths on the host.
+So a blend is the CPU's cost, and the engine takes it for one rectangle a call. Routed so far: a cached text layer
+drawn at its own size and uncut across, 3,000 px or more (`gfx_cov_rect` → `gfx_hw_cov`, the watch's `de_cov`): one
+call a layer in place of its rows' loop. It is on at boot though not yet measured in real frames (the engine has only
+been timed with the screen still, never while the composer sends a frame), so it has a guard: the setting `de.try`
+counts the boots that used it and did not stay up 5 minutes, and after two it stays off (the console's `de on|off`;
+`de` counts the layers, pixels and refusals). Off in safe mode. On the host the bench's 49,607 frames keep their hashes with the hook played by the loop
+(`-DGFX_HW_COV_SELFTEST`; over 25,000 calls, about 5,900 px each). Not routed: translucent shapes, which the renderer
+blends by spans and stores without blending over black, and scaled or turned text. The console's `spans` (the loops
+timed by span length) says where the rest of a frame goes. The engine's pixels aren't the loops' (a rounding step), so
+the host never runs it: goldens and the check against the full re-render stay the loops'.
 
 ## Notes dictation: release → words in the note (2026-10-20)
 

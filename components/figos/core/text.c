@@ -1099,7 +1099,7 @@ static void layer_out_px(const fig_text_layer_t *l, float x, float y, float k, f
         int gx = (int)floorf(x + 0.5f) + pl->ox, gy = (int)floorf(y + 0.5f) + pl->oy;
         gfx_touch(gx, gy, gx + pl->w, gy + pl->h);
         uint32_t col = rgb8(c);
-        for (int j = 0; j < pl->h; j++) gfx_cov_row(gx, gy + j, pl->cov + j * pl->w, pl->w, col, al);
+        gfx_cov_rect(gx, gy, pl->cov, pl->w, pl->h, col, al);
         emoji_layer_px(pl, gx - pl->ox, gy - pl->oy, 1, al);
         return;
     }
@@ -1120,7 +1120,7 @@ void fig_text_layer_draw(const fig_text_layer_t *l, float x, float y, fig_color_
     int gx = (int)floorf(x + 0.5f) + l->ox, gy = (int)floorf(y + 0.5f) + l->oy;
     gfx_touch(gx, gy, gx + l->w, gy + l->h);
     uint32_t col = rgb8(c);
-    for (int j = 0; j < l->h; j++) gfx_cov_row(gx, gy + j, l->cov + j * l->w, l->w, col, al);
+    gfx_cov_rect(gx, gy, l->cov, l->w, l->h, col, al);
     emoji_layer_px(l, gx - l->ox, gy - l->oy, 1, al);
 }
 
@@ -1151,7 +1151,7 @@ void text__layer_draw_px(const fig_text_layer_t *l, float x, float y, float k, f
         int gx = (int)x + l->ox, gy = (int)y + l->oy;
         gfx_touch(gx, gy, gx + l->w, gy + l->h);
         uint32_t col = rgb8(c);
-        for (int j = 0; j < l->h; j++) gfx_cov_row(gx, gy + j, l->cov + j * l->w, l->w, col, al);
+        gfx_cov_rect(gx, gy, l->cov, l->w, l->h, col, al);
         emoji_layer_px(l, (float)(gx - l->ox), (float)(gy - l->oy), 1, al);
         return;
     }

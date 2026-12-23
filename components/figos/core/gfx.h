@@ -58,6 +58,13 @@ void gfx_over(int x, int y, float r, float g, float b, float a);
 /// A row of coverage in one colour (rgb 0xRRGGBB): pixel x + i gets the colour at cov[i] / 255 × alpha / 256 (alpha
 /// 0…256). Integer blending; clipped to the frame; doesn't mark what it draws (call gfx_touch). For text.c.
 void gfx_cov_row(int x, int y, const uint8_t *cov, int n, uint32_t rgb, int alpha);
+/// h rows of gfx_cov_row from one mask, its rows w apart (a text layer). A board may blend it whole: gfx_hw_cov.
+void gfx_cov_rect(int x, int y, const uint8_t *cov, int w, int h, uint32_t rgb, int alpha);
+/// A board's blend of a whole mask (NULL: none; the watch's Display Engine, boards/wp2/board.c): w × h px at px, FIG_W px
+/// a row, under cov (w bytes a row) in rgb at alpha 1…256. true: done; false: nothing was drawn, the rows' loop does it.
+/// Its pixels may differ from the loop's by a rounding step, so the host never has one outside its self-test.
+extern bool (*gfx_hw_cov)(uint8_t *px, int w, int h, const uint8_t *cov, uint32_t rgb, int alpha);
+#define GFX_HW_COV_MIN 3000   // px: under it the call costs more than the loop (design/os/performance.md, the engine's blend)
 /// gfx_cov_row's loop: n px at p under cov in rgb at alpha 0…256, no clip (boards/wp2: its console times the stock's
 /// blitter against it).
 void gfx__cov_px(uint8_t *p, const uint8_t *cov, int n, uint32_t rgb, int alpha);

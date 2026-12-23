@@ -439,6 +439,47 @@ static void awake_cmd(const char *a, const char *rest)
     screen_apply();
     printf("@AWAKE %d s\n", s > 900 ? 900 : s > 0 ? s : 0);
 }
+// ----- cached text layers blended by the Display Engine, a call a layer (gfx_hw_cov; design/os/performance.md). The
+// console's `de on|off`; `de`: what it took since the last `de`. On at boot, with a guard, since it has not been measured
+// in real frames yet: the setting de.try counts the boots that used it and did not stay up 5 minutes (a crash or a
+// hang in the engine restarts the watch), and after two of them it stays off until `de on`. Off in safe mode -----
+#define DE_HEALTHY_MS 300000u
+bool fig_safe_mode(void);                   // (sys/recovery.h)
+static bool de_on;
+static int8_t de_state = -1;                 // −1 not decided this boot, 0 off, 1 on and counted, 2 on and proved
+static uint32_t de_calls, de_px, de_refused;
+static void de_tick(void)                    // the event loop: up long enough, the count is cleared
+{
+    if (de_state == 1 && de_on && wp2_millis() > DE_HEALTHY_MS) { settings_set("de.try", "0"); de_state = 2; }
+}
+static bool de_cov(uint8_t *px, int w, int h, const uint8_t *cov, uint32_t rgb, int alpha)
+{
+    if (de_state < 0) {
+        char v[4] = "";
+        settings_get("de.try", v, sizeof v);
+        const int tries = atoi(v);
+        de_on = !fig_safe_mode() && tries < 2;
+        if (de_on) { v[0] = (char)('1' + tries); v[1] = 0; settings_set("de.try", v); }
+        de_state = de_on;
+    }
+    if (!de_on) return false;
+    const uint32_t a = alpha >= 256 ? 255 : (uint32_t)alpha;
+    if (wp2_de_blend(px, FIG_W * 3, (uint32_t)w, (uint32_t)h, a << 24 | rgb, (uint8_t *)(uintptr_t)cov, (uint32_t)w)) { de_refused++; return false; }
+    de_calls++;
+    de_px += (uint32_t)(w * h);
+    return true;
+}
+static void de_cmd(const char *a, const char *rest)
+{
+    (void)rest;
+    if (a && (!strcmp(a, "on") || !strcmp(a, "off"))) {
+        de_on = a[1] == 'n';
+        de_state = de_on ? 2 : 0;
+        if (de_on) settings_set("de.try", "0");
+    }
+    printf("@DE %s: %lu layers, %lu px, %lu refused\n", de_on ? "on" : "off", (unsigned long)de_calls, (unsigned long)de_px, (unsigned long)de_refused);
+    de_calls = de_px = de_refused = 0;
+}
 // ----- temporary (-DFIG_SPAN_PROF): the console's `spans on`, a motion, `spans`: the time in the span loops by span length
 // against the frame loop's work. The core's cycle counter is turned on by the command, not at boot -----
 #ifdef FIG_SPAN_PROF
@@ -748,6 +789,7 @@ void wp2_input_poll(uint32_t timeout_ms)
         zone_poll();
         pkg_poll();
         if (awake_until) screen_apply();
+        de_tick();
         if (notes_poll() | link_poll()) break;
         int32_t left = (int32_t)(until - wp2_millis());
         extern int64_t wp2_waited_us;
@@ -1026,6 +1068,8 @@ void board_init(void)
     fig_console_add("detest", detest_cmd);
     fig_console_add("deblend", deblend_cmd);
     fig_console_add("awake", awake_cmd);
+    fig_console_add("de", de_cmd);
+    gfx_hw_cov = de_cov;
 #ifdef FIG_SPAN_PROF
     fig_console_add("spans", spans_cmd);
 #endif
