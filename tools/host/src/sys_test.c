@@ -847,8 +847,32 @@ static void test_dither(void)
     CHECK(!tint && !twice && !back && !far, "dither: %d px tinted, %d greys changed by a second pass, %d darker than the one before, %d off", tint, twice, back, far);
 }
 
+// ----- curved text (ui/curved_text.c): a glyph that got no memory isn't kept blank -----
+static void test_curved_no_memory(void)
+{
+    extern int ct__alloc_fail;
+    bool ct__glyph(int f, int size4, uint32_t cp);
+    void ct_stats(int *hits, int *misses, int *kept), ct_flush(void);
+    int kept;
+    ct__glyph(0, 96, 'x'); ct_flush();
+    ct__alloc_fail = 1000;
+    bool none = ct__glyph(0, 96, 'A');
+    ct_stats(NULL, NULL, &kept);
+    CHECK(!none && kept == 0, "curved: a glyph with no memory: picture %d, kept %d (want 0, 0)", none, kept);
+    ct__alloc_fail = 0;
+    bool got = ct__glyph(0, 96, 'A') && ct__glyph(0, 96, 'B');
+    ct_stats(NULL, NULL, &kept);
+    CHECK(got && kept == 2, "curved: the same glyph with memory: picture %d, kept %d (want 1, 2)", got, kept);
+    ct__alloc_fail = 1;                                  // one block short: the others go, and it is drawn
+    got = ct__glyph(0, 96, 'C');
+    ct_stats(NULL, NULL, &kept);
+    CHECK(got && kept == 1, "curved: a glyph one block short: picture %d, kept %d (want 1, 1)", got, kept);
+    ct__alloc_fail = 0; ct_flush();
+}
+
 int sys_test(void)
 {
+    test_curved_no_memory();
     test_dither();
     test_frame_period();
     test_watch();

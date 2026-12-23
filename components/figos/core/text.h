@@ -16,6 +16,8 @@ typedef struct {
 void text_stats(text_stats_t *out);
 /// Drops every cached glyph and layer.
 void text_flush(void);
+/// The rasteriser's scratch, emptied: before each glyph rasterised outside text.c (curved_text.c).
+void text__scratch_reset(void);
 
 /// A layer drawn in panel px (gfx.h), its top-left at (x, y), scaled k; hashed as fig_text_layer_draw_scaled hashes, so a
 /// probe draws nothing. For the icons, which rasterise at the panel's size themselves.

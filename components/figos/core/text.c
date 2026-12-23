@@ -69,6 +69,10 @@ static void scratch_free(void *p)
     if (p && !(scratch && (uint8_t *)p >= scratch && (uint8_t *)p < scratch + SCRATCH_BYTES)) heap_caps_free(p);
 }
 
+// curved_text.c rasterises with the same stb_truetype: its glyphs start on an empty scratch too. Without this they
+// filled it (nothing of theirs reset it) and then took every outline and edge list from the heap
+void text__scratch_reset(void) { scratch_used = 0; }
+
 static void glyphs_init(void);
 static bool layers_init(void);
 
