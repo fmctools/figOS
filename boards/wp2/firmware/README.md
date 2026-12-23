@@ -98,9 +98,14 @@ repository is Apache-2.0 (NOTICE).
   when it has been silent for 20 s while the UI ran (a gap in the UI's own ticks counts from then), never during a stock
   OTA. A hung figOS can't be stopped safely mid-call, and a frozen face stayed till the battery ran out. Emulator:
   the console's `crash irq` (a spin on figOS's thread) → `[figos] hung: no sign of life for 20018 ms`, and figOS back.
-- **Time zone.** The phone's offset (its time sync sets the stock's `gSysTimeZone`) goes to figOS as a computer's on USB
-  does, the console's `clock EPOCH STD-3 UTC+3` (Settings shows "UTC+3"), when it changed since last seen (setting
-  `wp2.zone`) and figOS's zone reads otherwise: a zone the user chose that agrees stays, with its summer-time rule.
+- **Time.** The stock's clock, which Nothing X's time sync sets. FMC Companion says the time and its offset in a message
+  of its own (`R1T`, companion docs/miniapp-rpc.md "The time"; board.c `phone_time`): figOS keeps the difference to the
+  stock's clock, which stays as it is, till Nothing X syncs or a restart (the Companion says it again when it connects).
+  Not over the stock's `0x8004`: a watch more than 2 min ahead answers that one with a factory recovery.
+- **Time zone.** The phone's offset (Nothing X's time sync sets the stock's `gSysTimeZone`, the Companion's `R1T` says
+  it) goes to figOS as a computer's on USB does, the console's `clock EPOCH STD-3 UTC+3` (Settings shows "UTC+3"), when
+  it changed since last seen (settings `wp2.zone` and `wp2.kzone`, one for each app) and figOS's zone reads otherwise: a
+  zone the user chose that agrees stays, with its summer-time rule.
 - **Stop.** DELETE asks figOS's thread to stop at its next `wp2_event` (500 ms at most) before it aborts it, so it never
   dies inside a stock call. figOS exiting reboots the watch (no dark view 16 without figOS); no memory for the arena
   refuses PRELOAD, so the stock face shows (Fallback).
@@ -112,7 +117,10 @@ repository is Apache-2.0 (NOTICE).
   for it; the launcher's "return to watch face" off while figOS runs; DVFS level 60 taken once and
   never given back: a step down retimes the PSRAM figOS runs from, and crashed the watch at random (boards/wp2 board.c
   `hold_clock`).
-- **The phone.** The stock's link flag (quick settings, Settings) and its message list (ANCS and the phone app) are read
+- **The phone.** "Phone connected" (quick settings, Settings) is the stock's link flag, set by Nothing X's time sync, or
+  FMC Companion on the stub's channel (`wp2_host_link`), which never sets that flag. Music goes over
+  the stock's protocol and needs the flag. So does Find phone with Nothing X connected; with the Companion alone it is a
+  message on the Companion's channel (`R1F`, findphone.c). The link flag and the stock's message list (ANCS and the phone app) are read
   from its RAM (`wp2_phone_link`, `wp2_note`, `wp2_message`); boards/wp2 board.c polls every 250 ms and posts a new
   message as figOS's notification: it lights the panel with a full wake lock, the card and figOS's buzz follow, only
   into the list under do-not-disturb (cmf-watch-sdk docs/recon.md, "figOS firmware, phone link and messages"). A tap opens its

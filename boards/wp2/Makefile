@@ -67,9 +67,12 @@ FONT_ALIASES = \
   $(GSF)-w550-wd100-op30-tnum:$(GSF)-w550-wd100-op24-tnum $(GSF)-w750-wd100-op30-tnum:$(GSF)-w750-wd100-op24-tnum \
   MonaSans-Medium:$(GSF)-w500-wd110-op18 MonaSans-SemiBold:$(GSF)-w650-wd110-op16
 FONTS = $(addprefix $(OS)/,$(shell sed -n 's/^ *"\(assets\/[^"]*\)".*/\1/p' $(OS)/assets/fonts/fonts.cmake))
-OBJS = $(addprefix $(OUT)/os/,$(notdir $(OS_SRCS:.c=.o))) \
+# the platform's objects first: the linker takes the first member that defines a symbol, so with qs.o before findphone.o
+# the OS's weak board_find_phone stayed and findphone.c was never linked
+OBJS = $(patsubst $(CURDIR)/%.c,$(OUT)/platform/%.o,$(PLATFORM_SRCS)) \
+       $(addprefix $(OUT)/os/,$(notdir $(OS_SRCS:.c=.o))) \
        $(foreach a,$(APPS),$(patsubst $(FIGOS)/apps/$(a)/%.c,$(OUT)/apps/$(a)/%.o,$(wildcard $(FIGOS)/apps/$(a)/*.c))) \
-       $(patsubst $(CURDIR)/%.c,$(OUT)/platform/%.o,$(PLATFORM_SRCS)) $(OUT)/cJSON.o \
+       $(OUT)/cJSON.o \
        $(patsubst $(WAMR_DIR)/%,$(OUT)/wamr/%.o,$(WAMR_SRCS) $(WAMR_INVOKE)) $(OUT)/wamr/wamr_wp2.o
 
 # Installed apps (sys/wasm_apps.c, design/os/installable-apps.md): WAMR with the options every board uses (wamr.mk),

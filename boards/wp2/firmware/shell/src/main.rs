@@ -671,6 +671,12 @@ extern "C" fn wp2_phone_link() -> bool {
     unsafe { (LINK_FLAG as *const u8).read_volatile() != 0 }
 }
 
+// a wp2apps host (FMC Companion) is on the link: it never sends the time sync that sets the stock's link flag
+#[unsafe(no_mangle)]
+extern "C" fn wp2_host_link() -> bool {
+    listening(stub_ram().host_key)
+}
+
 // The entries that came since the last one posted, oldest first (notes.rs), one a call; each once it read the same at
 // two calls: the stock writes it in place, so this one call later
 #[unsafe(no_mangle)]
