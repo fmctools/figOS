@@ -460,7 +460,9 @@ footer of its content), as the blind of its top bar's button: `static const fig_
 
 ### Tiles (`fig_tile_t`)
 
-A swipe left on the face pages through the tiles (one per app that has one, in the order apps register). The OS draws
+A swipe left on the face pages through the tiles (one per app that has one, in the order apps register). A tile held
+0.5 s (not on its button) lists the apps the launcher lists, and the one picked takes that page (setting `tile.N`, N
+from 0, the first 8 pages): its tile, or, with none, its icon, which a tap opens. The OS draws
 Wear's primary tile layout around yours: the title slot (your icon and the title, under TimeText) and the bottom
 EdgeButton (Small); you draw the main slot (y 110…340) in your colours.
 

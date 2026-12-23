@@ -1,5 +1,6 @@
 // The home: the root of the stack, a horizontal pager (design/round-shell/nav-model.md §3 and §6): [notifications | watch face | tile | tile …]. On the face a swipe right shows the notifications (left
-// of it), a swipe left the tiles (Timer, Weather: one per app with a fig_tile_t, in the order apps register); swipe up,
+// of it), a swipe left the tiles (Timer, Weather: one per app with a fig_tile_t, in the order apps register; a tile
+// held 0.5 s lists the apps, and the one picked takes that page: its tile, or its icon when it has none); swipe up,
 // on the face or any tile: the app list; swipe down on the face: quick settings. The pager follows the finger with rubber-banding past its ends and settles
 // on spring (1, 400); a fling over 600 px/s goes one page. The page indicator shows at 6 o'clock while paging and for
 // 0.6 s after (the face's bottom arc fades out under it). Home from another page zooms the face in (1.08 → 1, the home
@@ -24,6 +25,7 @@
 #include "figos.h"
 #include "fig_list.h"
 #include "net.h"
+#include "settings.h"
 #include "shapes.h"
 #include "widgets.h"
 
@@ -55,6 +57,8 @@ static struct {
     bool swipeDrag, swipeGo;
     fig_spring_t swipeX;
     double backAt;                    // after Clear all: back to the face then (s, fig_now)
+    double holdT;                     // a finger went down on a tile then (0: none, or it moved): the long press
+    bool held;                        // the long press fired: its lift is no tap
 } P = { .page = FIG_PAGE_FACE, .swipe = -1 };
 static bool inited;
 
@@ -64,8 +68,22 @@ static int ntiles(void)
     for (int i = 0; i < fig_app_count(); i++) { const fig_app_t *a = fig_app_at(i); if (a->tile && a->tile->draw) n++; }
     return n;
 }
+#define TILE_SLOTS 8                  // the pages whose app the user may choose; later ones keep their own
+static char (*tileId)[FIG_APP_ID_MAX + 1];   // [TILE_SLOTS], PSRAM: settings "tile.N", the app chosen for page N ("": its own)
+static void tiles_load(void)
+{
+    if (!tileId) tileId = heap_caps_calloc(TILE_SLOTS, sizeof *tileId, MALLOC_CAP_SPIRAM);
+    if (!tileId) return;
+    for (int k = 0; k < TILE_SLOTS; k++) {
+        char key[16];
+        snprintf(key, sizeof key, "tile.%d", k);
+        if (!settings_get(key, tileId[k], sizeof tileId[k])) tileId[k][0] = 0;
+    }
+}
 static const fig_app_t *tile_app(int k)
 {
+    if (tileId && k >= 0 && k < TILE_SLOTS && tileId[k][0])               // the user's (gone since: the page's own again)
+        for (int i = 0; i < fig_app_count(); i++) if (!strcmp(fig_app_at(i)->id, tileId[k])) return fig_app_at(i);
     for (int i = 0; i < fig_app_count(); i++) { const fig_app_t *a = fig_app_at(i); if (a->tile && a->tile->draw && k-- == 0) return a; }
     return NULL;
 }
@@ -76,6 +94,7 @@ static void init(void)
 {
     if (inited) return;
     inited = true;
+    tiles_load();
     fig_spring_init(&P.pos, FIG_PAGE_FACE, (fig_spring_spec_t){ 400, 1 }, 0.0005f);    // the face pager: spring (1, 400)
     fig_spring_init(&P.pindA, 0, (fig_spring_spec_t){ 400, 1 }, 0.002f);
     fig_spring_init(&P.zoom, 1, FIG_SPRING_WEAR_STANDARD_SLOW_SPATIAL, 0.0005f);     // the home motion's zoom (1, 260)
@@ -102,7 +121,7 @@ void fig__home_reset(void)
 {
     init();
     fig__face_leave();
-    P.dragging = false; P.swipe = -1; P.swipeDrag = false;
+    P.dragging = false; P.swipe = -1; P.swipeDrag = false; P.holdT = 0;
     go_page(FIG_PAGE_FACE, true);
     fig_spring_snap(&P.zoom, 1); fig_spring_snap(&P.bounce, 1);
     P.pindT = 9; fig_spring_snap(&P.pindA, 0);
@@ -261,7 +280,7 @@ static void notes_tap(float x, float y)
 static const char *tile_button(const fig_app_t *app, int *icon)
 {
     *icon = -1;
-    return app->tile->button ? app->tile->button(icon) : NULL;
+    return app->tile && app->tile->button ? app->tile->button(icon) : NULL;
 }
 
 static void tile_draw(int k, const fig_xf_t *f, float a)
@@ -270,11 +289,13 @@ static void tile_draw(int k, const fig_xf_t *f, float a)
     if (!app) return;
     fig__set_theme(fig_theme_for_seed(fig_app_seed(app)));
     const fig_theme_t *th = fig_theme();
-    FIG_SEM({ char nm[40]; snprintf(nm, sizeof nm, "the tile of %s", app->id); host_sem_box_push(nm, FIG_X(f, 0), FIG_Y(f, 110), FIG_X(f, FIG_REF_W), FIG_Y(f, 340)); });
-    app->tile->draw(f, a);
-    FIG_SEM(host_sem_box_pop());
+    if (app->tile) {
+        FIG_SEM({ char nm[40]; snprintf(nm, sizeof nm, "the tile of %s", app->id); host_sem_box_push(nm, FIG_X(f, 0), FIG_Y(f, 110), FIG_X(f, FIG_REF_W), FIG_Y(f, 340)); });
+        app->tile->draw(f, a);
+        FIG_SEM(host_sem_box_pop());
+    } else app_icon(app, f, a, C, 225, 160);                    // an app with no tile, chosen for the page: its icon (a tap opens it)
     // the title slot: the app's icon (40 px) and the title, centred under TimeText
-    const char *title = app->tile->title ? app->tile->title : app->name;
+    const char *title = app->tile && app->tile->title ? app->tile->title : app->name;
     const fig_text_layer_t *tl = fig_text_layer(&FIG_TYPE_TITLE_SMALL, title, 0, 1, FIG_TEXT_LEFT);
     float tw = tl ? tl->box_w : 0, x0 = C - (40 + 10 + tw) / 2;
     app_icon(app, f, a, x0 + 20, 78, 40);
@@ -298,9 +319,66 @@ static void tile_tap(int k, float x, float y)
         else if (app->on_open) { fig_sfx(FIG_SFX_CLICK); fig_nav_open_from(C, FIG_REF_H - EDGE_S / 2, 56); app->on_open(); }
         return;
     }
-    if (app->tile->tap) app->tile->tap(x, y);
+    if (app->tile && app->tile->tap) app->tile->tap(x, y);
     else if (app->on_open) { fig_sfx(FIG_SFX_CLICK); fig_nav_open_from(C, C, 120); app->on_open(); }
 }
+
+// ----- a tile's app: a tile held lists the apps the launcher lists; the one picked takes that page (settings "tile.N") -----
+
+static fig_list_t *TL;                // PSRAM
+static int tileSlot;                  // the page chosen for
+
+static const fig_app_t *pick_app(int row)
+{
+    for (int i = 0; i < fig_app_count(); i++) if (fig_app_at(i)->on_open && --row == 0) return fig_app_at(i);
+    return NULL;
+}
+static void pick_avatar(const fig_xf_t *f, float a, float cx, float cy, float size, void *ctx) { app_icon(ctx, f, a, cx, cy, size); }
+static fig_button_t pick_row(const fig_app_t *app)
+{
+    bool cur = app && app == tile_app(tileSlot);
+    return (fig_button_t){ .icon = -1, .draw_avatar = pick_avatar, .ctx = (void *)app, .label = app ? app->name : "Timer",
+                           .kind = cur ? FIG_BTN_TONAL : FIG_BTN_CONTAINER, .trailing = cur ? FIG_TRAIL_CHECK : FIG_TRAIL_NONE };
+}
+static void pick_item(fig_list_t *L, int i, const fig_xf_t *f, float a, float w, float h, float r, bool pressed)
+{
+    if (i == 0) { fig_list_header(f, a, "Tile", w / 2, 32); return; }
+    const fig_app_t *app = pick_app(i);
+    if (!app) return;
+    fig_button_t b = pick_row(app);
+    fig_button_draw(f, a, &b, 0, 0, w, h, r, 1, pressed);
+}
+static void pick_enter(void)
+{
+    if (!TL) TL = fig_list_alloc();
+    if (!TL) return;
+    fig_button_t b = pick_row(NULL);
+    TL->n = 1; TL->h[0] = FIG_LIST_HEADER_H; TL->w[0] = FIG_LIST_HEADER_W; TL->r0[0] = 0;
+    for (int i = 0; i < fig_app_count() && TL->n < FIG_LIST_MAX; i++) {
+        if (!fig_app_at(i)->on_open) continue;
+        TL->h[TL->n] = (int16_t)fig_button_height(&b, FIG_ROW_W); TL->w[TL->n] = FIG_ROW_W; TL->r0[TL->n] = FIG_RADIUS_L; TL->n++;
+    }
+    TL->draw = pick_item;
+    fig_list_reset(TL, FIG_LIST_PAD_TOP, FIG_LIST_PAD_BOTTOM, false);
+}
+static void pick_step(float dt) { if (TL) fig_list_step(TL, dt); }
+static void pick_draw(const fig_xf_t *f, float a) { if (TL) fig_list_draw(TL, f, a); }
+static void pick_press(float x, float y, bool down) { if (TL) { fig_list_press(TL, x, y, down); if (TL->pressed == 0) TL->pressed = -1; } }
+static void pick_tap(float x, float y)
+{
+    int i = TL ? fig_list_hit(TL, x, y) : -1;
+    const fig_app_t *app = i >= 1 ? pick_app(i) : NULL;
+    if (!app) return;
+    char key[16];
+    snprintf(key, sizeof key, "tile.%d", tileSlot);
+    fig_sfx(FIG_SFX_CLICK);
+    settings_set(key, app->id);
+    tiles_load();
+    fig_nav_back();
+}
+static bool pick_drag(int phase, int axis, float dx, float dy, float v) { return TL ? fig_list_drag(TL, phase, axis, dy) : false; }
+static const fig_screen_t TILE_APP = { .name = "tile app", .time = true, .enter = pick_enter, .step = pick_step, .draw = pick_draw,
+                                       .press = pick_press, .tap = pick_tap, .drag = pick_drag };
 
 // ----- the screen -----
 
@@ -327,6 +405,12 @@ static void home_step(float dt)
     fig_spring_step(&P.bounce, dt);
     int pg = fig__home_page();
     if (pg > npages() - 1) go_page(npages() - 1, true);
+    if (P.holdT > 0 && fig_now() - P.holdT >= 0.5) {            // a tile held: the apps, one of them for this page
+        P.holdT = 0; P.held = true;
+        tileSlot = pg - 2;
+        fig_sfx(FIG_SFX_CLICK);
+        fig_nav_push(&TILE_APP, FIG_ENTER_PUSH);
+    }
     fig__face_step(dt, fig_nav_top() == &FIG_SCREEN_FACE && !fig_nav_moving() && pg == FIG_PAGE_FACE && !moving);
     bool notesVisible = fabsf(P.pos.value - FIG_PAGE_NOTES) < 1;
     notes_step(dt, notesVisible);
@@ -368,9 +452,9 @@ static void home_draw(const fig_xf_t *f, float a)
 
 static void home_press(float x, float y, bool down)
 {
-    if (down) { P.downX = x; P.downY = y; }
+    if (down) { P.downX = x; P.downY = y; P.held = false; }
     int pg = fig__home_page();
-    P.pressed = 0;
+    P.pressed = 0; P.holdT = 0;
     if (pg == FIG_PAGE_NOTES && NL && fig_notes_count()) {
         fig_list_press(NL, x, y, down);
         if (NL->pressed == 0) NL->pressed = -1;
@@ -380,11 +464,13 @@ static void home_press(float x, float y, bool down)
         const fig_app_t *app = tile_app(pg - 2);
         int icon;
         if (app && tile_button(app, &icon) && fig_edge_button_hit(EDGE_S, x, y)) P.pressed = 1;
+        else if (pg - 2 < TILE_SLOTS && !fig__home_paging()) P.holdT = fig_now();   // (not on its button: that's a press)
     }
 }
 
 static void home_tap(float x, float y)
 {
+    if (P.held) { P.held = false; return; }                     // the long press's own lift
     if (fig__home_paging()) return;
     int pg = fig__home_page();
     if (pg == FIG_PAGE_NOTES) notes_tap(x, y);
@@ -400,7 +486,7 @@ static bool home_drag(int phase, int axis, float dx, float dy, float v)
     if (pg == FIG_PAGE_FACE && fig__face_editing()) return fig__face_drag(phase, axis, dx, dy, v);   // the picker, the editor
     if (phase == FIG_DRAG_BEGIN) {
         if (pg == FIG_PAGE_FACE) fig__face_press(0, 0, false);  // a drag is no long press
-        P.pressed = 0;
+        P.pressed = 0; P.holdT = 0;
         if (axis == 0) {
             // on the notifications, a swipe right on a card dismisses it (there is no page left of them)
             if (pg == FIG_PAGE_NOTES && dx > 0 && !P.dragging && NL && fig_notes_count() && P.swipe < 0) {

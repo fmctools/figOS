@@ -88,3 +88,20 @@ wait 1.2
 swipe up
 wait 1.2
 shot tile-up-launcher
+# a tile held: the apps; the one picked takes that page (its icon when it has no tile), and a tap opens it
+press top
+wait 1.5
+swipe left
+wait 1.2
+hold 233 233 0.8
+wait 1.0
+expect screen tile app
+shot tile-apps
+tap 233 200
+wait 1.0
+expect screen face
+expect setting tile.0 stopwatch
+shot tile-chosen
+tap 233 233
+wait 1.0
+expect app stopwatch

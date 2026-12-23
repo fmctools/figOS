@@ -744,6 +744,14 @@ static void layer_free_in(layer_t *l, size_t *bytes)
 }
 static void layer_free(layer_t *l) { layer_free_in(l, &layer_bytes); }
 
+static layer_t *layer_oldest(layer_t *pool)
+{
+    layer_t *old = NULL;
+    for (int i = 0; i < LAYERS; i++)
+        if (pool[i].used && (!old || pool[i].tick < old->tick)) old = &pool[i];
+    return old;
+}
+
 // rendering a layer: first the ink's bounds, then the glyphs into the bitmap
 typedef struct { float x; int y; int x0, y0, x1, y1; uint8_t *bm; int w, h, bx, by; struct fig__text_emoji *emo; int nemo, emo_cap; } layer_ctx;
 
@@ -849,16 +857,20 @@ static const fig_text_layer_t *layer_make(layer_t *pool, size_t *pool_bytes, uin
 
     // room: the least recently used go
     while (*pool_bytes + bytes > TEXT_LAYER_BUDGET || !free_slot) {
-        layer_t *old = NULL;
-        for (int i = 0; i < LAYERS; i++)
-            if (pool[i].used && (!old || pool[i].tick < old->tick)) old = &pool[i];
+        layer_t *old = layer_oldest(pool);
         if (!old) break;
         layer_free_in(old, pool_bytes);
         if (!free_slot) free_slot = old;
     }
     if (!free_slot) return NULL;
-    char *blk = heap_caps_malloc(bytes, PSRAM);
-    if (!blk) return NULL;
+    // and when the heap has no block for it (the watch's is 2.9 MB, shared with the installed apps): a text that found
+    // none wasn't drawn at all, and a list measured with it laid its row out too short
+    char *blk;
+    while (!(blk = heap_caps_malloc(bytes, PSRAM))) {
+        layer_t *old = layer_oldest(pool);
+        if (!old) return NULL;
+        layer_free_in(old, pool_bytes);
+    }
     memcpy(blk, s, slen + 1);
     struct fig__text_emoji *ev = (struct fig__text_emoji *)(blk + ((slen + 1 + 3) & ~(size_t)3));
     uint8_t *bm = (uint8_t *)ev + ebytes;
