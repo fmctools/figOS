@@ -38,6 +38,8 @@ const LAYOUT: u32 = 3;
 const DELETE: u32 = 4;
 const FOCUS: u32 = 7;
 const DEFOCUS: u32 = 8;
+// the panel came on again (0x1018E004, "view 16 repaint display"): the stock has resumed LVGL and drawn the view, black
+const DISPLAY_ON: u32 = 0xC;
 const KEY: u32 = 0xD;
 const SUSPEND: u32 = 0x82;
 const WAKE: u32 = 0x83;
@@ -46,6 +48,8 @@ const REFUSE: i32 = -2;
 const WAKE_KEY_MS: u32 = 1500;
 // a shell-only event kind (wp2_core::events has 1…13): a palm covered the glass, figOS locks
 const COVER: u8 = 0x40;
+// another: the panel doesn't show figOS's last frame any more, every pixel again
+const REPAINT: u8 = 0x41;
 // lowest preemptible priority (idle is 15): every stock thread but standby, actlog and shell_uart runs first, so figOS
 // cannot stall BLE, sensors or the UI (cmf-watch-sdk docs/recon.md)
 const PRIO: i32 = 14;
@@ -191,6 +195,10 @@ pub extern "C" fn figos_view(view_id: u32, msg: u32, data: *mut c_void) -> i32 {
             SUSPENDED.store(msg == SUSPEND, Ordering::Release);
             WOKE_AT.store(if msg == WAKE { millis() | 1 } else { 0 }, Ordering::Relaxed);
             pause_tick();
+            0
+        }
+        DISPLAY_ON => {
+            surface::REPAUSE.store(true, Ordering::Relaxed);
             0
         }
         KEY => {
@@ -411,6 +419,12 @@ extern "C" fn tick(_timer: *mut c_void) {
     motor::watchdog();
     audio::tick(RUNNING.load(Ordering::Acquire) && !motor::PAUSED.load(Ordering::Relaxed));
     wake(KEEP_ON.load(Ordering::Relaxed) && RUNNING.load(Ordering::Acquire) && !motor::PAUSED.load(Ordering::Relaxed));
+}
+
+/// figOS sends only what changed: after the stock drew over it, or the panel came on (it takes no frame while off), all
+/// of it is due. False: the queue is full, ask again.
+fn repaint() -> bool {
+    event_paused() || !RUNNING.load(Ordering::Acquire) || QUEUE.push(Event { kind: REPAINT, ..Event::default() })
 }
 
 // A stock popup over figOS (or another view focused) pauses it: the motor off, no events, no frames. The screen asleep

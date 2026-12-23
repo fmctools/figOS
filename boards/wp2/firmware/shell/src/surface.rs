@@ -14,7 +14,8 @@ pub static SURFACE: AtomicU32 = AtomicU32::new(0);
 pub static VIEW_CTX: AtomicU32 = AtomicU32::new(0);
 pub static VIEW_ID: AtomicU32 = AtomicU32::new(0);
 pub static DISP: AtomicU32 = AtomicU32::new(0);
-// the view got the focus back: the stock resumed LVGL's refresh, the next tick pauses it again
+// the view got the focus back or the panel came on: the stock resumed LVGL's refresh, the next tick pauses it again and
+// figOS repaints
 pub static REPAUSE: AtomicBool = AtomicBool::new(false);
 // a frame queued by figOS: its pixels (0: none) and its area packed x0, y0 | x1, y1 (i16 each)
 static RGB_PX: AtomicU32 = AtomicU32::new(0);
@@ -142,6 +143,9 @@ pub fn tick() {
     restore();
     if REPAUSE.swap(false, Ordering::Relaxed) {
         lvgl(false);
+        if !crate::repaint() {
+            REPAUSE.store(true, Ordering::Relaxed);
+        }
     }
     if crate::event_paused() {
         RGB_PX.store(0, Ordering::Release); // dropped: figOS repaints everything on RESUME

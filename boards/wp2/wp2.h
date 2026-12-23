@@ -7,7 +7,8 @@
 
 // event kinds: cmf-watch-sdk wp2_core::events
 enum { WP2_TOUCH_DOWN = 1, WP2_TOUCH_UP = 2, WP2_CROWN = 3, WP2_BUTTON = 4, WP2_PAUSE = 5, WP2_RESUME = 6,
-       WP2_TOUCH_MOVE = 12, WP2_MOTION = 13, WP2_COVER = 0x40 /* the shell's own: a palm over the glass */ };
+       WP2_TOUCH_MOVE = 12, WP2_MOTION = 13, WP2_COVER = 0x40 /* the shell's own: a palm over the glass */,
+       WP2_REPAINT = 0x41 /* the shell's own: the panel lost figOS's picture */ };
 struct wp2_event { uint8_t kind, pad; int16_t x, y, delta; };
 
 uint32_t wp2_millis(void);
