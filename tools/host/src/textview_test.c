@@ -1,5 +1,5 @@
 // `figos-host textview-test`: the text view's pure parts (text_edit.h) and its editing (textview.h: offsets, bounds,
-// undo, dictation) checked without drawing. Part of make test.
+// undo, dictation) checked without drawing, and a text layer made when the heap is short. Part of make test.
 #include <stdio.h>
 #include <string.h>
 
@@ -189,9 +189,18 @@ static void view(void)
     fig_textview_free(tv);
 }
 
+// a text layer the heap has no block for (the watch's heap): an older layer goes and it's made, not left undrawn
+static void no_memory(void)
+{
+    extern void host_alloc_fail(int pool, int n);
+    CHECK(fig_text_layer(&FIG_TYPE_BODY_MEDIUM, "an older text", 0, 1, FIG_TEXT_LEFT) != NULL);
+    host_alloc_fail(1, 1);
+    CHECK(fig_text_layer(&FIG_TYPE_BODY_MEDIUM, "no block for this one", 0, 1, FIG_TEXT_LEFT) != NULL);
+}
+
 int textview_test(void)
 {
-    utf8(); graphemes(); words(); diff(); view();
+    utf8(); graphemes(); words(); diff(); view(); no_memory();
     printf("textview: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }
