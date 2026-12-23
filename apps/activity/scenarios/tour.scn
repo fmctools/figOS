@@ -1,8 +1,15 @@
-# Activity: Steps, Calories (a swipe, the knob); both goals met; an empty day; back
-console watch health 320 500 52 148 8432 10000
+# Activity: the rings, Steps, Calories, Exercise, Stand (a swipe, the knob); every goal met; an empty day; back
+console watch health 320 500 52 148 8432 10000 24 30 9 12
 open activity
 wait 1.5
 expect no-dialog
+expect text 320
+expect text 24
+expect text 9
+expect no-text of 500
+shot 01-rings
+swipe left
+wait 1
 expect text 8,432
 expect text of 10,000 steps
 expect text 5.9 km
@@ -19,18 +26,37 @@ expect text of 10,000 steps
 knob +1
 wait 1
 expect text of 500 kcal
-console watch health 1240 500 52 148 23456 10000
+knob +1
+wait 1
+expect text of 30 min
+shot 05-exercise
+swipe left
+wait 1
+expect text of 12 h
+shot 06-stand
+console watch health 1240 500 52 148 23456 10000 95 30 14 12
 wait 6
+expect text 14
+shot 07-stand-over
+swipe right
+wait 1
+swipe right
+wait 1
 expect text 1,240
-shot 05-calories-over
+shot 08-calories-over
 swipe right
 wait 1
 expect text 23,456
-shot 06-steps-over
+swipe right
+wait 1
+expect text 1,240
+expect text 95
+expect no-text of 500
+shot 09-rings-over
 console watch health 0 0 0 0 0 0
 wait 6
-expect no-text of 10,000
-shot 07-empty-day
+expect no-text 1,240
+shot 10-empty-day
 swipe right
 wait 1
 expect screen face

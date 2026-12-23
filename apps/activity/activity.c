@@ -1,12 +1,13 @@
-// Activity, as the stock's: the day's steps and active calories, a page each (swiped sideways, or the knob). A page is
-// the count, its goal as the gauge round the rim, and the day by hour. The system counts them; this only reads
+// Activity, as the stock's: the day's rings (calories, exercise, stand, from the outside in), then steps, calories,
+// exercise and stand, a page each (swiped sideways, or the knob). A page is the count, its goal as the gauge round the
+// rim, and the day by hour. The system counts them; this only reads
 // (fig_health.h), so they're right however rarely it is opened.
 #include "activity.h"
 
 #include <math.h>
 #include <stdio.h>
 
-enum { STEPS, KCAL, NPAGES };
+enum { RINGS, STEPS, KCAL, EXERCISE, STAND, NPAGES };
 
 static fig_health_day_t day;
 static fig_spring_t pg;                                     // the page shown, fractional while it slides
@@ -35,10 +36,54 @@ static const char *count(char *b, size_t n, int v)
     else snprintf(b, n, "%d,%03d", v / 1000, v % 1000);
     return b;
 }
+/// What page p counts: today's, its goal, its icon, unit and colour.
+typedef struct { int v, goal, icon; const char *unit; fig_color_t c; } metric_t;
+static metric_t metric(int p)
+{
+    const fig_theme_t *th = fig_theme();
+    switch (p) {
+    case STEPS: return (metric_t){ day.steps, day.steps_goal, FIG_ICON_STEPS, "steps", th->vivid };
+    case KCAL: return (metric_t){ day.kcal, day.kcal_goal, FIG_ICON_FIRE, "kcal", th->ringMove };
+    case EXERCISE: return (metric_t){ day.active_min, day.active_goal, FIG_ICON_EXERCISE, "min", th->ringExercise };
+    default: return (metric_t){ day.stand, day.stand_goal, FIG_ICON_STAND, "h", th->ringStand };
+    }
+}
+static int hour(int p, int i) { return p == STEPS ? day.steps_h[i] : p == KCAL ? day.kcal_h[i] : p == EXERCISE ? day.active_h[i] : day.stand_h[i]; }
 static float part(int p)                                    // of the goal, 0…1; 0 without one
 {
-    int v = p == STEPS ? day.steps : day.kcal, g = p == STEPS ? day.steps_goal : day.kcal_goal;
-    return v <= 0 || g <= 0 ? 0 : v >= g ? 1 : (float)v / (float)g;
+    metric_t m = metric(p);
+    return m.v <= 0 || m.goal <= 0 ? 0 : m.v >= m.goal ? 1 : (float)m.v / (float)m.goal;
+}
+
+// ----- the rings: the stock's three, in its order -----
+#define NRINGS 3
+static const int RING[NRINGS] = { KCAL, EXERCISE, STAND };
+#define RING_R(i) (FIG_REF_C - FIG_SPACE_L - FIG_SPACE_XXS - FIG_STROKE_RING_L / 2 - (i) * (FIG_STROKE_RING_L + FIG_SPACE_XXS))   // (clear of the page dots)
+static void draw_rings(const fig_xf_t *f, float a)
+{
+    float cx = FIG_X(f, FIG_REF_C), cy = FIG_Y(f, FIG_REF_C), w = FIG_STROKE_RING_L * f->k;
+    for (int i = 0; i < NRINGS; i++) {
+        fig_color_t c = metric(RING[i]).c;
+        float v = part(RING[i]), r = RING_R(i) * f->k;
+        if (v < 1) fig_gfx_arc(cx, cy, r, w, 0, 2 * FIG_PI, fig_color_dim(c, FIG_RING_TRACK), a);
+        if (v > 0) fig_gfx_arc(cx, cy, r, w, -FIG_PI / 2, -FIG_PI / 2 + 2 * FIG_PI * v, c, a);
+    }
+}
+#define LINE_H 52.0f
+static void draw_summary(const fig_xf_t *f, float a, float cx)          // inside them: each ring's icon and count (its goal is on its page)
+{
+    const fig_theme_t *th = fig_theme();
+    for (int i = 0; i < NRINGS; i++) {
+        metric_t m = metric(RING[i]);
+        char n[16];
+        count(n, sizeof n, m.v);
+        float y = FIG_REF_C + (i - 1) * LINE_H, wn = fig_text_width(&FIG_TYPE_TITLE_MEDIUM, n), wu = fig_text_width(&FIG_TYPE_BODY_MEDIUM, m.unit);
+        float x = cx - (FIG_ICON_SIZE_M + FIG_SPACE_S + wn + FIG_SPACE_XS + wu) / 2;
+        fig_icon(f, m.icon, x + FIG_ICON_SIZE_M / 2, y, FIG_ICON_SIZE_M, m.c, a);
+        x += FIG_ICON_SIZE_M + FIG_SPACE_S;
+        fig_text_mid(&FIG_TYPE_TITLE_MEDIUM, n, f, x + wn / 2, y, th->onSurface, a);
+        fig_text_mid(&FIG_TYPE_BODY_MEDIUM, m.unit, f, x + wn + FIG_SPACE_XS + wu / 2, y, th->onSurfaceVariant, a);
+    }
 }
 
 #define PITCH 11.0f
@@ -47,23 +92,22 @@ static float part(int p)                                    // of the goal, 0…
 #define CH_H 76.0f
 static void draw_page(const fig_xf_t *f, float a, int p, float cx)
 {
+    if (p == RINGS) { draw_summary(f, a, cx); return; }
     const fig_theme_t *th = fig_theme();
-    int v = p == STEPS ? day.steps : day.kcal, goal = p == STEPS ? day.steps_goal : day.kcal_goal;
-    const uint16_t *hr = p == STEPS ? day.steps_h : day.kcal_h;
+    metric_t m = metric(p);
     char n[16], t[48];
-    fig_icon(f, p == STEPS ? FIG_ICON_STEPS : FIG_ICON_FIRE, cx, 78, FIG_ICON_SIZE_L, th->vivid, a);
-    fig_text_mid(&FIG_TYPE_NUMERAL_MEDIUM, count(n, sizeof n, v), f, cx, 144, th->onSurface, a);
-    const char *unit = p == STEPS ? "steps" : "kcal";
-    if (goal > 0) snprintf(t, sizeof t, "of %s %s", count(n, sizeof n, goal), unit);
-    else snprintf(t, sizeof t, "%s", unit);
+    fig_icon(f, m.icon, cx, 78, FIG_ICON_SIZE_L, m.c, a);
+    fig_text_mid(&FIG_TYPE_NUMERAL_MEDIUM, count(n, sizeof n, m.v), f, cx, 144, th->onSurface, a);
+    if (m.goal > 0) snprintf(t, sizeof t, "of %s %s", count(n, sizeof n, m.goal), m.unit);
+    else snprintf(t, sizeof t, "%s", m.unit);
     fig_text_mid(&FIG_TYPE_BODY_MEDIUM, t, f, cx, 204, th->onSurfaceVariant, a);
 
     int top = 1;
-    for (int i = 0; i < FIG_HEALTH_HOURS; i++) if (hr[i] > top) top = hr[i];
+    for (int i = 0; i < FIG_HEALTH_HOURS; i++) if (hour(p, i) > top) top = hour(p, i);
     float x0 = cx - 12 * PITCH;
     for (int i = 0; i < FIG_HEALTH_HOURS; i++) {
-        float h = BAR + (CH_H - BAR) * hr[i] / top;         // an empty hour: a dot
-        fig_rrect(f, x0 + i * PITCH + (PITCH - BAR) / 2, CH_Y + CH_H - h, BAR, h, FIG_RADIUS_FULL(BAR), hr[i] ? th->vivid : th->surfaceContainerHigh, a);
+        float h = BAR + (CH_H - BAR) * hour(p, i) / top;    // an empty hour: a dot
+        fig_rrect(f, x0 + i * PITCH + (PITCH - BAR) / 2, CH_Y + CH_H - h, BAR, h, FIG_RADIUS_FULL(BAR), hour(p, i) ? m.c : th->surfaceContainerHigh, a);
     }
     for (int i = 0; i <= 18; i += 6) {
         snprintf(t, sizeof t, "%d", i);
@@ -95,11 +139,14 @@ static void draw(const fig_xf_t *f, float a)
     // the gauge is the resting page's: gone while they slide (a ring round the rim makes each frame a whole-panel send,
     // half the frame rate), back with the next one's value as it lands
     float ga = a * (1 - GAUGE_FADE * fabsf(pg.value - roundf(pg.value)));
-    if (ga > 0) {
-        float v = part((int)roundf(pg.value) <= STEPS ? STEPS : KCAL);
+    int at = (int)roundf(pg.value);
+    if (ga > 0 && at <= RINGS) draw_rings(f, ga);
+    else if (ga > 0) {
+        int p = at < NPAGES ? at : NPAGES - 1;
+        float v = part(p);
         float cx = FIG_X(f, FIG_REF_C), cy = FIG_Y(f, FIG_REF_C), r = GAUGE_R * f->k, w = FIG_STROKE_RING * f->k;
         fig_gfx_arc(cx, cy, r, w, GAUGE_0, GAUGE_0 + GAUGE_SWEEP, th->track, ga);
-        if (v > 0) fig_gfx_arc(cx, cy, r, w, GAUGE_0, GAUGE_0 + GAUGE_SWEEP * v, th->vivid, ga);
+        if (v > 0) fig_gfx_arc(cx, cy, r, w, GAUGE_0, GAUGE_0 + GAUGE_SWEEP * v, metric(p).c, ga);
     }
     fig_page_indicator(f, a, NPAGES, pg.value);
 }

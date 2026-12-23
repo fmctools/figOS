@@ -361,6 +361,9 @@ content on the container at 90). Use them when the colour means something, never
 | `warning`, `onWarning`, `warningContainer`, `onWarningContainer` | 80, 52 | low, soon |
 | `info`, `onInfo`, `infoContainer`, `onInfoContainer` | 250, 36 | a neutral notice |
 
+The day's activity, the same in every scheme, at full strength: `ringMove` (#FF1254, calories), `ringExercise` (#92E82A),
+`ringStand` (#1EEAEF). A ring's track is its colour dimmed to `FIG_RING_TRACK`. Only for these three counts.
+
 The seed's flat tones, for controls drawn as flat shapes on black (the circular controls). Each is HCT of the seed's hue at
 a fixed chroma and tone. In the neutral schemes the first five keep a third of their chroma, and in a warm seed's
 neutral scheme they are grey.

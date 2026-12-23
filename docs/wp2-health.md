@@ -30,7 +30,13 @@ runs longer (about a minute).
 | Stress `0x3800BC14` | `0x80` | `+0x31 + 2h` hour max, `+0x32 + 2h` hour min; **`+0x68` last value** (u32, read by the stock view at `0x101B30EA`), `+0x6C`/`+0x6D` day max/min; half-hour averages from `+1`; sum, count, readings per level |
 | SpO2 `0x3800B9C0` | `0x17` | 48 half-hour cells from `+0`; `+0x30 + 2h` hour max, `+0x31 + 2h` hour min; `+0x60`/`+0x61` day max/min, `+0x64` time, `+0x68` last value, `+0x6C` u16 half-hour cells so far |
 | Sleep | `0x16` | `+0x5E` valid, `+0x64` start, `+0x68` end, stages of 8 B from `+0x6C`, count u16 `+0x1FC` |
-| Activity | `0x15` | steps `+0`, kcal `+0x1A4`, metres `+0x1A8`, 16 B an hour from `+0x18` (steps, kcal) |
+| Activity | `0x15` | steps `+0`, exercise minutes `+0x198`, kcal `+0x1A4`, metres `+0x1A8`, u8 stand hours `+0x1B0`; 16 B an hour from `+0x18`: steps, kcal, metres (u32 each), u8 exercise minutes, u8 stand |
+| Goals | `0x33` | steps `+0` (0 reads as 10,000), metres `+4`, kcal `+8`, exercise minutes `+0xC` (0 reads as 30), u8 stand hours `+0x18` |
+
+The stock's activity screen (`0x79`, paint `0x10081AA4`) draws three rings from these two records, from the outside in:
+calories, exercise, stand, each today over its goal and full at 100 %. The stand screen (`0x100827E4`) writes
+`+0x1B0` over the goal and charts each hour's u8. All medium. How the motion library decides that an hour counts as
+stood was not traced.
 
 SpO2: the background callback `0x100E70F8` writes only the half-hour cell and the count; the hours, the day and
 `+0x68` come from the on-demand one (`0x100E35BA`). So the newest value is the newest cell, not `+0x68`.

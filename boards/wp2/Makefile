@@ -98,13 +98,15 @@ $(OUT)/fonts.txt: Makefile
 	printf '%s\n' $(FONTS) $(foreach a,$(FONT_ALIASES),"alias $(subst :, ,$(a))") > $@
 
 vpath %.c $(OS)/core $(OS)/ui $(OS)/sys
-$(OUT)/os/%.o: %.c Makefile
+# a header changed (a struct's size): everything that may include it is built again
+HDRS = $(wildcard $(OS)/*/*.h) $(foreach d,$(APP_DIRS),$(wildcard $(d)/*.h))
+$(OUT)/os/%.o: %.c $(HDRS) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -c $< -o $@
-$(OUT)/apps/%.o: $(FIGOS)/apps/%.c Makefile
+$(OUT)/apps/%.o: $(FIGOS)/apps/%.c $(HDRS) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -c $< -o $@
-$(OUT)/platform/%.o: $(CURDIR)/%.c $(wildcard $(CURDIR)/*.h) Makefile
+$(OUT)/platform/%.o: $(CURDIR)/%.c $(wildcard $(CURDIR)/*.h) $(HDRS) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -c $< -o $@
 $(OUT)/cJSON.o: $(FIGOS)/tools/host/third_party/cJSON/cJSON.c Makefile

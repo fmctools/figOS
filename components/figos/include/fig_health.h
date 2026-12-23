@@ -49,6 +49,9 @@ typedef struct {
                                          // steps (docs/wp2-health.md): a score, not how someone feels now
     int steps, steps_goal, dist_m;       // steps today, the daily goal, metres walked (-1: unknown)
     uint16_t steps_h[FIG_HEALTH_HOURS], kcal_h[FIG_HEALTH_HOURS];     // each hour's steps and active calories
+    int active_min, active_goal;         // minutes of exercise today and the daily goal (-1: unknown)
+    int stand, stand_goal;               // hours of the day with some standing in them, and the goal (-1: unknown)
+    uint8_t active_h[FIG_HEALTH_HOURS], stand_h[FIG_HEALTH_HOURS];    // each hour's minutes of exercise; its stand (0: none)
 } fig_health_day_t;
 
 #define FIG_SLEEP_STAGES 50

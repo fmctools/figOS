@@ -997,11 +997,12 @@ bool board_gps_read(fig_gps_t *out)
 }
 
 // The day's records, as the stock's own views and DataPulse's panels read them (wp2-core wfproc.rs): ux2sys 0x15 the
-// day's totals (steps +0, kcal +0x1A4, metres +0x1A8; each hour from +0x18, 16 B: steps, kcal, metres, minutes: the
-// steps view 0x10082E80, the calories view 0x1008186A, the hour's sums 0x100E69F8) and 0x33 the goals (steps +0, kcal
-// +8; the goal check 0x100C9BD4 compares each with its total), by value; by pointer 0x0D heart rate (4 B an hour from
-// +0x120: two half hours, max then min; the day's max +0x180, min +0x181), 0x17 SpO2 and 0x80 stress (2 B an hour,
-// max then min, from +0x30 and +0x31), 0x16 sleep (valid +0x5E, start and end +0x64, +0x68, stages {u8 kind, u32 s}
+// day's totals (steps +0, exercise minutes +0x198, kcal +0x1A4, metres +0x1A8, u8 stand hours +0x1B0; each hour from
+// +0x18, 16 B: steps, kcal, metres, u8 minutes, u8 stand: the steps view 0x10082E80, the calories view 0x1008186A, the
+// exercise view 0x10083434, the stand view 0x100827E4, the hour's sums 0x100E69F8) and 0x33 the goals (steps +0, kcal
+// +8, minutes +0xC, u8 stand +0x18: the rings 0x10081AA4; the goal check 0x100C9BD4 compares each with its total), by
+// value; by pointer 0x0D heart rate (4 B an hour from +0x120: two half hours, max then min; the day's max +0x180, min
+// +0x181), 0x17 SpO2 and 0x80 stress (2 B an hour, max then min, from +0x30 and +0x31), 0x16 sleep (valid +0x5E, start and end +0x64, +0x68, stages {u8 kind, u32 s}
 // 8 B each from +0x6C, count +0x1FC). Hour h is h:00 local.
 static const uint8_t *history(uint32_t id) { uint32_t p = prop_u32(id); return p >= 0x30000000 && p < 0x38800000 ? (const uint8_t *)p : NULL; }
 static uint8_t lo_of(uint8_t a, uint8_t b) { return !a ? b : !b ? a : a < b ? a : b; }
@@ -1011,11 +1012,14 @@ bool board_health(fig_health_day_t *day, fig_sleep_t *sleep)
         static uint32_t buf[0x1F4 / 4];   // (figOS's thread only)
         memset(day, 0, sizeof *day);
         prop_get(0x33, buf); day->steps_goal = (int)buf[0]; day->kcal_goal = (int)buf[2];
+        day->active_goal = (int)buf[3]; day->stand_goal = (int)(buf[6] & 0xFF);
         prop_get(0x15, buf); day->kcal = (int)buf[0x1A4 / 4];
         day->steps = (int)buf[0]; day->dist_m = (int)buf[0x1A8 / 4];
+        day->active_min = (int)buf[0x198 / 4]; day->stand = (int)(buf[0x1B0 / 4] & 0xFF);
         for (int i = 0; i < FIG_HEALTH_HOURS; i++) {
             const uint32_t *v = buf + 6 + 4 * i;
             day->steps_h[i] = (uint16_t)(v[0] < 0xFFFF ? v[0] : 0xFFFF); day->kcal_h[i] = (uint16_t)(v[1] < 0xFFFF ? v[1] : 0xFFFF);
+            day->active_h[i] = (uint8_t)v[3]; day->stand_h[i] = (uint8_t)(v[3] >> 8);
         }
         const uint8_t *h = history(0x0D);
         if (h) {
