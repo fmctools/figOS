@@ -55,7 +55,9 @@ OWN = {
 # the installable apps' (wasm-apps/): NAME → its .icon
 WASM = {
     'agenda': 'wasm-apps/agenda/agenda.icon',
+    'california': 'wasm-apps/california/california.icon',
     'dial': 'wasm-apps/dial/dial.icon',
+    'flux': 'wasm-apps/flux/flux.icon',
     'orbit': 'wasm-apps/orbit-rim/orbit-rim.icon',
     'pomodoro': 'wasm-apps/pomodoro/pomodoro.icon',
     'tiles': 'wasm-apps/tiles/tiles.icon',
