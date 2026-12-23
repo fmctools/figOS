@@ -1,0 +1,11 @@
+# An installed face that finds no memory as it loads: room is made on the next frame and it tries once more, so it
+# shows within a second (not the OS's face for 30 s).
+console app file ../../wasm-apps/dial/dial.wasm
+frames 3
+console time set 2026-12-22 10:09
+wait 32
+alloc fail psram 1
+face app dial
+wait 1
+expect text 11
+expect text TUE
