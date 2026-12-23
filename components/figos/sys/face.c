@@ -41,14 +41,15 @@ static inline float lerpf(float a, float b, float t) { return a + (b - a) * t; }
 // Tones of the seed (material-color-utilities HCT, as faces.js applyColour): accent 80/40, bold 90/34, chip 24/14,
 // onChip 92/14, track 24/8, disk 12/6, disk2 17/8, ink 96/6, dim 70/8 (tone/chroma); generated with the prototype's MCU.
 // The warm ones' track and discs are plain grey (chroma 0): a red or orange hue reads brown at those tones.
+// seed: the shipped scheme the system's screens take with it (fig__face_seed).
 enum { FC_ACCENT, FC_BOLD, FC_CHIP, FC_ONCHIP, FC_TRACK, FC_DISK, FC_DISK2, FC_INK, FC_DIM, FC_N };
-static const struct { const char *name; uint32_t c[FC_N]; } PALS[] = {
-    { "lavender", { 0xd0bcff, 0xe9ddff, 0x3c3747, 0xeee4fb, 0x3b3840, 0x211f24, 0x2b2931, 0xf8f2fa, 0xafa9b4 } },
-    { "sky", { 0x90cdff, 0xcce5ff, 0x2e3b46, 0xdceaf9, 0x343a40, 0x1c2024, 0x252b30, 0xf1f4f9, 0xa6acb3 } },
-    { "amber", { 0xf2be61, 0xffdea9, 0x443721, 0xfbe5c6, 0x393939, 0x1f1f1f, 0x2a2a2a, 0xfdf2e5, 0xb6a999 } },
-    { "coral", { 0xffb4a6, 0xffdad4, 0x4c332f, 0xffe2dd, 0x393939, 0x1f1f1f, 0x2a2a2a, 0xfff0ee, 0xbca7a3 } },
-    { "mint", { 0x8ad7a7, 0xb2f1c7, 0x2c3d32, 0xd9eddd, 0x333b35, 0x1b211d, 0x242c26, 0xf0f5ee, 0xa5ada5 } },
-    { "rose", { 0xffb0cf, 0xffd9e5, 0x49333b, 0xffe0ea, 0x393939, 0x1f1f1f, 0x2a2a2a, 0xfff0f3, 0xb9a7ac } },
+static const struct { const char *name; uint32_t seed, c[FC_N]; } PALS[] = {
+    { "lavender", 0x8858f8, { 0xd0bcff, 0xe9ddff, 0x3c3747, 0xeee4fb, 0x3b3840, 0x211f24, 0x2b2931, 0xf8f2fa, 0xafa9b4 } },
+    { "sky", 0x9bc2e5, { 0x90cdff, 0xcce5ff, 0x2e3b46, 0xdceaf9, 0x343a40, 0x1c2024, 0x252b30, 0xf1f4f9, 0xa6acb3 } },
+    { "amber", 0xf3ae07, { 0xf2be61, 0xffdea9, 0x443721, 0xfbe5c6, 0x393939, 0x1f1f1f, 0x2a2a2a, 0xfdf2e5, 0xb6a999 } },
+    { "coral", 0xfa674f, { 0xffb4a6, 0xffdad4, 0x4c332f, 0xffe2dd, 0x393939, 0x1f1f1f, 0x2a2a2a, 0xfff0ee, 0xbca7a3 } },
+    { "mint", 0x8ad7a7, { 0x8ad7a7, 0xb2f1c7, 0x2c3d32, 0xd9eddd, 0x333b35, 0x1b211d, 0x242c26, 0xf0f5ee, 0xa5ada5 } },
+    { "rose", 0xffb0cf, { 0xffb0cf, 0xffd9e5, 0x49333b, 0xffe0ea, 0x393939, 0x1f1f1f, 0x2a2a2a, 0xfff0f3, 0xb9a7ac } },
 };
 #define NCOL ((int)(sizeof PALS / sizeof PALS[0]))
 static fig_color_t FC[FC_N], ERR, TER;
@@ -252,10 +253,9 @@ static void pal_key(char *k, size_t n, int row)
     if (row < NFACES) snprintf(k, n, "fc.%s.col", FACES[row].code);
     else app_pal_key(k, n, AF[row - NFACES].id);
 }
-/// FC in the colour of one of the OS's faces: the one picked for it, else the setting fc.col, else the first.
-static void colours(int fi)
+/// The colour of one of the OS's faces (PALS): the one picked for it, else the setting fc.col, else the first.
+static int colour_of(int fi)
 {
-    if (!OP) return;
     pal_t *p = &OP->p[fi < 0 || fi >= NFACES ? 0 : fi];
     if (p->pal < 0) {
         char k[16], b[16] = "";
@@ -264,8 +264,9 @@ static void colours(int fi)
         p->pal = 0;
         for (int i = 0; i < NCOL; i++) if (!strcmp(b, PALS[i].name)) p->pal = i;
     }
-    memcpy(FC, OP->c[p->pal], sizeof FC);
+    return p->pal;
 }
+static void colours(int fi) { if (OP) memcpy(FC, OP->c[colour_of(fi)], sizeof FC); }
 static void colours_init(void)
 {
     OP = heap_caps_calloc(1, sizeof *OP, MALLOC_CAP_SPIRAM);
@@ -1874,6 +1875,16 @@ const fig_app_t *fig_face_app(void)
             for (int i = 0; i < fig_app_count(); i++) { const fig_app_t *a = fig_app_at(i); if (can_be_face(a) && !strcmp(a->id, b)) faceApp = a; }
     }
     return faceApp;
+}
+uint32_t fig__face_seed(void)
+{
+    if (!OP || !faceAppRead) return PALS[0].seed;                  // (not before the first face: the apps may not be there yet)
+    const fig_app_t *ap = drawn_face();
+    if (!ap) return PALS[colour_of(curFace)].seed;
+    const pal_t *p = pal_at(app_row(ap));
+    if (!p) return fig_app_seed(ap);
+    fig_color_t c = p->sw[pal_now(p)];
+    return (uint32_t)lroundf(c.r * 255) << 16 | (uint32_t)lroundf(c.g * 255) << 8 | (uint32_t)lroundf(c.b * 255);
 }
 
 /// The root of the stack while a is the face: its screen, or the home (none is, or it only draws the face).

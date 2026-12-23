@@ -308,8 +308,8 @@ FIG_EXPORT(draw) void draw(void)
 ```
 
 - `FIG_APP(id, name, seed, icon)` is the manifest. The OS reads it at install without running the app. The seed is a
-  hex colour, and the app gets the shipped scheme nearest it by hue, as a C app does: use one of the six shipped seeds
-  (`D97757`, `F3AE07`, `9BC2E5`, `FACD35`, `E52B3F`, `FA674F`). Beads uses `9BC2E5`.
+  hex colour, and the app gets the shipped scheme nearest it by hue, as a C app does: use one of the eight shipped seeds
+  (`D97757`, `F3AE07`, `9BC2E5`, `FACD35`, `E52B3F`, `FA674F`, `8AD7A7`, `FFB0CF`). Beads uses `9BC2E5`.
 - Each callback is an export, and each is optional: `start` runs at boot, `enter` when the screen opens, `step` each
   frame while it shows, `draw` to draw, `tap`, and `edge_tap` for the EdgeButton.
 - Strings and buffers are passed as a pointer and a length (`FIG_S("literal")`), and the OS checks the whole range

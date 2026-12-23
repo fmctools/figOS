@@ -1,0 +1,64 @@
+# The system's screens take the face's colour (face-model.md, "The face colour"; Wear OS 6 does the same): lavender until
+# another is picked, one shot of each screen in mint, and the power menu in three others. Apps keep their own.
+battery 82
+set fc.md.col mint
+face reload
+wait 1
+notify - Hello|The system's own card
+wait 1
+shot notification
+wait 5
+shot face
+swipe down
+wait 1
+press top
+wait 1
+press bottom
+wait 1
+shot launcher
+home
+wait 1
+drag 233 10 233 300 0.2
+wait 1
+shot quick
+press top
+wait 1
+button bottom hold
+wait 1
+shot power
+press top
+wait 1
+drag 233 10 233 300 0.2
+wait 1
+tap 233 270
+wait 1
+expect text Settings
+shot settings
+home
+wait 1
+open timer
+wait 1
+shot timer-keeps-its-own
+home
+wait 1
+set fc.md.col sky
+face reload
+button bottom hold
+wait 1
+shot power-sky
+press top
+wait 1
+set fc.md.col amber
+face reload
+button bottom hold
+wait 1
+shot power-amber
+press top
+wait 1
+set fc.md.col rose
+face reload
+button bottom hold
+wait 1
+shot power-rose
+press top
+wait 1
