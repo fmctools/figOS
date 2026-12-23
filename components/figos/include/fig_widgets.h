@@ -20,6 +20,9 @@ const fig_text_style_t *fig_text_fit(const fig_text_style_t *const *roles, int n
 /// One line centred in a container whose middle is (cx, cy), optically: its cap height centred, not its line box (a
 /// line box's ascent and descent would leave a digit sitting high).
 void fig_text_mid(const fig_text_style_t *st, const char *s, const fig_xf_t *f, float cx, float cy, fig_color_t c, float a);
+/// A short text on the circle r round (cx, cy): its middle at `deg` (0 to the right, clockwise), its caps centred on r.
+/// Upright on both halves, as a dial's numerals: the lower half's have their feet outward.
+void fig_text_arc(const fig_text_style_t *t, const char *s, const fig_xf_t *f, float cx, float cy, float r, float deg, fig_color_t c, float a);
 void fig_rrect(const fig_xf_t *f, float x, float y, float w, float h, float r, fig_color_t c, float a);
 void fig_circle(const fig_xf_t *f, float cx, float cy, float r, fig_color_t c, float a);
 void fig_icon(const fig_xf_t *f, int id, float cx, float cy, float size, fig_color_t c, float a);

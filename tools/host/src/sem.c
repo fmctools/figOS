@@ -156,7 +156,8 @@ static void host_sem_curved_body(const char *s, float cx, float cy, float r, flo
             if (y > y1) y1 = y;
         }
     }
-    add(SEM_TEXT, s, x0, y0, x1, y1, a);
+    sem_node_t *n = add(SEM_TEXT, s, x0, y0, x1, y1, a);
+    if (n) memcpy(n->arc, (float[6]){ cx, cy, r - px, r, fminf(a0, a1), fmaxf(a0, a1) }, sizeof n->arc);
 }
 
 // ----- targets, the top bar -----
@@ -214,6 +215,15 @@ static float inter(const sem_node_t *a, const sem_node_t *b)
     float w = fminf(a->x1, b->x1) - fmaxf(a->x0, b->x0), h = fminf(a->y1, b->y1) - fmaxf(a->y0, b->y0);
     return w > 0 && h > 0 ? w * h : 0;
 }
+/// Two curved texts round one centre (a dial's numerals): apart when their bands or their angles are, whatever their boxes do.
+static bool arcs_apart(const sem_node_t *a, const sem_node_t *b)
+{
+    const float *A = a->arc, *B = b->arc;
+    if (A[3] <= 0 || B[3] <= 0 || fabsf(A[0] - B[0]) > 1 || fabsf(A[1] - B[1]) > 1) return false;
+    float mid = remainderf((A[4] + A[5]) / 2 - (B[4] + B[5]) / 2, 360);
+    float touch = 0.25f * fminf(A[3] - A[2], B[3] - B[2]);        // (a band is the font's size: a quarter of it is no ink)
+    return A[2] + touch >= B[3] || B[2] + touch >= A[3] || fabsf(mid) >= (A[5] - A[4] + B[5] - B[4]) / 2;
+}
 static float area(const sem_node_t *a) { return fmaxf(0, a->x1 - a->x0) * fmaxf(0, a->y1 - a->y0); }
 static sem_problem_t *problem(sem_problem_t *out, int *n, int cap, const char *check, const sem_node_t *a, const sem_node_t *b)
 {
@@ -246,7 +256,7 @@ int host_sem_check(sem_problem_t *out, int cap, float min_target)
                 const sem_node_t *b = &tree[j];
                 if (b->kind != SEM_TEXT || b->part != SEM_PART_SCREEN || b->a < 0.5f) continue;
                 float o = inter(a, b), m = fminf(area(a), area(b));
-                if (m > 0 && o > 0.25f * m && (p = problem(out, &n, cap, "text-overlap", a, b)))
+                if (m > 0 && o > 0.25f * m && !arcs_apart(a, b) && (p = problem(out, &n, cap, "text-overlap", a, b)))
                     snprintf(p->msg, sizeof p->msg, "screen \"%s\": texts \"%s\" and \"%s\" overlap (%.0f%% of the smaller)", a->screen, a->label, b->label, 100 * o / m);
             }
             /* fall through: text under the top bar */

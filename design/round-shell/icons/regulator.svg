@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+<!-- figOS regulator (wasm-apps/regulator): the hollow minute hand and the hour's own small dial -->
+<circle id="disc" cx="96" cy="96" r="96" fill="#26301D"/>
+<circle cx="66" cy="122" r="27" fill="none" stroke="#7E9A58" stroke-width="8"/>
+<path d="M66 122 L51 114" stroke="#A58CFF" stroke-width="12" stroke-linecap="round"/>
+<path d="M110 82 L138 52" stroke="#CDFF8A" stroke-width="28" stroke-linecap="round"/>
+<path d="M110 82 L138 52" stroke="#26301D" stroke-width="11" stroke-linecap="round"/>
+<circle cx="96" cy="96" r="7" fill="#CDFF8A"/>
+</svg>

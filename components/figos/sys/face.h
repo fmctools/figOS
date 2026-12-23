@@ -26,6 +26,8 @@ const char *fig__face_name(void);
 void fig__face_wake(void);
 const char *fig__face_edge(int *icon, bool *tonal);
 void fig__face_edge_tap(void);
+/// An installed app was removed: its face's slots and their choices go.
+void fig__face_forget(const fig_app_t *app);
 /// The slots' choices read again from the settings.
 void fig__face_reload(void);
 /// A product's default provider for a slot ("md", "b": a face's code and a slot's id), tried before the OS's

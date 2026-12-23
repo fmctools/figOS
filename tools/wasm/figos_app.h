@@ -77,8 +77,8 @@ enum {
     FIG_C_SEED, FIG_C_SUCCESS_CONTAINER,   // (figOS of 2026-12-22 on; an older one draws them black)
     FIG_C_COUNT
 };
-/// A colour that is the user's content (their calendar's, a photo's), 0xRRGGBB, in place of a role. The app's own parts
-/// take the roles. (With fig_list and the phone's services: an older figOS refuses those apps.)
+/// A colour that is the user's content (their calendar's, a photo's) or a watch face's own palette, 0xRRGGBB, in place of
+/// a role (face_aod's 60 % doesn't touch it: take a dimmer one there). An app's own parts take the roles. (With fig_list and the phone's services: an older figOS refuses those apps.)
 #define FIG_RGB(rgb) (1 << 24 | (rgb))
 // ----- type roles (Wear's type scale) -----
 enum {
@@ -236,6 +236,17 @@ FIG_IMPORT(text_box) float fig_text_box(int type, const char *s, int n, float x,
 #define FIG_ERR_BUSY (-7)
 FIG_IMPORT(phone_send) int fig_phone_send(const void *msg, int n);
 FIG_IMPORT(phone_recv) int fig_phone_recv(void *msg, int cap);
+
+// ----- from here to the helpers: a face's dial and slots (an older figOS refuses an app that uses them) -----
+/// A short text on the circle r round the middle of the glass, its middle at `deg` (as fig_arc: 0 to the right, clockwise),
+/// its capitals centred on r, upright on both halves: a dial's numerals.
+FIG_IMPORT(text_arc) void fig_text_arc(int type, const char *s, int n, float r, float deg, int color, float alpha);
+/// In face_draw(): a slot for a value the user picks (hold the face, Edit; the OS lists what the apps give, draws it, opens
+/// it on a tap and keeps the choice). i 0…2, a circle d across at (cx, cy); it may move between frames (with a hand).
+/// def, n: what it shows until the user picks ("sys.battery", "sys.date", "heart.app", …; n 0: nothing). accent on disc, a
+/// ring round it; a value with a range as a ring of ticks; FIG_C_BACKGROUND as disc: neither, and a plain arc. 1: something shows there. d 0: only that answer, to lay the
+/// face out first (while the slots are edited every one is there). Not in face_aod(): 0.
+FIG_IMPORT(face_slot) int fig_face_slot(int i, float cx, float cy, float d, const char *def, int n, int accent, int disc, int ring);
 
 // ----- helpers (no libc needed) -----
 static inline int fig_strlen(const char *s) { int n = 0; while (s[n]) n++; return n; }
