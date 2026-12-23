@@ -902,6 +902,10 @@ const fig_text_layer_t *fig_text_layer(const fig_text_style_t *st, const char *s
 
 /// The frame's hash (gfx.h): a layer by what it holds (a cached text layer by its key; any other, an icon, by its bytes),
 /// where and how it's drawn. True in a probe (draw nothing).
+static const fig_text_layer_t *known_l;
+static uint32_t known_id;
+void text__layer_known(const fig_text_layer_t *l, uint32_t id) { known_l = l; known_id = id; }
+
 static bool probe_layer(int tag, const fig_text_layer_t *l, float x, float y, float k, fig_color_t c, float a)
 {
     const char *p = (const char *)l, *lo = (const char *)layers, *hi = lo + sizeof(layer_t) * LAYERS;
@@ -918,6 +922,7 @@ static bool probe_layer(int tag, const fig_text_layer_t *l, float x, float y, fl
         id = L->hash;
         if (L->str) gfx_hash_bytes(L->str, strlen(L->str));
     }
+    else if (l == known_l) id = known_id;                       // (an icon: hashing its bytes was 12 % of a list's scroll)
     else { gfx_hash_bytes(l->cov, (size_t)l->w * l->h); id = 0; }
     gfx_hash_bytes(&id, sizeof id);
     const float v[8] = { l->w, l->h, l->ox, l->oy, x, y, k, a };

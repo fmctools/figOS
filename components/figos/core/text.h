@@ -18,6 +18,9 @@ void text_stats(text_stats_t *out);
 void text_flush(void);
 /// The rasteriser's scratch, emptied: before each glyph rasterised outside text.c (curved_text.c).
 void text__scratch_reset(void);
+/// A layer that isn't a cached text layer, known by a number for the frame's hash in place of all its bytes: the caller
+/// says so before each draw of it, and the number must change whenever its pixels do (an icon: its id and size).
+void text__layer_known(const fig_text_layer_t *l, uint32_t id);
 
 /// A layer drawn in panel px (gfx.h), its top-left at (x, y), scaled k; hashed as fig_text_layer_draw_scaled hashes, so a
 /// probe draws nothing. For the icons, which rasterise at the panel's size themselves.

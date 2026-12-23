@@ -389,6 +389,31 @@ blends by spans and stores without blending over black, and scaled or turned tex
 timed by span length) says where the rest of a frame goes. The engine's pixels aren't the loops' (a rounding step), so
 the host never runs it: goldens and the check against the full re-render stay the loops'.
 
+### Where a scroll's CPU time goes, by the simulator's profile (2026-12-24)
+
+No watch was in reach, so this is the simulator as a board that shows whole buffers (`run --whole`, the watch's
+`gfx_trunc` dither on), sampled with macOS `sample` at 1 ms while a list is dragged up and down 150 times. Only the code
+the watch also runs is counted (the simulator's panel, its semantics tree and its frame copies are left out). The Mac's
+memory is fast: on the watch loops that read or write the whole frame weigh more than here.
+
+| | Settings scrolled | Calendar's agenda scrolled |
+| --- | --- | --- |
+| `gfx__dither` (the pass over the frame at `gfx_end`) | 32 % | 32 % |
+| `gfx_cov_row` (text at its size, and the rows of scaled text) | 13 % | 19 % |
+| `layer_scaled_px` (text of the rows shrunk near the rim) | 10 % | 14 % |
+| `gfx_hash_bytes` (the frame's hash) | 13 % | 1 % |
+| `blend_run`, `fill_rgb` | 7 %, 7 % | 6 %, 4 % |
+| round shapes (`circ_aa`, `arc`, `circ_row`) | 10 % | 9 % |
+
+- **The hash was the icons'.** An icon's layer isn't a cached text layer, so `probe_layer` hashed all its bytes at every
+  draw, in the probe and in the drawing. It is known by its id and size now (`text__layer_known`): 175 of 1,323 samples
+  -> none. The bench's 49,607 frame hashes are unchanged.
+- **The dither rewrites four pixels of ten.** Of the 4-pixel groups it visits in these scrolls 22 to 31 % are black
+  (read and skipped), 30 to 41 % already stand on the panel's levels (read and compared), 37 to 43 % are written again:
+  the dimmed rows' containers and an app's own colours are flat colours off the panel's levels. Not changed yet.
+- **Nothing else is one large cost.** The rest is the whole glass drawn again at every frame of a scroll: text, shapes
+  and fills each take a tenth or two. A scroll gets several times faster only by not drawing again what only moved.
+
 ## Notes dictation: release → words in the note (2026-10-20)
 
 Dictating into a note felt close to a minute on the device. Measured from the moment the mic is let go to
