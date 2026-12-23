@@ -27,6 +27,8 @@ void fig__face_wake(void);
 const char *fig__face_edge(int *icon, bool *tonal);
 void fig__face_edge_tap(void);
 /// An installed app was removed: its face's slots and their choices go.
+/// The knob in the face's editor: 1 taken, 0 an end, −1 not its.
+int fig__face_rotary(int detents);
 void fig__face_forget(const fig_app_t *app);
 /// The slots' choices read again from the settings.
 void fig__face_reload(void);

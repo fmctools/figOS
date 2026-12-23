@@ -194,6 +194,7 @@ phase (`same_as = "pomodoro.left"`, status "Focus %T" or "Break %T").
 - `fc.<face>.<slot>`: a provider id, or `none` for Nothing (for example `fc.md.l = sys.battery`). Unset: the slot's
   defaults, the first one present.
 - `fs<slot>.<app id>` (the id cut to 11): the same for a slot, 0 to 2, of a face an app draws. Removing the app clears them.
+- `fp.<app id>` (the id cut to 12): the palette, 0 to 7, of such a face.
 - An assigned provider whose app is gone leaves its slot empty. It does not fall back to another app.
 - `fc.co.hero`: the hero's app id, or `none`.
 - `fc.col`: the face colour.
@@ -224,6 +225,10 @@ At rest a face draws nothing new: the frame loop's probe finds the frame unchang
   its glyph in the accent), opens it on a tap where it was last drawn, and shows Edit under the face in the picker. In
   the editor an empty slot still has its place. The always-on version has none. The OS remembers the slots of the four
   such faces drawn last; the choices are in the settings. `wasm-apps/regulator`; `tools/host/scenarios/p12-regulator.scn`.
+- It can have up to eight palettes: `fig_face_palette(colours, n)`, called first in both its drawings, gives a colour that
+  stands for each and returns the picked one's index. The editor shows them as dots along the glass's lower edge, in place
+  of "Tap a slot": a swipe or the crown goes to the next, a tap takes the nearest dot. It's saved as the editor goes. A
+  swipe right before the first, a tap at the top or the top button puts the editor away. Apps' own colours don't follow.
 - Its always-on version is `fig_app_t.face_aod` (the same signature; for an installed app, the export `face_aod()`):
   drawn once a minute while the screen is off and the panel lit (`board_ambient`, the CMF Watch Pro 2 with its AOD on),
   with the theme's colours at 60 % and full alpha, so black still covers what's under it. No seconds, few lit pixels.

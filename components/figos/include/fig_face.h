@@ -82,6 +82,9 @@ typedef struct fig_face_hero {
 /// disc or ring, and a plain arc), opens it on a tap and keeps the choice. It may move between frames (with a hand). True: something shows there. d 0: only that answer, to
 /// lay the face out first; while the slots are edited it's true, so each has its place. Not in face_aod: false.
 bool fig_face_slot(const fig_xf_t *f, float a, int i, float cx, float cy, float d, const char *def, fig_color_t accent, fig_color_t disc, fig_color_t ring);
+/// The palettes of a face an app draws (face_draw and face_aod; call it first, every time): a colour each, 1…8, that stands
+/// for it in the editor's row of dots. Returns the one the user picked (0 until they do); the OS keeps it.
+int fig_face_palette(const fig_color_t *colors, int n);
 
 /// A duration as a complication writes it into text (12 bytes): m:ss under an hour, 1h15 from an hour.
 void fig_comp_time(char *text12, int seconds);

@@ -233,7 +233,17 @@ static const face_t FACES[NFACES] = {
 // ones drawn lately, after the OS's (the picker shows three at once)
 #define NAPPF 4
 #define NROWS (NFACES + NAPPF)
-typedef struct { char id[24]; uint32_t used; int hi; char def[3][32]; face_t f; } appf_t;   // id: its app's, "": free
+#define NPAL 8
+typedef struct {
+    char id[24];                   // its app's, "": free
+    uint32_t used;
+    int hi;                        // slots in the drawing now
+    int np, pal;                   // its palettes (fig_face_palette) and the one picked, −1: not read from the settings yet
+    bool palAsked, palSave;        // it asked in the drawing now; picked in the editor, saved as that goes
+    fig_color_t sw[NPAL];
+    char def[3][32];
+    face_t f;
+} appf_t;
 static appf_t *AF;                 // [NAPPF], PSRAM
 static const face_t *face_at(int row) { return row < NFACES ? &FACES[row] : &AF[row - NFACES].f; }
 static int app_row(const fig_app_t *a)     // its row, −1: it has drawn no slot
@@ -271,6 +281,7 @@ static int offered(int *out)
 static const fig_app_t *drawn_face(void) { const fig_app_t *a = fig_face_app(); return a && a->face_draw ? a : NULL; }
 static bool faceDrew;              // its face is what the home shows now (false: the OS's, no slots of which are hidden)
 static const fig_app_t *slotsOf;   // the app whose face is being drawn (fig_face_slot is its)
+static const fig_app_t *palOf;     // the same, its always-on one too (fig_face_palette)
 /// The row of the face that shows (−1: an app's with no slots).
 static int shown_row(void) { return faceDrew ? app_row(drawn_face()) : curFace; }
 /// An app's own face through f, or its always-on one (aod); false: it drew none (no time yet, or it can't).
@@ -290,11 +301,16 @@ static bool app_draws(const fig_app_t *ap, bool aod, const fig_xf_t *f, float a)
     fig__set_theme(th);
     const void *b = fig__blame_push(ap);
     slotsOf = aod ? NULL : ap;                  // (the always-on one has none)
+    palOf = ap;
     int row = app_row(ap);
-    if (row >= 0) AF[row - NFACES].hi = 0;
+    if (row >= 0) { AF[row - NFACES].hi = 0; AF[row - NFACES].palAsked = false; }
     bool ok = draw(f, a);
-    slotsOf = NULL;
-    if (!aod && ok && (row = app_row(ap)) >= 0) AF[row - NFACES].f.n = AF[row - NFACES].hi;   // (an update may have fewer)
+    slotsOf = palOf = NULL;
+    if (!aod && ok && (row = app_row(ap)) >= 0) {        // (an update may have fewer)
+        appf_t *F = &AF[row - NFACES];
+        F->f.n = F->hi;
+        if (!F->palAsked) F->np = 0;
+    }
     fig__blame_pop(b);
     fig__set_theme(NULL);
     return ok;
@@ -794,25 +810,31 @@ static void render_circle(const fig_xf_t *f0, float a, float cx, float cy, float
     }
 }
 
-bool fig_face_slot(const fig_xf_t *f, float a, int i, float cx, float cy, float d, const char *def, fig_color_t accent, fig_color_t disc, fig_color_t ring)
+static int app_row_make(const fig_app_t *app)
 {
-    if (!slotsOf || !SC || i < 0 || i > 2) return false;
-    int row = app_row(slotsOf);
+    int row = app_row(app);
     if (row < 0) {                                                   // its first: a free row, or the one drawn longest ago
         int k = 0;
         for (int j = 1; j < NAPPF; j++) if (AF[j].used < AF[k].used) k = j;
-        AF[k] = (appf_t){ .f = { .code = "", .name = "" } };
-        snprintf(AF[k].id, sizeof AF[k].id, "%s", slotsOf->id);
+        AF[k] = (appf_t){ .pal = -1, .f = { .code = "", .name = "" } };
+        snprintf(AF[k].id, sizeof AF[k].id, "%s", app->id);
         static const char *const ID[] = { "0", "1", "2" }, *const LABEL[] = { "First", "Second", "Third" };
         for (int j = 0; j < 3; j++) AF[k].f.s[j] = (slot_t){ ID[j], LABEL[j], SH_CIRCLE, 0, 0, 0, { RV, ST, SI }, { NULL } };
         for (int j = 0; j < 3; j++) { SC[(NFACES + k) * 3 + j].prov = -1; SC[(NFACES + k) * 3 + j].have = false; SC[(NFACES + k) * 3 + j].d.type = FIG_COMP_EMPTY; }
         row = NFACES + k;
     }
     static uint32_t clock_;
+    AF[row - NFACES].used = ++clock_;
+    return row;
+}
+
+bool fig_face_slot(const fig_xf_t *f, float a, int i, float cx, float cy, float d, const char *def, fig_color_t accent, fig_color_t disc, fig_color_t ring)
+{
+    if (!slotsOf || !SC || i < 0 || i > 2) return false;
+    int row = app_row_make(slotsOf);
     appf_t *F = &AF[row - NFACES];
     slot_t *s = &F->f.s[i];
     slotc_t *c = &SC[row * 3 + i];
-    F->used = ++clock_;
     if (F->hi <= i) F->hi = i + 1;
     if (F->f.n <= i || strcmp(F->def[i], def ? def : "")) {          // new here, or another default: its provider is found
         snprintf(F->def[i], sizeof F->def[i], "%s", def ? def : "");  // and asked in the next step
@@ -844,6 +866,67 @@ bool fig_face_slot(const fig_xf_t *f, float a, int i, float cx, float cy, float 
     return true;
 }
 
+static void pal_key(char *k, size_t n, const char *id) { snprintf(k, n, "fp.%.12s", id); }
+int fig_face_palette(const fig_color_t *colors, int n)
+{
+    if (!palOf || !SC || !colors || n < 1) return 0;
+    if (n > NPAL) n = NPAL;
+    appf_t *F = &AF[app_row_make(palOf) - NFACES];
+    memcpy(F->sw, colors, n * sizeof *colors);
+    F->np = n; F->palAsked = true;
+    if (F->pal < 0) {
+        char k[16], v[8] = "";
+        pal_key(k, sizeof k, F->id);
+        F->pal = settings_get(k, v, sizeof v) && v[0] >= '0' && v[0] < '0' + NPAL ? v[0] - '0' : 0;
+    }
+    return F->pal < n ? F->pal : 0;
+}
+/// The face in the editor, when it has palettes to pick from (else NULL).
+static appf_t *pal_face(void)
+{
+    int r = Mp && M.mode == 2 && drawn_face() ? app_row(drawn_face()) : -1;
+    return r >= NFACES && AF[r - NFACES].np > 1 ? &AF[r - NFACES] : NULL;
+}
+static bool pal_pick(appf_t *F, int i)         // false: past an end
+{
+    int was = F->pal < F->np ? F->pal : 0;
+    i = i < 0 ? 0 : i >= F->np ? F->np - 1 : i;
+    if (i == was) return false;
+    F->pal = i; F->palSave = true;
+    fig_sfx(FIG_SFX_CLICK);
+    return true;
+}
+static void pal_save(void)
+{
+    for (int i = 0; AF && i < NAPPF; i++) {
+        if (!AF[i].palSave) continue;
+        AF[i].palSave = false;
+        char k[16], v[4];
+        pal_key(k, sizeof k, AF[i].id);
+        snprintf(v, sizeof v, "%d", AF[i].pal);
+        settings_set(k, v);
+    }
+}
+/// The knob in the editor: the next palette (−1: it has none, the turn isn't its).
+int fig__face_rotary(int d)
+{
+    appf_t *F = pal_face();
+    return F ? pal_pick(F, (F->pal < F->np ? F->pal : 0) + d) : -1;
+}
+// the palettes' dots along the glass's lower edge, the first at the left
+#define PAL_R 212.0f
+#define PAL_STEP 9.0f
+static float pal_deg(const appf_t *F, int i) { return 90 - (i - (F->np - 1) / 2.0f) * PAL_STEP; }
+static void pal_draw(const appf_t *F, const fig_xf_t *f, float a, fig_color_t ring)
+{
+    for (int i = 0; i < F->np; i++) {
+        float t = pal_deg(F, i) * (PI_F / 180), x = C + PAL_R * cosf(t), y = C + PAL_R * sinf(t);
+        bool on = i == (F->pal < F->np ? F->pal : 0);
+        if (on) fig_gfx_arc(FIG_X(f, x), FIG_Y(f, y), 14 * f->k, 3 * f->k, 0, 2 * PI_F, ring, a);
+        fig_circle(f, x, y, 9, F->sw[i], a);
+    }
+}
+
 /// An app's face went with its app (an installed one removed): what its slots were filled with too.
 void fig__face_forget(const fig_app_t *app)
 {
@@ -855,6 +938,9 @@ void fig__face_forget(const fig_app_t *app)
         snprintf(k, sizeof k, "fs%d.%.11s", i, app->id);
         if (settings_get(k, v, sizeof v)) settings_set(k, "");
     }
+    char k[16], v[8];
+    pal_key(k, sizeof k, app->id);
+    if (settings_get(k, v, sizeof v)) settings_set(k, "");
 }
 
 /// Wear's short text with no container: the icon (or image) and one line; returns its width (draw false: measure only).
@@ -1272,7 +1358,9 @@ void fig__face_draw(const fig_xf_t *f, float a)
     }
     if (ek > 0.004f) {
         fig__set_theme(th);
-        fig_text_c(&FIG_TYPE_BODY_MEDIUM, "Tap a slot", f, C, 412, th->onSurfaceVariant, a * ek);
+        const int r = fa ? app_row(fa) : -1;
+        if (r >= 0 && AF[r - NFACES].np > 1) pal_draw(&AF[r - NFACES], f, a * ek, th->onSurface);
+        else fig_text_c(&FIG_TYPE_BODY_MEDIUM, "Tap a slot", f, C, 412, th->onSurfaceVariant, a * ek);
         fig__set_theme(NULL);
     }
 }
@@ -1377,6 +1465,7 @@ void fig__face_picker(void)
 void fig__face_leave(void)
 {
     if (!Mp || M.mode == 0) return;
+    pal_save();
     M.mode = 0;
     fig_spring_to(&M.zoom, 1); fig_spring_to(&M.editK, 0);
     int off[MAXOFFER], n = offered(off);
@@ -1429,9 +1518,9 @@ const char *fig__face_edge(int *icon, bool *tonal)
     if (!Mp || M.mode != 1) return NULL;
     int off[MAXOFFER], n = offered(off), i = (int)roundf(M.pos.value);
     if (i < 0 || i >= n) return NULL;
-    if (off[i] >= NFACES) {                                        // an app's face: when it has slots
+    if (off[i] >= NFACES) {                                        // an app's face: when it has slots or palettes
         int r = app_row(fig_app_at(off[i] - NFACES));
-        if (r < 0 || !face_at(r)->n) return NULL;
+        if (r < 0 || (!face_at(r)->n && AF[r - NFACES].np < 2)) return NULL;
     }
     *icon = FIG_ICON_EDIT; *tonal = true;
     return "Edit";
@@ -1498,7 +1587,10 @@ bool fig__face_tap(float x, float y)
     if (M.mode == 2) {                                          // the editor: a slot opens its provider list
         const int row = drawn_face() ? app_row(drawn_face()) : curFace;
         int si = slot_at(row, x, y, 0.86f, -18);
-        if (si >= 0) {
+        appf_t *F = pal_face();
+        if (F && hypotf(x - C, y - C) > 184 && y > C + 100) {   // the palettes' dots: the nearest
+            pal_pick(F, (int)roundf((90 - atan2f(y - C, x - C) * (180 / PI_F)) / PAL_STEP + (F->np - 1) / 2.0f));
+        } else if (si >= 0) {
             M.listFace = row; M.listSlot = si == 3 ? -1 : si;
             fig_sfx(FIG_SFX_CLICK);
             fig_nav_push(&FIG_SCREEN_COMPLICATIONS, FIG_ENTER_PUSH);
@@ -1579,13 +1671,20 @@ bool fig__face_drag(int phase, int axis, float dx, float dy, float v)
         M.pos.resting = false;
         return true;
     }
-    // the editor: a swipe right puts it away
+    // the editor: a swipe is the next palette; right, before the first or with none, puts it away
+    appf_t *F = phase == FIG_DRAG_END && axis == 0 && fabsf(dx) > 60 ? pal_face() : NULL;
+    if (F && (pal_pick(F, (F->pal < F->np ? F->pal : 0) + (dx < 0 ? 1 : -1)) || dx < 0)) return true;
     if (phase == FIG_DRAG_END && axis == 0 && dx > 80) { fig_sfx(FIG_SFX_CLICK); fig__face_leave(); }
     return true;
 }
 
 /// The slots' choices read from the settings again (after a provider list, or a console "set fc.…").
-void fig__face_reload(void) { asgVer = (uint32_t)-1; dirtyAll = true; heroVer++; }
+void fig__face_reload(void)
+{
+    pal_save();
+    for (int i = 0; AF && i < NAPPF; i++) AF[i].pal = -1;
+    asgVer = (uint32_t)-1; dirtyAll = true; heroVer++;
+}
 
 // ===== the provider list (a list screen pushed from the editor; the current one checked; Nothing last) =====
 

@@ -331,7 +331,8 @@ countdown) and `stopwatch.time` (a count-up), the OS's `sys.battery` and `sys.da
   picker beside the OS's faces; swipes, the long press, the unread dot and the ongoing chip stay the OS's
   (design/os/face-model.md §9). Its always-on version: `.face_aod`, the same signature. Slots the user fills (up to 3):
   `fig_face_slot(f, a, i, cx, cy, d, "sys.battery", accent, disc, ring)` where each stands this frame; the OS draws the
-  value, opens it on a tap and offers Edit in the picker. Numerals round a dial: `fig_text_arc`.
+  value, opens it on a tap and offers Edit in the picker. Numerals round a dial: `fig_text_arc`. Its palettes:
+  `int p = fig_face_palette(colours, n)` first in both drawings (a colour each, up to 8; Edit offers them as dots).
 - **The app as the watch face**: `.face_screen = &MAIN`; the user turns it on in Settings › Apps › the app › Use as
   face, or picks it in the face picker; the app may ask with `fig_face_app_request(&APP, on_answer)` (the OS asks
   once, with an AlertDialog). Its screen becomes the root: home, the top button from an app and the launcher's back go
@@ -1420,6 +1421,9 @@ FIG_EXPORT(draw) void draw(void)                        // 466 × 466 coordinate
   `face_draw`, i 0…2, wherever it stands this frame (it may move with a hand). The OS draws the value, a tap opens it,
   and the picker's Edit fills it. false: empty; with d 0 it only answers that. Numerals round a dial: `fig_text_arc`.
   The examples are `wasm-apps/regulator` and `wasm-apps/dial`; they need a figOS that has these calls (an older one refuses to install it).
+- Its palettes, for the user to pick one: `int p = fig_face_palette(MAIN, sizeof MAIN)` first in `face_draw` and
+  `face_aod`: an array of colours (`FIG_RGB` or roles), up to 8, one that stands for each palette. Edit shows them as a
+  row of dots (a swipe, the crown or a tap picks); the answer is the index, and the face draws in its colours.
 - Its always-on display: export `face_aod()` too (`wasm-apps/dial`). Drawn once a minute with the screen off, its colours
   at 60 %: no seconds, thin or hollow shapes on black. Without it the OS's time and date show there. In a scenario:
   `ambient on`, `shot`, `ambient off`.
