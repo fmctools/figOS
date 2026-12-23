@@ -758,10 +758,11 @@ static void test_watch(void)
     CHECK(!fig_gps_get(&A, &g) && fig_gps_start(&A) == FIG_ERR_DENIED, "revoked in Settings: off, and the hold dropped");
     fig_health_day_t d;
     CHECK(fig_health_today(&A, &d) == FIG_ERR_UNSUPPORTED, "no records on this board");
-    host_console("watch", "health 300 500 55 120 8000 10000");
+    host_console("watch", "health 300 500 55 120 8000 10000 25 30 9 12");
     CHECK(fig_health_today(&A, &d) == FIG_OK && d.kcal == 300 && d.kcal_goal == 500 && d.hr_max == 120, "today's records");
     CHECK(d.hr_last == 72, "the last reading outlives the sensor and the wrist (%d)", d.hr_last);
     CHECK(d.steps == 8000 && d.steps_goal == 10000 && d.steps_h[8] == 1120 && d.kcal_h[8] == 42, "steps, by hour too");
+    CHECK(d.active_min == 25 && d.active_goal == 30 && d.stand == 9 && d.stand_goal == 12 && d.stand_h[6] == 0 && d.stand_h[7] == 1 && d.stand_h[15] == 1 && d.stand_h[16] == 0, "exercise and stand, by hour too");
     int v = 0;
     const double t0 = fig_now();             // (a measurement counts from fig_now)
     host_console("watch", "measure 96");

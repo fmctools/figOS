@@ -196,6 +196,7 @@ const fig_theme_t *fig_theme_for_seed(uint32_t seed)
             themes[j].info = fig_hex(0x9dcbfb); themes[j].onInfo = fig_hex(0x003355);
             themes[j].infoContainer = fig_hex(0x25496a); themes[j].onInfoContainer = fig_hex(0xcfe5ff);
             themes[j].onTertiary = fig_hex(0x412d00);
+            th->ringMove = fig_hex(0xff1254); th->ringExercise = fig__panel_true(0x92e82a); th->ringStand = fig__panel_true(0x1eeaef);   // (the red: levels the dither keeps flat)
             // the pill's rest: in the neutral schemes the scheme's own grey with its text (as FIG_PILL_TONE_NEUTRAL), not
             // the seed's opposite hue at tone 22, which was olive under a lavender fill and brown under a blue one (the
             // volume and brightness discs in Settings; 2026-11-06); the vivid schemes keep theirs

@@ -70,7 +70,11 @@ typedef struct {
     // toneField (tone 11), toneBand (14), toneKnob (22), toneKnobHi (28: the mode dial's items), toneGhost (23), toneTick
     // (62), and vivid (tone 64, chroma 72: the seed at full strength, a mark or an indicator)
     fig_color_t toneField, toneBand, toneKnob, toneKnobHi, toneGhost, toneTick, vivid;
+    // the day's activity, the same in every scheme and at full strength: calories (red), exercise (green), stand (cyan).
+    // A ring's track is its own colour dimmed: fig_color_dim(th->ringStand, FIG_RING_TRACK)
+    fig_color_t ringMove, ringExercise, ringStand;
 } fig_theme_t;
+#define FIG_RING_TRACK 0.22f
 
 /// A seed with this bit set (`.seed = 0xFA674F | FIG_SEED_VIVID`) gets the seed's vivid scheme: Material's TonalSpot (dark,
 /// watch) instead of the round shell's neutral one, so its containers carry the seed's hue. No

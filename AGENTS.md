@@ -201,7 +201,7 @@ Reference apps:
 | `apps/lamp` | the CrowPanel's own (`.needs = FIG_HW_LEDS`): the knob as the main input (`.rotary`: round a ring of hues on the rim, a level, an effect), the knob's hold for the next mode, `fig_leds_lamp` (a light the OS keeps and animates with the screen off), state in the settings |
 | `apps/orbit` | a game for a dial and a tap: a paddle turned round the rim by the knob (`.rotary`, `fig_rotary_raw`); without a knob and with an IMU the board is the dial (the paddle fixed at the bottom, the playfield turned by gravity's angle and the gyro); else a finger dragged round the rim, a tap to slow time, the balls as the screen's moving part (`.draw_moving`: only their boxes sent), an attract mode that plays itself before a round, the paddle on the LEDs as an arc of light (`fig_leds_arc`), a gem's pulse and a lost ball's red one (`fig_leds_flash`) |
 | `apps/heart` | the live heart rate (`fig_hr_*`), held only while its screen shows; the day's range by hour; health data turned off in Settings as a state; the last reading as a complication (`hr_last`, the sensor off) in its app shortcut's place (`heart.app`) |
-| `apps/activity` | the day's records (`fig_health_today`): Steps and Calories as two pages, each its goal's gauge round the rim and the day by hour; the knob pages; steps, distance and calories as complications, each opening its page |
+| `apps/activity` | the day's records (`fig_health_today`): the rings (calories, exercise, stand, as the stock's) and a page each for Steps, Calories, Exercise and Stand, its goal's gauge round the rim and the day by hour; the knob pages; steps, distance and calories as complications, each opening its page |
 | `apps/stress`, `apps/oxygen` | a measurement the user starts (`fig_measure_*`): an EdgeButton that is Measure or Stop, the loading indicator while it runs, off the wrist and no answer as their own words, stopped when the screen goes; the last value and the day by hour (`stress_last`, `spo2_last`), and as a complication |
 | `apps/weather` | the HTTPS client and the place: a JSON API, refresh and backoff, stale data shown as "--" (`valid_until`), a scenario that plays the network (`http reply`), a tile, a complication; one reading and a forecast row (calm, no ring); the top bar: the place as its one button, no clock; its blind: the places, then Settings (a switch, an action, a fact) |
 
@@ -641,13 +641,14 @@ fig_vibrate(40, 0.5f);                    // one buzz (≤ 2 s); a pattern is th
 - A reading comes about once a second; bpm 0 is "none yet or off the wrist". Each read is cheap (cached a second).
 - Weather `code`s are the phone app's own (1…26), not mapped yet: an icon of your own or nothing, never as text. Sleep
   stages are `kind` 0…3, not yet named. Steps, their goal,
-  metres and each hour's steps and calories are there too (`d.steps`, `d.steps_h[h]`), not yet for installed apps.
+  metres, minutes of exercise and stand hours with their goals, and each by hour are there too (`d.steps`, `d.steps_h[h]`,
+  `d.active_min`, `d.stand`, `d.stand_goal`), not yet for installed apps.
 - Installed apps: the same as imports (`hr_start`, `hr_bpm`, `gps_get`, `health_today`, `media_*`, `weather_*`,
   `vibrate`: `tools/wasm/figos_app.h`), and, from figOS of 2026-12-22 on, its menu in the top bar (`top_bar`, `menu_row`), the
   crown (`rotary()`), sounds and the alarm, notifications, a value and a chip on the faces, left-to-right swipes and the
   tilt. `wasm-apps/` has 2048, Orbit, Tilt Maze, Pomodoro and Calendar (`agenda`), the watch's store apps, written with them (`util.h`).
 - Scenarios, the simulator and a board on a desk play them with the console's `watch` (`console watch …` in a
-  scenario): `watch hr 72|off-wrist|off`, `watch gps LAT LON [ALT]|nofix|off`, `watch health KCAL GOAL LO HI [STEPS GOAL]|off`,
+  scenario): `watch hr 72|off-wrist|off`, `watch gps LAT LON [ALT]|nofix|off`, `watch health KCAL GOAL LO HI [STEPS GOAL [MINUTES GOAL STAND GOAL]]|off`,
   `watch measure VALUE|fail|off-wrist|off` (with `watch health`: a measurement's answer, 3 s after it starts),
   `watch phone on|off`, `watch media playing|paused TITLE|ARTIST|off`, `watch weather TEMP CODE CITY|off`,
   `watch vibrate on|off`. Played, a part exists for `fig_has` on any profile; `bin/figos sim --profile
@@ -892,7 +893,7 @@ THUNDERSTORM` and `GRID STRAIGHTEN TARGET TIMELAPSE COFFEE LOCATION REFRESH LOCK
 SKIP_PREVIOUS VOLUME_UP VOLUME_DOWN KEYBOARD TERMINAL DEVICES OPEN_IN_NEW MUSIC_NOTE SCREENSHOT_MONITOR`, and
 `LAPTOP_OFF`, and `CHEVRON_LEFT` and `UNDO BACKSPACE`, and
 `WATCH`, and `LIGHTBULB`, and `BLUETOOTH DO_NOT_DISTURB`, and `HEART STEPS FIRE`, and
-`SPO2 STRESS`.
+`SPO2 STRESS EXERCISE STAND`.
 New ones are generated from Material Symbols by the maintainers' icon generator (an OS change: ask in an issue first).
 
 A list item's draw callback gets its own coordinates `(0, 0)…(w, h)` through `f` (which carries the item's chord
@@ -1066,6 +1067,8 @@ New board bring-up (the console's commands go through `bin/figos dev --target bo
   - for particular parts: `timeText` (TimeText, onBackground at tone 80), `track` (the scroll indicator's track),
     `pillRest onPillRest` (the pill slider's rest, below), and `seed` (the seed colour itself, an avatar's fill, and
     no role);
+  - the day's activity, the same in every scheme: `ringMove ringExercise ringStand` (calories, exercise, stand; a ring's
+    track: `fig_color_dim(c, FIG_RING_TRACK)`), for these three counts only;
   - the semantic colours `success … onInfoContainer` and the seed tones `toneField … vivid`, both below.
 
   Background is black (draw nothing). figOS ships schemes for the seeds 0xD97757 0xF3AE07 0x9BC2E5 0xFACD35 0xE52B3F
