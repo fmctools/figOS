@@ -50,8 +50,11 @@ Type codes: RV is RANGED_VALUE, ST is SHORT_TEXT, SI is SMALL_IMAGE.
 ### The face colour
 - One face colour tints the date chip, the ranged arcs, the icons and Bold's numerals. Everything else is near-white on
   black.
-- The colour is the setting `fc.col`: `lavender` (the default), `sky`, `amber` or `coral`. Each is a fixed set of HCT tones
-  of its hue (`face.c`, `PALS`): accent, bold, chip, text on the chip, track, disc, the ongoing chip's disc, ink and dim.
+- Each face has its own: `lavender` (the default), `sky`, `amber`, `coral`, `mint` or `rose`, picked in the editor from the
+  dots along the glass's lower edge (a swipe, the crown, a tap: as the palettes of a face an app draws, §9) and kept as
+  `fc.<face>.col`. A face with none picked shows `fc.col`.
+- Each is a fixed set of HCT tones of its hue (`face.c`, `PALS`): accent, bold, chip, text on the chip, track, disc, the
+  ongoing chip's disc, ink and dim. The warm ones' track and discs are plain grey: their hue reads brown at those tones.
 - Error and attention colours come from the system seed's theme (`error`, `tertiary`).
 
 ## 3. How a slot draws its data (the renderers)
@@ -183,7 +186,8 @@ phase (`same_as = "pomodoro.left"`, status "Focus %T" or "Break %T").
   `FIG_TYPE_TITLE_SMALL`. A tap sets the face in the middle. The EdgeButton says Edit. The picker also lists every app
   that has a `face_screen`, drawn small.
 - **The editor.** Edit shows the current face at 0.86, lifted 18 px, with each slot outlined in dashes in `primary` (the
-  hero's in `tertiary`) and "Tap a slot" in `FIG_TYPE_BODY_MEDIUM` at y 412. A tap on a slot pushes the provider list.
+  hero's in `tertiary`) and its colours as dots along the lower edge ("Tap a slot" at y 412 for
+  an app's face without palettes). A tap on a slot pushes the provider list.
 - **The provider list.** A list screen of the providers that share a type with the slot, the current one checked, and
   "Nothing" last.
 - The picker and the editor zoom on `FIG_SPRING_WEAR_STANDARD_DEFAULT_SPATIAL`.
@@ -197,7 +201,7 @@ phase (`same_as = "pomodoro.left"`, status "Focus %T" or "Break %T").
 - `fp.<app id>` (the id cut to 12): the palette, 0 to 7, of such a face.
 - An assigned provider whose app is gone leaves its slot empty. It does not fall back to another app.
 - `fc.co.hero`: the hero's app id, or `none`.
-- `fc.col`: the face colour.
+- `fc.<face>.col`: the face's colour, by name; `fc.col`: that of a face with none picked.
 - `face.app`: the app that is the face, or empty.
 
 ## 8. Motion
@@ -264,5 +268,4 @@ At rest a face draws nothing new: the frame loop's probe finds the frame unchang
 - No complication types beyond the six above (Wear's MONOCHROMATIC_IMAGE, PHOTO_IMAGE, GOAL_PROGRESS and WEIGHTED_ELEMENTS
   are not in the API).
 - No timeline of future data from a provider.
-- No settings screen for the face colour; `fc.col` is set from the console or a scenario (`set fc.col sky`).
 - No face draws an ongoing activity's status text.
