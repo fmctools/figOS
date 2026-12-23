@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
-<!-- figOS california (wasm-apps/california): the dial's triangle at 12 and bars at 3, 6 and 9, the hands at 10:09 -->
-<circle id="disc" cx="96" cy="96" r="96" fill="#F2E6C8"/>
-<path d="M96 46 L80 18 H112 Z" fill="#3B2A1E"/>
-<path d="M150 96 H172 M96 150 V172 M20 96 H42" stroke="#3B2A1E" stroke-width="10" stroke-linecap="round"/>
-<path d="M96 96 L62 76" stroke="#3B2A1E" stroke-width="14" stroke-linecap="round"/>
-<path d="M96 96 L140 70" stroke="#3B2A1E" stroke-width="9" stroke-linecap="round"/>
-<circle cx="96" cy="96" r="7" fill="#FF7A2F"/>
-</svg>
