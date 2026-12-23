@@ -75,7 +75,8 @@ one from your own build.
 For people, `docs/` has the setup per operating system and board (docs/getting-started.md), a first app from start to
 finish (docs/tutorial.md), the app rules in short (docs/apps.md), recovery (docs/recovery.md) and the known issues
 (docs/known-issues.md). docs/wp2-health.md: how the CMF Watch Pro 2's stock firmware measures heart rate, stress, SpO2, sleep and
-activity.
+activity. docs/wp2-display-engine.md: the watch's Display Engine, what it gives the renderer, how to measure on a
+watch, and what is still open.
 
 ## The simulator and a real board
 
