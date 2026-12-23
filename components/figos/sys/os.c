@@ -854,6 +854,22 @@ static void frame(float dt, double tn)
         retained = stillValid && !dirty && h == stillHash && gfx_retain_ok();
         stillHash = h; stillValid = !dirty;
     } else stillValid = false;
+    int rr, rb[4];
+    if (retained && fig__face_ring(&rr, rb) && !fig_mic_live()) {   // a face's ring: drawn alone over the rest (face.c)
+        phase = "begin (waiting for the frame to be sent)";
+        gfx_ring_next(rr, rb);
+        gfx_begin();
+        phase = "draw";
+        gfx_frame_clip(0, 0, FIG_REF_W, FIG_REF_H);
+        FIG_SEM(host_sem_frame_keep());
+        fig__face_ring_only = true;
+        draw_all();
+        fig__face_ring_only = false;
+        gfx_retain(); fig__retained_frames++;
+        phase = "end (queueing the frame)";
+        gfx_end();
+        return;
+    }
     if (retained) {
         // the regions to send: each box now, each box last frame (where a part was), padded for antialiasing, and
         // any that touch merged (a pixel is drawn once a frame)

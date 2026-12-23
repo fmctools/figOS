@@ -114,6 +114,10 @@ int gfx_damage(int r[GFX_DAMAGE_MAX][4]);
 void gfx_damage_commit(void);
 /// Before gfx_begin: the frame will be a retained one (a board that shows whole frames has it drawn over the last).
 void gfx_retain_next(void);
+/// The same for a frame that redraws only what turns round the glass's middle, outside the circle r, and the box (a face's
+/// ring): gfx_begin clears just that, over the last frame. Only where gfx_ring_ok: a board that shows whole frames.
+void gfx_ring_next(int r, const int box[4]);
+bool gfx_ring_ok(void);
 /// While on, drawing adds nothing to the hash (and gfx_hash_dirty does nothing): the caller hashed a token of its own
 /// for it first (a still element that writes the frame itself, such as a face's hero that isn't animating). Off by default.
 void gfx_hash_hold(bool on);

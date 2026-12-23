@@ -16,3 +16,4 @@ typedef enum { SEM_PART_SCREEN, SEM_PART_CHROME, SEM_PART_OVERLAY } sem_part_t;
 #define host_sem_arc(...) ((void)0)
 #define host_sem_time(in) ((void)(in))
 #define host_sem_frame_begin() ((void)0)
+#define host_sem_frame_keep() ((void)0)

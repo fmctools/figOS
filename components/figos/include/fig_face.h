@@ -85,6 +85,10 @@ bool fig_face_slot(const fig_xf_t *f, float a, int i, float cx, float cy, float 
 /// The palettes of a face an app draws (face_draw and face_aod; call it first, every time): a colour each, 1…8, that stands
 /// for it in the editor's row of dots. Returns the one the user picked (0 until they do); the OS keeps it.
 int fig_face_palette(const fig_color_t *colors, int n);
+/// A ring that turns round a face an app draws, smoothly: draw it in fig_app_t.face_moving (called after face_draw, over it),
+/// and say here, in face_draw, every time, what face_moving keeps to: outside the circle r round the middle, and the box
+/// (reference px; w 0: none), where face_draw draws nothing. While the rest stands still a frame may be face_moving alone.
+void fig_face_ring(float r, float x, float y, float w, float h);
 
 /// A duration as a complication writes it into text (12 bytes): m:ss under an hour, 1h15 from an hour.
 void fig_comp_time(char *text12, int seconds);

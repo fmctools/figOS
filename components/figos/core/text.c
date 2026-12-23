@@ -989,6 +989,84 @@ static void layer_scaled_px(const fig_text_layer_t *l, float x, float y, float k
     emoji_layer_px(l, x, y, k, al);
 }
 
+/// The steps [*i0, *i1) of s + i·d (16.16) that are on a bitmap n wide and a pixel each side of it.
+static void turned_span(int32_t s, int32_t d, int n, int *i0, int *i1)
+{
+    const float lo = -65536.0f - s, hi = n * 65536.0f - s;
+    if (d > -16 && d < 16) { if (lo > 0 || hi <= 0) *i1 = *i0; return; }
+    const float a = lo / d, b = hi / d;
+    const int from = (int)ceilf(fminf(fmaxf(fminf(a, b), 0), 1e4f)), to = (int)floorf(fminf(fmaxf(fmaxf(a, b), -1), 1e4f)) + 1;
+    if (from > *i0) *i0 = from;
+    if (to < *i1) *i1 = to;
+}
+
+/// A layer turned: its point (px, py), from the box's top-left, at (x, y) in panel px, its x axis along `phi` (radians, clockwise),
+/// scaled k. Bilinear from the one upright bitmap, so any angle, place and size costs the same and nothing is rasterised
+/// again (no hashing: the caller does, curved_text.c; no emoji).
+void text__layer_turned(const fig_text_layer_t *l, float px, float py, float x, float y, float k, float phi, fig_color_t c, float a)
+{
+#if GFX_SCALED
+    const char *b = (const char *)l, *lo = (const char *)layers, *hi = lo + sizeof(layer_t) * LAYERS;
+    if (l && layers && b >= lo && b < hi) {              // the panel's own copy (layer_out_px)
+        const layer_t *L = (const layer_t *)(b - offsetof(layer_t, pub));
+        fig_text_style_t st = { L->font, L->size, L->line, L->tracking };
+        l = layer_make(players, &player_bytes, &player_tick, &st, L->str, L->wrap_w, L->max_lines, (fig_text_align_t)L->align, FIG_REF_K);
+        px *= FIG_REF_K; py *= FIG_REF_K; k /= FIG_REF_K;
+    }
+#endif
+    if (!l || !(k > 0.01f) || !row_buf) return;
+    const int al = alpha256(a), W = l->w, H = l->h;
+    if (!al || W <= 0 || H <= 0) return;
+    const float cs = cosf(phi), sn = sinf(phi);
+    // the middle of the bitmap on the frame, and its turned box
+    const float mx = (l->ox + W / 2.0f - px) * k, my = (l->oy + H / 2.0f - py) * k;
+    const float cx = x + mx * cs - my * sn, cy = y + mx * sn + my * cs;
+    const float hw = ((W + 1) * fabsf(cs) + (H + 1) * fabsf(sn)) * k / 2, hh = ((W + 1) * fabsf(sn) + (H + 1) * fabsf(cs)) * k / 2;
+    int x0 = (int)floorf(cx - hw), y0 = (int)floorf(cy - hh), x1 = (int)ceilf(cx + hw), y1 = (int)ceilf(cy + hh);
+    int ya, yb, fa, fb, fc, fd;
+    gfx__cov_clip_px(&ya, &yb);
+    if (x0 < 0) x0 = 0;
+    if (y0 < ya) y0 = ya;
+    if (x1 > FIG_W) x1 = FIG_W;
+    if (y1 > yb) y1 = yb;
+    if (gfx__frame_clip_px(&fa, &fb, &fc, &fd)) { if (x0 < fa) x0 = fa; if (y0 < fb) y0 = fb; if (x1 > fc) x1 = fc; if (y1 > fd) y1 = fd; }
+    if (x0 >= x1 || y0 >= y1) return;
+    gfx_touch(x0, y0, x1, y1);
+    const uint32_t col = rgb8(c);
+    const float q = 65536 / k;
+    const int32_t ux = (int32_t)lroundf(cs * q), uy = (int32_t)lroundf(-sn * q);    // a step right on the frame, in the bitmap
+    for (int j = y0; j < y1; j++) {
+        const float dx = x0 + 0.5f - cx, dy = j + 0.5f - cy;
+        int32_t u = (int32_t)lroundf((dx * cs + dy * sn) * q + (W - 1) * 32768.0f), v = (int32_t)lroundf((dy * cs - dx * sn) * q + (H - 1) * 32768.0f);
+        int i = 0, n = x1 - x0;                      // of the row, what the bitmap (a pixel wider each side) crosses
+        turned_span(u, ux, W, &i, &n); turned_span(v, uy, H, &i, &n);
+        const int i0 = i;
+        uint32_t any = 0;
+        for (u += ux * i, v += uy * i; i < n; i++, u += ux, v += uy) {
+            const int sx = u >> 16, sy = v >> 16;
+            const uint32_t fx = u >> 8 & 255, fy = v >> 8 & 255;
+            uint32_t q = 0;                          // the four pixels round it: two of a row, two of the next
+            if ((unsigned)sx < (unsigned)(W - 1) && (unsigned)sy < (unsigned)(H - 1)) {
+                uint16_t r0, r1;
+                const uint8_t *r = l->cov + sy * W + sx;
+                memcpy(&r0, r, 2); memcpy(&r1, r + W, 2);
+                q = r0 | (uint32_t)r1 << 16;
+            } else {
+                for (int e = 0; e < 4; e++) {
+                    const int ex = sx + (e & 1), ey = sy + (e >> 1);
+                    if ((unsigned)ex < (unsigned)W && (unsigned)ey < (unsigned)H) q |= (uint32_t)l->cov[ey * W + ex] << (8 * e);
+                }
+            }
+            if (q) {
+                const uint32_t m = (q & 0xFF00FF) * (256 - fx) + (q >> 8 & 0xFF00FF) * fx;
+                q = ((m & 0xFFFF) * (256 - fy) + (m >> 16) * fy + (1 << 15)) >> 16;
+            }
+            row_buf[i] = (uint8_t)q;
+            any |= q;
+        }
+        if (any) gfx_cov_row(x0 + i0, j, row_buf + i0, n - i0, col, al);
+    }
+}
 
 #if GFX_SCALED
 /// A layer of the reference space on the panel, its top-left at (x, y) panel px, scaled k: a text layer by its copy

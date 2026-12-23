@@ -62,6 +62,7 @@ int host_sem_check(sem_problem_t *out, int cap, float min_target_px);
 void host_sem_time(bool in);                        // the recorder's own time, from outside sem.c (taken out of draw time)
 
 // the harness (host.c)
+void host_sem_frame_keep(void);                     // …of a part of it: the last tree stays
 void host_sem_frame_begin(void);                    // a frame is drawn: start a new tree
 void host_sem_frame_end(void);                      // it was sent: it is the tree now
 int host_sem_count(void);

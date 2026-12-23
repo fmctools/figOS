@@ -229,6 +229,13 @@ At rest a face draws nothing new: the frame loop's probe finds the frame unchang
   stands for each and returns the picked one's index. The editor shows them as dots along the glass's lower edge, in place
   of "Tap a slot": a swipe or the crown goes to the next, a tap takes the nearest dot. It's saved as the editor goes. A
   swipe right before the first, a tap at the top or the top button puts the editor away. Apps' own colours don't follow.
+- It can have a ring that turns at every frame: `fig_app_t.face_moving` (an installed app's export `face_moving()`) draws it
+  over `face_draw`'s picture, and `fig_face_ring(r, x, y, w, h)`, called in `face_draw` every time, says what it keeps to:
+  outside the circle r, and the box. On a board that shows whole frames (the CMF Watch Pro 2) a frame in which the rest
+  hashes the same clears and draws that alone (`gfx_ring_next`): in the emulator Regulator's takes 22 ms instead of 51, so it
+  runs at some 28 frames a second (2026-12-23; not measured on a watch). An ongoing activity's chip stands across the
+  ring's edge: while one shows, whole frames. `fig_text_arc` draws a short text (a numeral) as one picture turned, so
+  no glyph is rasterised for its angle. The host's `--whole` runs test it.
 - Its always-on version is `fig_app_t.face_aod` (the same signature; for an installed app, the export `face_aod()`):
   drawn once a minute while the screen is off and the panel lit (`board_ambient`, the CMF Watch Pro 2 with its AOD on),
   with the theme's colours at 60 % and full alpha, so black still covers what's under it. No seconds, few lit pixels.

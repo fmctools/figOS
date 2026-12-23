@@ -315,6 +315,22 @@ void fig_text_arc(const fig_text_style_t *t, const char *s, const fig_xf_t *f, f
     const bool low = sinf(deg * (PI / 180)) > -0.01f;
     fig_curved_style_t st = { t->font, t->size * f->k, low ? FIG_CURVED_BOTTOM : FIG_CURVED_TOP, FIG_X(f, cx), FIG_Y(f, cy), 1000, deg, 0, t->tracking * f->k };
     const float base = r * f->k + (low ? 0.5f : -0.5f) * fig_text_cap_height(t) * f->k;    // the baseline's radius
+    // a numeral or two, straight within a pixel of the arc: one upright picture of it, turned. No glyph is rasterised for its
+    // angle, so a ring of them can turn, and the face shrink, at every frame
+    const fig_text_layer_t *l = fig_text_layer(t, s, 0, 1, FIG_TEXT_LEFT);
+    const float w = l ? l->box_w * f->k : 1e9f;
+    if (l && !l->nemoji && w * w < 8 * base) {
+        const float th = deg * (PI / 180), dir = low ? -1 : 1, half = w / 2 / base, pad = 1.5f * st.px / base, rb = gfx_px(base);
+        const float v[] = { t->font, st.px, st.cx, st.cy, base, deg, c.r, c.g, c.b, a };
+        FIG_SEM(host_sem_curved(s, st.cx, st.cy, base + st.px * (low ? 0.2f : 0.8f), st.px, (th - dir * half) * 180 / PI, (th + dir * half) * 180 / PI, a));
+        shape_op_arc(gfx_px(st.cx), gfx_px(st.cy), rb, gfx_px(3 * st.px), th - half - pad, th + half + pad);
+        gfx_hash_f(81, v, 10);
+        gfx_hash_bytes(s, strlen(s));
+        if (!gfx_op_skip())
+            text__layer_turned(l, l->box_w / 2, floorf(fig_text_baseline(t) + 0.5f), gfx_px(st.cx) + rb * cosf(th), gfx_px(st.cy) + rb * sinf(th),
+                               gfx_px(f->k), th + dir * (PI / 2), c, a);
+        return;
+    }
     st.radius += base - metrics(&st).rb;
     fig_curved_draw(&st, s, c, a);
 }

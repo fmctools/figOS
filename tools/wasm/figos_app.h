@@ -35,6 +35,7 @@
 //                                                      //   the face picker; the OS keeps every touch, and draws the unread
 //                                                      //   dot (16, 233) and the running task's chip (233, 428, 52 across)
 //                                                      //   over it. With no draw(), the app is a face only: not in the launcher
+//   FIG_EXPORT(face_moving) void face_moving(void) { … } // the part of it that moves at every frame: fig_face_ring
 //   FIG_EXPORT(face_aod) void face_aod(void) { … }     // the same face on the always-on display, the screen off: drawn once a
 //                                                      //   minute (no seconds), the colours at 60 %. Few lit pixels: thin or hollow
 //                                                      //   shapes on black. Without it the OS shows its own time and date (as
@@ -120,6 +121,7 @@ FIG_IMPORT(edge_button) void fig_edge_button(const char *label, int n, int icon)
 FIG_IMPORT(display_size) int fig_display_size(void);              // 466 (or 240 on the CrowPanel: coordinates stay 466)
 FIG_IMPORT(now) double fig_now(void);                              // seconds since boot
 FIG_IMPORT(clock) int fig_clock(void);                             // the local time: seconds since midnight (-1: not set)
+FIG_IMPORT(clock_ms) int fig_clock_ms(void);                       // the same in milliseconds, for a hand that sweeps
 FIG_IMPORT(wake_at) void fig_wake_at(double t);                    // frame() then, even with the screen off (-1: none)
 FIG_IMPORT(keep_on) void fig_keep_on(int on);                      // keep the screen on while its screen shows
 FIG_IMPORT(close) void fig_close(void);                            // leave its screen (as back)
@@ -251,6 +253,11 @@ FIG_IMPORT(face_slot) int fig_face_slot(int i, float cx, float cy, float d, cons
 /// most, that stands for it when the user picks one (hold the face, Edit: a swipe, the crown or a tap on its dot).
 /// bytes: sizeof colors. The one picked, 0 until then; the OS keeps it.
 FIG_IMPORT(face_palette) int fig_face_palette(const int *colors, int bytes);
+/// A ring that turns round the face smoothly (from fig_clock_ms): draw it in the export face_moving(), called after
+/// face_draw() and over it, and say here, in face_draw(), every time, what face_moving() keeps to: outside the circle r
+/// round the middle, and the box (w 0: none), where face_draw() draws nothing. While the rest stands still a frame is
+/// face_moving() alone, some 3 times cheaper.
+FIG_IMPORT(face_ring) void fig_face_ring(float r, float x, float y, float w, float h);
 
 // ----- helpers (no libc needed) -----
 static inline int fig_strlen(const char *s) { int n = 0; while (s[n]) n++; return n; }

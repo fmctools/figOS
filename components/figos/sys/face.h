@@ -7,6 +7,10 @@ float fig_ongoing_progress(const struct fig_app *app, bool *has);
 // ----- the OS's (home.c, os.c) -----
 /// The face drawn through f at alpha a (the home pager's page).
 void fig__face_draw(const fig_xf_t *f, float a);
+/// The ring of the face that shows at rest (fig_face_ring, fig_app_t.face_moving), when a frame may redraw it alone; and that
+/// frame's drawing: with the flag set the face draws only its ring.
+bool fig__face_ring(int *r, int box[4]);
+extern bool fig__face_ring_only;
 void fig__face_step(float dt, bool visible);
 /// A tap on the face (screen px); true when something took it.
 bool fig__face_tap(float x, float y);

@@ -53,13 +53,13 @@ static const char *TAG = "apps";
 
 // ----- the app's exports (ABI 1) -----
 enum { X_ENTER, X_STEP, X_DRAW, X_TAP, X_PRESS, X_DRAG, X_TOP_PRESS, X_FRAME, X_EDGE_TAP, X_START,
-       X_ROTARY, X_MENU_COUNT, X_MENU_ITEM, X_MENU_PICK, X_FACE, X_FACE_DRAW, X_FACE_AOD, X_LIST_ROW, X_LIST_TAP, NX };
+       X_ROTARY, X_MENU_COUNT, X_MENU_ITEM, X_MENU_PICK, X_FACE, X_FACE_DRAW, X_FACE_AOD, X_FACE_MOVING, X_LIST_ROW, X_LIST_TAP, NX };
 static const char *const XNAME[NX] = { "enter", "step", "draw", "tap", "press", "drag", "top_press", "frame", "edge_tap", "start",
-                                         "rotary", "menu_count", "menu_item", "menu_pick", "face", "face_draw", "face_aod", "list_row", "list_tap" };
+                                         "rotary", "menu_count", "menu_item", "menu_pick", "face", "face_draw", "face_aod", "face_moving", "list_row", "list_tap" };
 // each export's signature (i i32, f f32): its parameters, then its results after the ':'. WAMR writes an export's results
 // into the call's argv whatever the caller expects, so a module whose exports differ is refused, never called.
 static const char *const XSIG[NX] = { ":", "f:", ":", "ff:", "ffi:", "iifff:i", ":i", "f:", ":", ":",
-                                        "i:i", "i:i", "ii:i", "ii:", ":", ":", ":", "ifffi:", "i:" };
+                                        "i:i", "i:i", "ii:i", "ii:", ":", ":", ":", ":", "ifffi:", "i:" };
 
 typedef struct {
     uint32_t magic;                        // 'FWA1'
@@ -241,6 +241,7 @@ static int h_face_slot(wasm_exec_env_t e, int i, float x, float y, float d, cons
     cstr(b, sizeof b, def, n);
     return fig_face_slot(curF, curA, i, x, y, d, b, role(accent), role(disc), role(ring));
 }
+static void h_face_ring(wasm_exec_env_t e, float r, float x, float y, float w, float h) { if (drawing(e)) fig_face_ring(r, x, y, w, h); }
 /// The palettes of the app's watch face (fig_face_palette).
 static int h_face_palette(wasm_exec_env_t e, const int32_t *c, int bytes)
 {
@@ -305,6 +306,18 @@ static int h_clock(wasm_exec_env_t e)
     struct tm tm;
     localtime_r(&t, &tm);
     return tm.tm_hour * 3600 + tm.tm_min * 60 + tm.tm_sec;
+}
+/// The same in milliseconds, for a hand that sweeps. The clock counts whole seconds: where one starts is learnt from
+/// fig_now() as they pass (right from the first that does).
+static int h_clock_ms(wasm_exec_env_t e)
+{
+    const int s = h_clock(e);
+    if (s < 0) return -1;
+    static double start = 1e9;                        // fig_now() where second 0 would have started
+    const double x = fig_now() - s;
+    if (x < start || x > start + 1.05) start = x;   // (set, or past midnight: from here)
+    else if (x > start + 0.999) start = x - 0.999;
+    return s * 1000 + (int)((x - start) * 1000);
 }
 static void h_wake_at(wasm_exec_env_t e, double t) { slot_t *s = slot_of(e); if (s) fig_wake_at(&s->app, t != t ? -1 : t); }
 static void h_keep_on(wasm_exec_env_t e, int on) { slot_t *s = slot_of(e); if (s) fig_screen_keep_on(&s->app, on != 0); }
@@ -652,6 +665,7 @@ static const NativeSymbol NATIVES[] = {
     { "text_arc", (void *)h_text_arc, "(i*~ffif)", NULL },
     { "face_slot", (void *)h_face_slot, "(ifff*~iii)i", NULL },
     { "face_palette", (void *)h_face_palette, "(*~)i", NULL },
+    { "face_ring", (void *)h_face_ring, "(fffff)", NULL },
     { "text_width", (void *)h_text_width, "(i*~)f", NULL },
     { "text_box", (void *)h_text_box, "(i*~fffiiif)f", NULL },
     { "list", (void *)h_list, "(*~i)", NULL },
@@ -660,6 +674,7 @@ static const NativeSymbol NATIVES[] = {
     { "display_size", (void *)h_display_size, "()i", NULL },
     { "now", (void *)h_now, "()F", NULL },
     { "clock", (void *)h_clock, "()i", NULL },
+    { "clock_ms", (void *)h_clock_ms, "()i", NULL },
     { "wake_at", (void *)h_wake_at, "(F)", NULL },
     { "keep_on", (void *)h_keep_on, "(i)", NULL },
     { "close", (void *)h_close, "()", NULL },
@@ -1053,16 +1068,18 @@ static void t_frame(slot_t *s, float dt)
     static void f##k(float dt) { t_frame(&S[k], dt); } \
     static bool g##k(fig_comp_type_t t, fig_comp_data_t *d) { (void)t; return t_comp(&S[k], d); } \
     static bool fd##k(const fig_xf_t *f, float a) { return t_face_draw(&S[k], X_FACE_DRAW, f, a); } \
-    static bool fa##k(const fig_xf_t *f, float a) { return t_face_draw(&S[k], X_FACE_AOD, f, a); }
+    static bool fa##k(const fig_xf_t *f, float a) { return t_face_draw(&S[k], X_FACE_AOD, f, a); } \
+    static bool fm##k(const fig_xf_t *f, float a) { return t_face_draw(&S[k], X_FACE_MOVING, f, a); }
 T(0) T(1) T(2) T(3) T(4) T(5) T(6) T(7) T(8) T(9) T(10) T(11) T(12) T(13) T(14) T(15)
 T(16) T(17) T(18) T(19) T(20) T(21) T(22) T(23) T(24) T(25) T(26) T(27) T(28) T(29) T(30) T(31)
 _Static_assert(FIG_WASM_MAX == 32, "one T(k) and R(k) a slot");
-#define R(k) { e##k, st##k, d##k, ta##k, p##k, dr##k, tp##k, ea##k, et##k, o##k, f##k, g##k, fd##k, fa##k }
+#define R(k) { e##k, st##k, d##k, ta##k, p##k, dr##k, tp##k, ea##k, et##k, o##k, f##k, g##k, fd##k, fa##k, fm##k }
 static const struct {
     void (*enter)(void); void (*step)(float); void (*draw)(const fig_xf_t *, float); void (*tap)(float, float);
     void (*press)(float, float, bool); bool (*drag)(int, int, float, float, float); bool (*top_press)(void);
     const char *(*edge_action)(int *, bool *); void (*edge_tap)(void); void (*open)(void); void (*frame)(float);
     bool (*comp)(fig_comp_type_t, fig_comp_data_t *); bool (*face_draw)(const fig_xf_t *, float); bool (*face_aod)(const fig_xf_t *, float);
+    bool (*face_moving)(const fig_xf_t *, float);
 } TR[FIG_WASM_MAX] = {
     R(0), R(1), R(2), R(3), R(4), R(5), R(6), R(7), R(8), R(9), R(10), R(11), R(12), R(13), R(14), R(15),
     R(16), R(17), R(18), R(19), R(20), R(21), R(22), R(23), R(24), R(25), R(26), R(27), R(28), R(29), R(30), R(31),
@@ -1074,6 +1091,7 @@ static void face_fill(slot_t *s)
     int k = (int)(s - S);
     s->app.face_draw = s->m.face ? TR[k].face_draw : NULL;
     s->app.face_aod = s->m.face ? TR[k].face_aod : NULL;             // (false without the export: known only once loaded)
+    s->app.face_moving = s->m.face ? TR[k].face_moving : NULL;       // (the same)
     s->app.on_open = s->m.face == 2 ? NULL : TR[k].open;
 }
 static void slot_fill(slot_t *s)
@@ -1520,7 +1538,7 @@ const char *fig__wasm_uninstall(const char *id)
     // the slot is free; its app record keeps valid strings and no callbacks (anything that still holds it reads a
     // dead app, never NULL), until a new install takes the slot
     s->used = false; s->damaged = false; s->trapped = false; s->closeReq = false; s->loadReq = false;
-    s->app.on_frame = NULL; s->app.on_open = NULL; s->app.face_draw = s->app.face_aod = NULL;
+    s->app.on_frame = NULL; s->app.on_open = NULL; s->app.face_draw = s->app.face_aod = s->app.face_moving = NULL;
     art_set(s, NULL, 0);
     return NULL;
 }
