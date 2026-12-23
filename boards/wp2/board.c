@@ -463,6 +463,9 @@ static bool de_cov(uint8_t *px, int w, int h, const uint8_t *cov, uint32_t rgb, 
         de_state = de_on;
     }
     if (!de_on) return false;
+    // ponytail: only what deblend proved on the watch: an even width, the mask's address a multiple of 4. A text layer of
+    // an odd width (most are) stays the loop's until deblend runs odd widths and offset masks on a watch
+    if ((w & 1) || ((uintptr_t)cov & 3)) return false;
     const uint32_t a = alpha >= 256 ? 255 : (uint32_t)alpha;
     if (wp2_de_blend(px, FIG_W * 3, (uint32_t)w, (uint32_t)h, a << 24 | rgb, (uint8_t *)(uintptr_t)cov, (uint32_t)w)) { de_refused++; return false; }
     de_calls++;
