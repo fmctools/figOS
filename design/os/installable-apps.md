@@ -128,6 +128,11 @@ in a type role and alignment, `text_width`, `icon`, the EdgeButton), colours as 
 `leds_release`: design/os/leds.md; added 2026-11-10, still ABI 1, as a module that doesn't import them is unchanged; so
 everything figos_app.h marks 2026-12-22: the top bar's menu, the crown, sounds, notifications, the faces, the tilt; and its last group: a list (`list`), wrapped text (`text_box`), the phone's services). An install is refused when the module imports anything else, or something by the wrong signature.
 
+`health_today` returns the day's health records after the user allows health access. The original buffer contains heart
+rate, SpO2 and stress by hour. A buffer sized to `FIG_HEALTH_INTS` also contains steps, distance, exercise minutes and
+stand hours, their goals, and each activity measure by hour. These activity fields were appended, so apps built with
+the earlier shorter buffer continue to receive the original records.
+
 The phone's services (`phone_send`, `phone_recv`) are FMC Companion's mini-app RPC (its docs/miniapp-rpc.md: the calendar,
 reminders, web requests …), answered by the phone app, which asks the user per app. The OS passes on what starts with
 `R1Q` alone, from the app on the screen alone, and right before it says which app that is (`R1I`, its id), so no app can
