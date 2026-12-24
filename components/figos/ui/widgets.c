@@ -270,7 +270,7 @@ void fig_scroll_indicator(const fig_xf_t *f, float a, float pos, float size)
 void fig_page_indicator(const fig_xf_t *f, float a, int n, float pos)
 {
     if (a <= 0.004f || n < 2) return;
-    const float r = (C - 10) * f->k, step = 20.0f / (C - 10), cx = FIG_X(f, C), cy = FIG_Y(f, C);
+    const float r = (C - 10) * f->k, step = fminf(20.0f, 160.0f / (n - 1)) / (C - 10), cx = FIG_X(f, C), cy = FIG_Y(f, C);
     float bgA = (n - 1) * step / 2 + 3.0f / (C - 10);
     fig_gfx_arc(cx, cy, r, 24 * f->k, PI_F / 2 - bgA, PI_F / 2 + bgA, fig_rgb(0, 0, 0), a * 0.85f);
     for (int i = 0; i < n; i++) {

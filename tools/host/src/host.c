@@ -29,6 +29,19 @@
 #include "fig_home.h"
 #include "fig_perm_int.h"
 #include "textview.h"
+
+// Source-specific phone descriptors are not registered launcher apps.
+#include "../../../boards/wp2/phone_apps.h"
+// phone-notify's names: the watch's own phone apps (boards/wp2/phone_apps.c), by the stock's app type
+static const fig_app_t *fig_phone_app_by_id(const char *id)
+{
+    static const struct { const char *id; uint8_t type; } T[] = {
+        { "phone_messages", 0x00 }, { "phone_whatsapp", 0x08 }, { "phone_telegram", 0x0C }, { "phone_messenger", 0x0D },
+        { "phone_facebook", 0x11 }, { "phone_instagram", 0x12 }, { "phone_discord", 0x15 }, { "phone_gmail", 0x1B },
+        { "phone_outlook", 0x1D }, { "phone_call", 0xFD }, { "phone_other", 0xFF } };
+    for (unsigned i = 0; i < sizeof T / sizeof T[0]; i++) if (!strcmp(id, T[i].id)) return phone_app(T[i].type);
+    return NULL;
+}
 #include "host_sem.h"
 #include "host_colour.h"
 #include <setjmp.h>
@@ -459,9 +472,13 @@ static void run_line(char *line)
         if (sscanf(args, "%31s %279[^\n]", id, rest) < 1) bad(line);
         const fig_app_t *app = NULL;
         for (int i = 0; i < fig_app_count(); i++) if (!strcmp(fig_app_at(i)->id, id)) app = fig_app_at(i);
+        if (!app) app = fig_phone_app_by_id(id);
         if (!app && strcmp(id, "-")) bad(line);   // "-": no app (the system's), nothing to open: its text
         char *bar = strchr(rest, '|');
         if (bar) *bar++ = 0;
+        // Terminal-injected phone notifications should behave like the WP2 bridge: wake the simulated watch first,
+        // otherwise a notification sent while the screen is asleep can expire before the user can tap it.
+        { extern void fig__wake_now(void); fig__wake_now(); }
         fig_notify(app, rest, bar ? bar : "", NULL, NULL);
     }
     else if (!strcmp(cmd, "press")) {            // press top|bottom: a short click (top: the app's, else home; bottom: lock)

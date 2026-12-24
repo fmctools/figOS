@@ -11,6 +11,8 @@
 // The app: FIG_APP(...) once, then the callbacks it has (each optional) as FIG_EXPORT functions:
 //
 //   FIG_APP("hello", "Hello", "D97757", "play");       // id (a-z 0-9 _ -, ≤ 15), name, seed colour (hex), icon (below)
+//   FIG_NOTIFY_SOURCES("whatsapp,telegram");             // or "all"; the user chooses access in Settings > Apps
+//   FIG_NOTIFY_PRIORITY(20);                              // optional: higher priority wins if apps overlap
 //   FIG_EXPORT(enter) void enter(void) { … }           // its screen opened
 //   FIG_EXPORT(step) void step(float dt) { … }         // each frame while its screen shows
 //   FIG_EXPORT(draw) void draw(void) { … }             // draw the screen, from state only (466 × 466 coordinates)
@@ -35,11 +37,11 @@
 //                                                      //   the face picker; the OS keeps every touch, and draws the unread
 //                                                      //   dot (16, 233) and the running task's chip (233, 428, 52 across)
 //                                                      //   over it. With no draw(), the app is a face only: not in the launcher
-//   FIG_EXPORT(face_moving) void face_moving(void) { … } // the part of it that moves at every frame: fig_face_ring
 //   FIG_EXPORT(face_aod) void face_aod(void) { … }     // the same face on the always-on display, the screen off: drawn once a
 //                                                      //   minute (no seconds), the colours at 60 %. Few lit pixels: thin or hollow
 //                                                      //   shapes on black. Without it the OS shows its own time and date (as
 //                                                      //   does a figOS from before 2026-12-23, which ignores it)
+//   FIG_EXPORT(notification) void notification(int source_bit) { … } // after a granted notification tap opens this app
 //
 // Rules: as AGENTS.md's for native apps. Colours only as FIG_C_* roles, text only in FIG_T_* roles, never block (a
 // callback has FIG_BUDGET_MS and FIG_BUDGET_OPS), draw from state (a still screen sends nothing). The C library's pure
@@ -55,6 +57,8 @@
 #ifdef FIG_APP_NATIVE                 // (the benchmark builds the same app natively to compare)
 #define FIG_APP(id, name, seed, icon)
 #define FIG_ICON(file)
+#define FIG_NOTIFY_SOURCES(sources)
+#define FIG_NOTIFY_PRIORITY(priority)
 #define FIG_EXPORT(name)
 #define FIG_IMPORT(name)
 #else
@@ -64,9 +68,30 @@
 /// tools/gen-app-icons.py hello --svg hello.svg --out hello.icon. Without it (and on a figOS before it) the icon is
 /// FIG_APP's glyph on a disc of the seed's colour.
 #define FIG_ICON(file) __asm__(".section .custom_section.figos_icon,\"\",@\n.incbin \"" file "\"\n.text\n")
+#define FIG_NOTIFY_SOURCES(sources) \
+    __asm__(".section .custom_section.figos_app,\"\",@\n.ascii \"notifications=" sources "\\n\"\n.text\n")
+#define FIG_NOTIFY_PRIORITY_(v) #v
+#define FIG_NOTIFY_PRIORITY(v) \
+    __asm__(".section .custom_section.figos_app,\"\",@\n.ascii \"notification_priority=" FIG_NOTIFY_PRIORITY_(v) "\\n\"\n.text\n")
 #define FIG_EXPORT(name) __attribute__((export_name(#name)))
 #define FIG_IMPORT(name) __attribute__((import_module("figos"), import_name(#name)))
 #endif
+
+// Notification source bits, used by FIG_NOTIFY_SOURCES("whatsapp,telegram") and notification(source).
+enum {
+    FIG_NOTIFY_SOURCE_MESSAGES  = 1 << 0,
+    FIG_NOTIFY_SOURCE_WHATSAPP  = 1 << 1,
+    FIG_NOTIFY_SOURCE_TELEGRAM  = 1 << 2,
+    FIG_NOTIFY_SOURCE_MESSENGER = 1 << 3,
+    FIG_NOTIFY_SOURCE_FACEBOOK  = 1 << 4,
+    FIG_NOTIFY_SOURCE_INSTAGRAM = 1 << 5,
+    FIG_NOTIFY_SOURCE_DISCORD   = 1 << 6,
+    FIG_NOTIFY_SOURCE_GMAIL     = 1 << 7,
+    FIG_NOTIFY_SOURCE_OUTLOOK   = 1 << 8,
+    FIG_NOTIFY_SOURCE_PHONE     = 1 << 9,
+    FIG_NOTIFY_SOURCE_OTHER     = 1 << 10,
+    FIG_NOTIFY_SOURCE_ALL       = (1 << 11) - 1,
+};
 
 // ----- colour roles (the app's scheme, from its seed: fig_theme_t) -----
 enum {
@@ -78,8 +103,8 @@ enum {
     FIG_C_SEED, FIG_C_SUCCESS_CONTAINER,   // (figOS of 2026-12-22 on; an older one draws them black)
     FIG_C_COUNT
 };
-/// A colour that is the user's content (their calendar's, a photo's) or a watch face's own palette, 0xRRGGBB, in place of
-/// a role (face_aod's 60 % doesn't touch it: take a dimmer one there). An app's own parts take the roles. (With fig_list and the phone's services: an older figOS refuses those apps.)
+/// A colour that is the user's content (their calendar's, a photo's), 0xRRGGBB, in place of a role. The app's own parts
+/// take the roles. (With fig_list and the phone's services: an older figOS refuses those apps.)
 #define FIG_RGB(rgb) (1 << 24 | (rgb))
 // ----- type roles (Wear's type scale) -----
 enum {
@@ -121,11 +146,21 @@ FIG_IMPORT(edge_button) void fig_edge_button(const char *label, int n, int icon)
 FIG_IMPORT(display_size) int fig_display_size(void);              // 466 (or 240 on the CrowPanel: coordinates stay 466)
 FIG_IMPORT(now) double fig_now(void);                              // seconds since boot
 FIG_IMPORT(clock) int fig_clock(void);                             // the local time: seconds since midnight (-1: not set)
-FIG_IMPORT(clock_ms) int fig_clock_ms(void);                       // the same in milliseconds, for a hand that sweeps
 FIG_IMPORT(wake_at) void fig_wake_at(double t);                    // frame() then, even with the screen off (-1: none)
 FIG_IMPORT(keep_on) void fig_keep_on(int on);                      // keep the screen on while its screen shows
 FIG_IMPORT(close) void fig_close(void);                            // leave its screen (as back)
-FIG_IMPORT(log) void fig_log(const char *s, int n);                // a line in the device's log
+FIG_IMPORT(log) void fig_log(const char *s, int n);
+// During notification(source), read the tapped notification. Buffers are NUL-terminated; return original byte length.
+FIG_IMPORT(notification_source) int fig_notification_source(void);            // one FIG_NOTIFY_SOURCE_* bit, 0 outside callback
+/// Which notification was tapped and when the phone got it (UTC seconds). Like the rest, only inside notification(): keep a
+/// copy if you send a reply later.
+FIG_IMPORT(notification_id) int fig_notification_id(void);
+FIG_IMPORT(notification_time) int fig_notification_time(void);
+FIG_IMPORT(notification_source_name) int fig_notification_source_name(char *out, int cap);
+FIG_IMPORT(notification_title) int fig_notification_title(char *out, int cap);
+FIG_IMPORT(notification_text) int fig_notification_text(char *out, int cap);
+// Optional export: void notification(int source_bit). It runs after the app's screen is opened and before returning.
+// Use the imports above to read the sender/title and message body into app-owned state.
 // ----- the lights round the edge (the CrowPanel's five; count 0 without; fig_hw.h, design/os/leds.md) -----
 // Each frame the picture changes: leds_begin, then points and arcs (radians clockwise from 12; rgb 0xRRGGBB, level
 // 0…1, perceptual). The OS adds them as light, so a point between two lights is shared with no dip; the app owns the
@@ -238,26 +273,6 @@ FIG_IMPORT(text_box) float fig_text_box(int type, const char *s, int n, float x,
 #define FIG_ERR_BUSY (-7)
 FIG_IMPORT(phone_send) int fig_phone_send(const void *msg, int n);
 FIG_IMPORT(phone_recv) int fig_phone_recv(void *msg, int cap);
-
-// ----- from here to the helpers: a face's dial and slots (an older figOS refuses an app that uses them) -----
-/// A short text on the circle r round the middle of the glass, its middle at `deg` (as fig_arc: 0 to the right, clockwise),
-/// its capitals centred on r, upright on both halves: a dial's numerals.
-FIG_IMPORT(text_arc) void fig_text_arc(int type, const char *s, int n, float r, float deg, int color, float alpha);
-/// In face_draw(): a slot for a value the user picks (hold the face, Edit; the OS lists what the apps give, draws it, opens
-/// it on a tap and keeps the choice). i 0…2, a circle d across at (cx, cy); it may move between frames (with a hand).
-/// def, n: what it shows until the user picks ("sys.battery", "sys.date", "heart.app", …; n 0: nothing). accent on disc, a
-/// ring round it; a value with a range as a ring of ticks; FIG_C_BACKGROUND as disc: neither, and a plain arc. 1: something shows there. d 0: only that answer, to lay the
-/// face out first (while the slots are edited every one is there). Not in face_aod(): 0.
-FIG_IMPORT(face_slot) int fig_face_slot(int i, float cx, float cy, float d, const char *def, int n, int accent, int disc, int ring);
-/// The face's palettes (in face_draw() and face_aod(), first and every time): a colour for each (FIG_RGB or a role), 8 at
-/// most, that stands for it when the user picks one (hold the face, Edit: a swipe, the crown or a tap on its dot).
-/// bytes: sizeof colors. The one picked, 0 until then; the OS keeps it.
-FIG_IMPORT(face_palette) int fig_face_palette(const int *colors, int bytes);
-/// A ring that turns round the face smoothly (from fig_clock_ms): draw it in the export face_moving(), called after
-/// face_draw() and over it, and say here, in face_draw(), every time, what face_moving() keeps to: outside the circle r
-/// round the middle, and the box (w 0: none), where face_draw() draws nothing. While the rest stands still a frame is
-/// face_moving() alone, some 3 times cheaper.
-FIG_IMPORT(face_ring) void fig_face_ring(float r, float x, float y, float w, float h);
 
 // ----- helpers (no libc needed) -----
 static inline int fig_strlen(const char *s) { int n = 0; while (s[n]) n++; return n; }

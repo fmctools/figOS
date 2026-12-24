@@ -42,7 +42,7 @@ static const uint8_t messages_36[360] = {
     0,0,0,0,0,0,0,0,
 };
 static const fig_app_icon_t messages_icon = { .disc = 0x34C759, .glyph = 0xFFFFFF, .nm = 2, .mask = { { 56, { 14, 15, 28, 26, messages_56 }, { 0 } }, { 36, { 8, 9, 20, 18, messages_36 }, { 0 } } } };
-static const fig_app_t app_messages = { .id = "phone.messages", .name = "Messages", .seed = 0x34C759, .icon = FIG_ICON_NOTIFICATIONS, .icon_image = &messages_icon };
+static const fig_app_t app_messages = { .id = "phone.messages", .name = "Messages", .seed = 0x34C759, .icon = FIG_ICON_NOTIFICATIONS, .icon_image = &messages_icon, .notification_source = FIG_NOTIFY_SOURCE_MESSAGES };
 
 static const uint8_t wechat_56[952] = {
     0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
@@ -153,7 +153,7 @@ static const uint8_t whatsapp_36[484] = {
     0,0,0,0,
 };
 static const fig_app_icon_t whatsapp_icon = { .disc = 0x25D366, .glyph = 0xFFFFFF, .nm = 2, .mask = { { 56, { 11, 11, 34, 34, whatsapp_56 }, { 0 } }, { 36, { 7, 7, 22, 22, whatsapp_36 }, { 0 } } } };
-static const fig_app_t app_whatsapp = { .id = "phone.whatsapp", .name = "WhatsApp", .seed = 0x25D366, .icon = FIG_ICON_NOTIFICATIONS, .icon_image = &whatsapp_icon };
+static const fig_app_t app_whatsapp = { .id = "phone.whatsapp", .name = "WhatsApp", .seed = 0x25D366, .icon = FIG_ICON_NOTIFICATIONS, .icon_image = &whatsapp_icon, .notification_source = FIG_NOTIFY_SOURCE_WHATSAPP };
 
 static const uint8_t snapchat_56[1088] = {
     0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
@@ -263,7 +263,7 @@ static const uint8_t telegram_36[440] = {
     0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
 };
 static const fig_app_icon_t telegram_icon = { .disc = 0x26A5E4, .glyph = 0xFFFFFF, .nm = 2, .mask = { { 56, { 11, 13, 34, 30, telegram_56 }, { 0 } }, { 36, { 7, 8, 22, 20, telegram_36 }, { 0 } } } };
-static const fig_app_t app_telegram = { .id = "phone.telegram", .name = "Telegram", .seed = 0x26A5E4, .icon = FIG_ICON_NOTIFICATIONS, .icon_image = &telegram_icon };
+static const fig_app_t app_telegram = { .id = "phone.telegram", .name = "Telegram", .seed = 0x26A5E4, .icon = FIG_ICON_NOTIFICATIONS, .icon_image = &telegram_icon, .notification_source = FIG_NOTIFY_SOURCE_TELEGRAM };
 
 static const uint8_t messenger_56[1156] = {
     0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
@@ -323,7 +323,7 @@ static const uint8_t messenger_36[484] = {
     0,0,0,0,
 };
 static const fig_app_icon_t messenger_icon = { .disc = 0x00B2FF, .glyph = 0xFFFFFF, .nm = 2, .mask = { { 56, { 11, 11, 34, 34, messenger_56 }, { 0 } }, { 36, { 7, 7, 22, 22, messenger_36 }, { 0 } } } };
-static const fig_app_t app_messenger = { .id = "phone.messenger", .name = "Messenger", .seed = 0x00B2FF, .icon = FIG_ICON_NOTIFICATIONS, .icon_image = &messenger_icon };
+static const fig_app_t app_messenger = { .id = "phone.messenger", .name = "Messenger", .seed = 0x00B2FF, .icon = FIG_ICON_NOTIFICATIONS, .icon_image = &messenger_icon, .notification_source = FIG_NOTIFY_SOURCE_MESSENGER };
 
 static const uint8_t facebook_56[493] = {
     0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,16,127,223,255,255,255,255,255,
@@ -354,7 +354,7 @@ static const uint8_t facebook_36[240] = {
     0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
 };
 static const fig_app_icon_t facebook_icon = { .disc = 0x1877F2, .glyph = 0xFFFFFF, .nm = 2, .mask = { { 56, { 20, 14, 17, 29, facebook_56 }, { 0 } }, { 36, { 12, 8, 12, 20, facebook_36 }, { 0 } } } };
-static const fig_app_t app_facebook = { .id = "phone.facebook", .name = "Facebook", .seed = 0x1877F2, .icon = FIG_ICON_NOTIFICATIONS, .icon_image = &facebook_icon };
+static const fig_app_t app_facebook = { .id = "phone.facebook", .name = "Facebook", .seed = 0x1877F2, .icon = FIG_ICON_NOTIFICATIONS, .icon_image = &facebook_icon, .notification_source = FIG_NOTIFY_SOURCE_FACEBOOK };
 
 static const uint8_t instagram_56[1156] = {
     0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
@@ -414,7 +414,7 @@ static const uint8_t instagram_36[506] = {
     0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
 };
 static const fig_app_icon_t instagram_icon = { .disc = 0xE4405F, .glyph = 0xFFFFFF, .nm = 2, .mask = { { 56, { 11, 11, 34, 34, instagram_56 }, { 0 } }, { 36, { 6, 7, 23, 22, instagram_36 }, { 0 } } } };
-static const fig_app_t app_instagram = { .id = "phone.instagram", .name = "Instagram", .seed = 0xE4405F, .icon = FIG_ICON_NOTIFICATIONS, .icon_image = &instagram_icon };
+static const fig_app_t app_instagram = { .id = "phone.instagram", .name = "Instagram", .seed = 0xE4405F, .icon = FIG_ICON_NOTIFICATIONS, .icon_image = &instagram_icon, .notification_source = FIG_NOTIFY_SOURCE_INSTAGRAM };
 
 static const uint8_t tiktok_56[1020] = {
     0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
@@ -572,7 +572,7 @@ static const uint8_t discord_36[396] = {
     0,0,0,0,0,0,0,0,0,0,0,0,
 };
 static const fig_app_icon_t discord_icon = { .disc = 0x5865F2, .glyph = 0xFFFFFF, .nm = 2, .mask = { { 56, { 11, 15, 34, 26, discord_56 }, { 0 } }, { 36, { 7, 9, 22, 18, discord_36 }, { 0 } } } };
-static const fig_app_t app_discord = { .id = "phone.discord", .name = "Discord", .seed = 0x5865F2, .icon = FIG_ICON_NOTIFICATIONS, .icon_image = &discord_icon };
+static const fig_app_t app_discord = { .id = "phone.discord", .name = "Discord", .seed = 0x5865F2, .icon = FIG_ICON_NOTIFICATIONS, .icon_image = &discord_icon, .notification_source = FIG_NOTIFY_SOURCE_DISCORD };
 
 static const uint8_t twitter_56[952] = {
     0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
@@ -671,7 +671,7 @@ static const uint8_t gmail_36[414] = {
     64,128,128,128,80,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
 };
 static const fig_app_icon_t gmail_icon = { .disc = 0xEA4335, .glyph = 0xFFFFFF, .nm = 2, .mask = { { 56, { 11, 15, 34, 26, gmail_56 }, { 0 } }, { 36, { 7, 9, 23, 18, gmail_36 }, { 0 } } } };
-static const fig_app_t app_gmail = { .id = "phone.gmail", .name = "Gmail", .seed = 0xEA4335, .icon = FIG_ICON_NOTIFICATIONS, .icon_image = &gmail_icon };
+static const fig_app_t app_gmail = { .id = "phone.gmail", .name = "Gmail", .seed = 0xEA4335, .icon = FIG_ICON_NOTIFICATIONS, .icon_image = &gmail_icon, .notification_source = FIG_NOTIFY_SOURCE_GMAIL };
 
 static const uint8_t outlook_56[1020] = {
     0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
@@ -725,7 +725,7 @@ static const uint8_t outlook_36[460] = {
     0,0,0,0,0,0,0,0,0,0,0,0,
 };
 static const fig_app_icon_t outlook_icon = { .disc = 0x0078D4, .glyph = 0xFFFFFF, .nm = 2, .mask = { { 56, { 11, 13, 34, 30, outlook_56 }, { 0 } }, { 36, { 7, 8, 23, 20, outlook_36 }, { 0 } } } };
-static const fig_app_t app_outlook = { .id = "phone.outlook", .name = "Outlook", .seed = 0x0078D4, .icon = FIG_ICON_NOTIFICATIONS, .icon_image = &outlook_icon };
+static const fig_app_t app_outlook = { .id = "phone.outlook", .name = "Outlook", .seed = 0x0078D4, .icon = FIG_ICON_NOTIFICATIONS, .icon_image = &outlook_icon, .notification_source = FIG_NOTIFY_SOURCE_OUTLOOK };
 
 static const uint8_t viber_56[1088] = {
     0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
@@ -1353,7 +1353,7 @@ static const uint8_t phone_36[324] = {
     0,0,0,0,
 };
 static const fig_app_icon_t phone_icon = { .disc = 0x34C759, .glyph = 0xFFFFFF, .nm = 2, .mask = { { 56, { 15, 15, 26, 26, phone_56 }, { 0 } }, { 36, { 9, 9, 18, 18, phone_36 }, { 0 } } } };
-static const fig_app_t app_phone = { .id = "phone.phone", .name = "Phone", .seed = 0x34C759, .icon = FIG_ICON_NOTIFICATIONS, .icon_image = &phone_icon };
+static const fig_app_t app_phone = { .id = "phone.phone", .name = "Phone", .seed = 0x34C759, .icon = FIG_ICON_NOTIFICATIONS, .icon_image = &phone_icon, .notification_source = FIG_NOTIFY_SOURCE_PHONE };
 
 static const uint8_t other_56[672] = {
     0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,

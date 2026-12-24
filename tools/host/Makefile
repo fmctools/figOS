@@ -60,6 +60,8 @@ OS_SRCS += link/link_fake.c
 endif
 HOST_SRCS = src/host.c src/host_ext.c src/rtos.c src/board_host.c src/png.c src/probe.c src/sim.c src/textview_test.c src/sys_test.c src/link_test.c \
             src/sem.c src/colour.c src/thread_clock.c src/leds_view.c
+HOST_SRCS += ../../boards/wp2/phone_apps.c
+vpath phone_apps.c $(ROOT)/boards/wp2 $(CURDIR)/../../boards/wp2
 HOST_SRCS += src/net_host.c
 
 # One app on its own (bin/figos sim): APP_DIR alone, its sources with src/probe.h forced in (the budgets' counters),
@@ -216,6 +218,8 @@ $(B)/main/fixture_main.o: $(MAIN_SRC) $(HDRS) | $(B)/main
 $(B)/main/%.o: $(ROOT)/main/%.c $(HDRS) | $(B)/main
 	$(CC) $(CFLAGS) $(INC_OS) $(FW_FLAGS) -Dapp_main=app_main -c $< -o $@
 $(B)/%.o: src/%.c src/host.h src/host_ext.h src/host_sem.h src/host_colour.h $(HDRS) | $(B)
+	$(CC) $(CFLAGS) $(INC_OS) -c $< -o $@
+$(B)/phone_apps.o: $(CURDIR)/../../boards/wp2/phone_apps.c $(HDRS) | $(B)
 	$(CC) $(CFLAGS) $(INC_OS) -c $< -o $@
 $(B)/embed.c: embed.sh $(EMBED) | $(B)
 	./embed.sh $@ $(EMBED)
