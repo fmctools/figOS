@@ -136,7 +136,7 @@ last. Only the CMF Watch Pro 2 has the way there (`board_phone_rpc`); elsewhere 
 
 An app that exports `frame` is loaded at boot and stays (it has background work); one with `start` alone is loaded at
 boot, runs it and is unloaded at once, so apps' memory at boot doesn't add up; the others when opened, and unloaded 30 s after their screen goes (PSRAM back), or
-at once when another app opens or installs and there's no memory for it (the text cache goes then too). An app's statics live in its linear memory, so they last while it's loaded;
+at once when another app opens or installs and there's no memory for it (the text cache goes then too). A face is loaded when it's first drawn, on the home or in the picker, and one the picker no longer draws is unloaded a second later: only the faces that show stay loaded (about 78 KB each). A face that finds no memory as it loads shows its icon; room is made on the next frame and it tries once more, then every 30 s. An app's statics live in its linear memory, so they last while it's loaded;
 what must survive goes in the store, as AGENTS.md says for every app.
 
 ### The sandbox

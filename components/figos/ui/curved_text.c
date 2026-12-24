@@ -49,6 +49,7 @@ typedef struct {
 static cglyph_t *slots;
 static uint32_t clock_;
 static int hits, misses, kept;
+int ct__alloc_fail;                      // (tests) the next N glyph pictures get no memory
 
 static void init(void)
 {
@@ -95,6 +96,7 @@ static void rasterise(cglyph_t *g, int f, int size4, uint32_t cp, int ab, int sx
     stbtt_fontinfo *fi = font(f);
     float sc = stbtt_ScaleForMappingEmToPixels(fi, size4 / 4.0f);
     stbtt_vertex *v = NULL;
+    text__scratch_reset();
     int n = stbtt_GetCodepointShape(fi, (int)cp, &v);
     g->w = g->h = 0; g->bm = NULL;
     if (n <= 0 || !v) { if (v) stbtt_FreeShape(fi, v); return; }
@@ -113,7 +115,7 @@ static void rasterise(cglyph_t *g, int f, int size4, uint32_t cp, int ab, int sx
     int ix1 = (int)ceilf(hx * sc + fx) + 1, iy1 = (int)ceilf(-ly * sc + fy) + 1;
     int w = ix1 - ix0, h = iy1 - iy0;
     if (w <= 0 || h <= 0 || w > 400 || h > 400) { stbtt_FreeShape(fi, v); return; }
-    g->bm = CT_ALLOC((size_t)w * h);
+    g->bm = ct__alloc_fail > 0 ? (ct__alloc_fail--, NULL) : CT_ALLOC((size_t)w * h);
     if (!g->bm) { stbtt_FreeShape(fi, v); return; }
     stbtt__bitmap gbm = { w, h, w, g->bm };
     extern volatile int64_t text_raster_us; extern volatile int text_raster_n;
@@ -141,10 +143,22 @@ static cglyph_t *glyph(int f, int size4, uint32_t cp, int ab, int sx, int sy)
     // not kept: into an empty slot of the eight, or over the one drawn longest ago
     if (victim->key) { CT_FREE(victim->bm); kept--; }
     rasterise(victim, f, size4, cp, ab, sx, sy);
+    misses++;
+    // no picture of a glyph that has an outline: the heap had no block (the watch's is shared with the installed apps).
+    // The other glyphs go and it is tried again; still none, and it isn't kept, so the next frame tries again. Kept
+    // blank, a label stood with letters missing until the glyph was evicted
+    if (!victim->bm && !stbtt_IsGlyphEmpty(font(f), stbtt_FindGlyphIndex(font(f), (int)cp))) {
+        ct_flush();
+        rasterise(victim, f, size4, cp, ab, sx, sy);
+        if (!victim->bm) { victim->key = 0; return victim; }
+    }
     victim->key = key; victim->used = clock_;
-    misses++; kept++;
+    kept++;
     return victim;
 }
+
+/// (tests) Whether the glyph has its picture.
+bool ct__glyph(int f, int size4, uint32_t cp) { init(); return glyph(f, size4, cp, 0, 0, 0)->bm != NULL; }
 
 static void blit(const cglyph_t *g, int ox, int oy, int cr, int cg, int cb, int a256)
 {

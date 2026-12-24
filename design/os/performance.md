@@ -317,6 +317,103 @@ pixels at a time. Shifting ready rows was dropped: only the middle one or two ro
 The same emulator, frames over 40 ms aside from an opening's first (it draws the picture): opening and closing 2048, 52-57 ms
 -> none, the mean 35 -> 26 ms; Settings scrolled, the mean 17 -> 13 ms, the slowest 34 -> 22. Not measured on the watch.
 
+### The watch's small frames at 60 (2026-12-23)
+
+The watch's loop ran every frame at 30 a second (boards/wp2/Makefile, `FRAME_HZ`): a bare 60 kept the CPU from the stock
+firmware whenever a frame took longer than its period. Now the period halves while frames are small
+(`fig__frame_period`, sys/os.c): the frame took under 8 ms of figOS's thread (the stock keeps half the CPU or more) and
+the display was done with the one before inside 15 ms, two such frames in a row; the first that isn't one goes back to
+30. Both numbers are measured each frame, so full-screen motion paces as before. The watch's console `fps` says how many
+loop rounds ran at 60.
+
+Not measured on the watch. The emulator's display takes a frame at once, so it can't say how long the stock composer
+takes for a small area: if that is as long as for a whole frame (~33 ms), the rule never holds and nothing changes.
+
+### The watch's Display Engine fills RGB888, no faster than the shapes' loop (2026-12-23)
+
+The CMF Watch Pro 2's stock has a 2D blitter, the Display Engine (`de_acts`: fill, blit, blend of an A8 mask with a
+colour, three layers, scaling), which its composer and LVGL use. The console's `detest [W [H [N]]]` (boards/wp2 board.c,
+firmware/shell/src/de.rs) fills a rectangle inside a frame-wide RGB888 buffer in PSRAM through it, from figOS's thread.
+On the watch, CPU at 187 MHz, each fill waited for (`poll`), no frame with the composer meanwhile:
+
+| Rectangle | Engine, ms | A loop of byte stores, ms |
+| --- | --- | --- |
+| 32 × 32 | 0.04 | 0.06 |
+| 200 × 60 | 0.21 | 0.85 |
+| 466 × 100 | 0.77 | 2.60 |
+| 300 × 300 | 1.50 | 6.12 |
+| 466 × 466 | 3.50 | 11.95 |
+
+The engine takes RGB888 as its target (bytes R, G, B, as figOS's frame), wrote every pixel and nothing outside the
+rectangle, at about 16 ns a pixel and under 0.04 ms a call. But the shapes don't store bytes: `fill_rgb` (shapes.c)
+stores 32-bit words, and the frame's clear is memset. The whole screen, 20 times each:
+
+| | ms |
+| --- | --- |
+| the engine as the renderer would call it (an instance opened, the rows' cache synced, the fill waited for) | 3.70 |
+| the shapes' loop | 3.30 |
+| memset | 3.05 |
+
+All three are bound by PSRAM, not by the CPU, so the engine has nothing to win on an opaque fill, and a smaller
+rectangle only adds its call. Solid fills stay the loop's. Not measured: its fills while the composer sends a frame.
+
+### Its blend is 3.5 to 7.6 times the loops' speed on large areas (2026-12-23)
+
+The console's `deblend W H N` blends in place over grey, through the engine (blend, API word 7: open, cache sync, the
+call, poll, close, all in the time) and through the renderer's own loops (`blend_run` for the colour, `gfx_cov_row`'s
+loop for the masks), N times each. Colour FF8000; "alpha": the colour at 128, no mask; "text": an A8 mask 60 % empty,
+the rest mostly full; "edges": an A8 mask that is a ramp (every pixel blended). ms a pass, engine / loop:
+
+| Size | alpha | text | edges |
+| --- | --- | --- | --- |
+| 466 × 466 | 7.00 / 53.40 | 7.80 / 33.90 | 8.00 / 60.60 |
+| 466 × 200 | 3.05 / 22.60 | 3.55 / 14.55 | 3.55 / 26.15 |
+| 414 × 104 | 1.62 / 10.70 | 1.84 / 6.68 | 1.80 / 12.08 |
+| 200 × 40 | 0.16 / 2.12 | 0.66 / 1.18 | 0.56 / 2.12 |
+| 300 × 16 | 0.30 / 1.24 | 0.32 / 0.56 | 0.34 / 1.28 |
+| 64 × 32 | 0.14 / 0.60 | 0.22 / 0.30 | 0.18 / 0.56 |
+
+The engine: about 32 to 37 ns a pixel whatever the mask, and 0.1 to 0.2 ms a call. The loops: 246 ns a pixel for a
+colour at an alpha, 280 for a mask of edges, 156 for the text-like one (they skip empty pixels). No call was refused.
+The engine's pixels differ from the loops' by at most 2 levels of 255 (rounding), every row the same. Under about
+24 × 24 and 120 × 8 the two are level (the clock's 1 ms over 50 passes can't part them).
+
+So a blend is the CPU's cost, and the engine takes it for one rectangle a call. Routed so far: a cached text layer
+drawn at its own size and uncut across, 3,000 px or more (`gfx_cov_rect` → `gfx_hw_cov`, the watch's `de_cov`): one
+call a layer in place of its rows' loop. It is on at boot though not yet measured in real frames (the engine has only
+been timed with the screen still, never while the composer sends a frame), so it has a guard: the setting `de.try`
+counts the boots that used it and did not stay up 5 minutes, and after two it stays off (the console's `de on|off`;
+`de` counts the layers, pixels and refusals). Off in safe mode. On the host the bench's 49,607 frames keep their hashes with the hook played by the loop
+(`-DGFX_HW_COV_SELFTEST`; over 25,000 calls, about 5,900 px each). Not routed: translucent shapes, which the renderer
+blends by spans and stores without blending over black, and scaled or turned text. The console's `spans` (the loops
+timed by span length) says where the rest of a frame goes. The engine's pixels aren't the loops' (a rounding step), so
+the host never runs it: goldens and the check against the full re-render stay the loops'.
+
+### Where a scroll's CPU time goes, by the simulator's profile (2026-12-24)
+
+No watch was in reach, so this is the simulator as a board that shows whole buffers (`run --whole`, the watch's
+`gfx_trunc` dither on), sampled with macOS `sample` at 1 ms while a list is dragged up and down 150 times. Only the code
+the watch also runs is counted (the simulator's panel, its semantics tree and its frame copies are left out). The Mac's
+memory is fast: on the watch loops that read or write the whole frame weigh more than here.
+
+| | Settings scrolled | Calendar's agenda scrolled |
+| --- | --- | --- |
+| `gfx__dither` (the pass over the frame at `gfx_end`) | 32 % | 32 % |
+| `gfx_cov_row` (text at its size, and the rows of scaled text) | 13 % | 19 % |
+| `layer_scaled_px` (text of the rows shrunk near the rim) | 10 % | 14 % |
+| `gfx_hash_bytes` (the frame's hash) | 13 % | 1 % |
+| `blend_run`, `fill_rgb` | 7 %, 7 % | 6 %, 4 % |
+| round shapes (`circ_aa`, `arc`, `circ_row`) | 10 % | 9 % |
+
+- **The hash was the icons'.** An icon's layer isn't a cached text layer, so `probe_layer` hashed all its bytes at every
+  draw, in the probe and in the drawing. It is known by its id and size now (`text__layer_known`): 175 of 1,323 samples
+  -> none. The bench's 49,607 frame hashes are unchanged.
+- **The dither rewrites four pixels of ten.** Of the 4-pixel groups it visits in these scrolls 22 to 31 % are black
+  (read and skipped), 30 to 41 % already stand on the panel's levels (read and compared), 37 to 43 % are written again:
+  the dimmed rows' containers and an app's own colours are flat colours off the panel's levels. Not changed yet.
+- **Nothing else is one large cost.** The rest is the whole glass drawn again at every frame of a scroll: text, shapes
+  and fills each take a tenth or two. A scroll gets several times faster only by not drawing again what only moved.
+
 ## Notes dictation: release → words in the note (2026-10-20)
 
 Dictating into a note felt close to a minute on the device. Measured from the moment the mic is let go to

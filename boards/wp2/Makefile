@@ -26,11 +26,15 @@ CFLAGS += $(if $(FIGOS_LOG),-DWP2_LOG_INFO)
 # CPU while an app animated: apps lagged, resets more often) and 60 with 30 % of every pass left to the stock
 # (touch and the UI less smooth than at 30). The panel is the limit anyway: the stock composer takes ~33 ms to show a
 # frame of ~180k px (console fps, @SEND), so 30 is what it can show. Measure (console fps, FIGOS_LOG=1) before
-# changing it again
+# changing it again. Small frames run at twice this (sys/os.c fig__frame_period: under 8 ms of figOS's thread and the
+# display done with the frame inside 15 ms, two in a row); console fps counts them ("loops at 60 Hz"). Not yet
+# measured on the watch: if its composer takes a small frame no faster than a whole one, nothing changes
 FRAME_HZ ?= 30
 CFLAGS += -DFIG_FRAME_HZ=$(FRAME_HZ)
 # the LCDC cuts figOS's RGB888 to the panel's RGB565 without a dither: greys are kept grey as they're drawn (core/gfx.h)
 CFLAGS += -Dgfx_trunc=1
+# temporary: the console's `spans` (board.c), the span loops timed
+CFLAGS += -DFIG_SPAN_PROF
 # the text layers' cache: 512 KB is an ESP32-S3's with 8 MB of PSRAM; figOS's whole heap here is 3.5 MB
 CFLAGS += -D'TEXT_LAYER_BUDGET=(256 * 1024)'
 

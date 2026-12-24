@@ -806,6 +806,19 @@ static void test_watch(void)
     for (const char *off[] = { "hr off", "gps off", "health off", "media off", "weather off" }, **o = off; o < off + 5; o++) host_console("watch", *o);
 }
 
+// the watch's frame rate (os.c fig__frame_period): 60 only for small frames the display takes in time, else 30
+static void test_frame_period(void)
+{
+    extern double fig__frame_period(int hz, double work, double send, int *fit);
+    int fit = 0;
+    double p1 = fig__frame_period(30, 0.003, 0.005, &fit), p2 = fig__frame_period(30, 0.003, 0.005, &fit);
+    CHECK(p1 > 0.033 && p2 < 0.017, "two small frames double the rate (%.4f, %.4f)", p1, p2);
+    CHECK(fig__frame_period(30, 0.020, 0.005, &fit) > 0.033 && !fit, "a frame that takes the CPU ends it");
+    fit = 5;
+    CHECK(fig__frame_period(30, 0.003, 0.030, &fit) > 0.033 && !fit, "a frame the display is slow with ends it");
+    CHECK(fig__frame_period(30, 0.003, 0.005, &fit) > 0.033, "one small frame among big ones doesn't start it");
+}
+
 // the watch's dither (gfx.h, gfx_trunc), as its LCDC shows it: greys stay greys, their mean moves with every step of a
 // fade, a second pass changes nothing
 static void test_dither(void)
@@ -834,9 +847,34 @@ static void test_dither(void)
     CHECK(!tint && !twice && !back && !far, "dither: %d px tinted, %d greys changed by a second pass, %d darker than the one before, %d off", tint, twice, back, far);
 }
 
+// ----- curved text (ui/curved_text.c): a glyph that got no memory isn't kept blank -----
+static void test_curved_no_memory(void)
+{
+    extern int ct__alloc_fail;
+    bool ct__glyph(int f, int size4, uint32_t cp);
+    void ct_stats(int *hits, int *misses, int *kept), ct_flush(void);
+    int kept;
+    ct__glyph(0, 96, 'x'); ct_flush();
+    ct__alloc_fail = 1000;
+    bool none = ct__glyph(0, 96, 'A');
+    ct_stats(NULL, NULL, &kept);
+    CHECK(!none && kept == 0, "curved: a glyph with no memory: picture %d, kept %d (want 0, 0)", none, kept);
+    ct__alloc_fail = 0;
+    bool got = ct__glyph(0, 96, 'A') && ct__glyph(0, 96, 'B');
+    ct_stats(NULL, NULL, &kept);
+    CHECK(got && kept == 2, "curved: the same glyph with memory: picture %d, kept %d (want 1, 2)", got, kept);
+    ct__alloc_fail = 1;                                  // one block short: the others go, and it is drawn
+    got = ct__glyph(0, 96, 'C');
+    ct_stats(NULL, NULL, &kept);
+    CHECK(got && kept == 1, "curved: a glyph one block short: picture %d, kept %d (want 1, 1)", got, kept);
+    ct__alloc_fail = 0; ct_flush();
+}
+
 int sys_test(void)
 {
+    test_curved_no_memory();
     test_dither();
+    test_frame_period();
     test_watch();
     test_leds();
     test_policy();
