@@ -27,6 +27,11 @@ const char *fig__wasm_uninstall(const char *id);
 int fig__wasm_count(void);
 /// a is an installed app's.
 bool fig__wasm_is(const struct fig_app *a);
+/// An installed app's face loaded, memory given back for it if need be (never inside a draw); chosen: the user picked it, so
+/// one that broke or found no memory gets another try. false: it can't run now. (Not an installed app's: true.)
+bool fig__wasm_face_load(const struct fig_app *a, bool chosen);
+/// Its memory back, unless the app is in use (the face, a screen, background work).
+void fig__wasm_face_rest(const struct fig_app *a);
 /// A reply from the phone's services (R1A…; the board, on the frame loop's thread): kept for the app that asked.
 void fig__wasm_phone(const void *msg, int n);
 /// The console's `app …` (fig_console_fn).

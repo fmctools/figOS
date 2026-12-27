@@ -1251,6 +1251,7 @@ supports them, `bin/figos dev --target board`.
 | `knob +N\|-N [S]`, `knob press\|hold [S]\|down\|up` (host) | a board with a knob (the CrowPanel): N detents over S s / its press (the top button); the window: wheel or `[` `]` turn it, `\` or Enter press it |
 | `leds`, `leds on\|off`, `expect leds lit N\|dark` (host) | a board with LEDs: what they were sent (`ok leds RRGGBB …`, as the board's console) / shots also as `NAME.leds.png` (the LEDs glowing round the glass at their places; the contact sheet and films too; on by default, `--no-leds` from the start) / how many are lit now; the window shows them always |
 | `alloc fail internal\|psram\|any N` (host) | the next N allocations from that pool return NULL, as when the board's memory runs out |
+| `alloc room KB` (host) | KB of PSRAM left from now on |
 | `face md\|bd\|co\|cd\|picker\|edit\|leave\|reload\|app ID\|off` | a face at once, the picker, the editor; an app as the face, or a face again (board too) |
 | `console faces` | the faces the picker offers, by the words `face` takes, and the one shown (`@FACE app dial "Dial", on`): FMC Companion's list |
 | `perm ID mic\|health\|location on\|off` (host) | the app's switch in Settings › Apps |

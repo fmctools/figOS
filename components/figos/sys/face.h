@@ -36,6 +36,10 @@ uint32_t fig__face_seed(void);
 int fig__face_rotary(int detents);
 /// An installed app was removed: its face's slots and their choices go.
 void fig__face_forget(const fig_app_t *app);
+/// The picker's picture of an app's face is out of date (an update of the app): made again when the picker shows next.
+void fig__face_picture_drop(const fig_app_t *app);
+/// All of them back to the heap (11–56 KB each), unless the picker shows.
+void fig__face_pictures_free(void);
 /// The slots' choices read again from the settings.
 void fig__face_reload(void);
 /// A product's default provider for a slot ("md", "b": a face's code and a slot's id), tried before the OS's

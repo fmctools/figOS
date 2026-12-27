@@ -376,11 +376,12 @@ static void run_line(char *line)
         host_in.ax += 2; wait_s(0.07); host_in.ax = ax - 2; wait_s(0.07); host_in.ax = ax; host_in.ay = ay; host_in.az = az;
     }
     else if (!strcmp(cmd, "log")) fprintf(stderr, "[%8.3f frame %d] %s\n", host_now(), frame, args);
-    else if (!strcmp(cmd, "alloc")) {            // alloc fail internal|psram|any N: the next N allocations from that pool fail
-        extern void host_alloc_fail(int pool, int n);
+    else if (!strcmp(cmd, "alloc")) {            // alloc fail internal|psram|any N: the next N allocations from that pool fail; alloc room KB: PSRAM left from now
+        extern void host_alloc_fail(int pool, int n), host_heap_room(int kb);
         char what[16] = "", pool[16] = ""; int k = 1;
-        if (sscanf(args, "%15s %15s %d", what, pool, &k) < 2 || strcmp(what, "fail")) bad(line);
-        host_alloc_fail(!strcmp(pool, "internal") ? 0 : !strcmp(pool, "psram") ? 1 : -1, k);
+        if (sscanf(args, "room %d", &k) == 1) host_heap_room(k);
+        else if (sscanf(args, "%15s %15s %d", what, pool, &k) < 2 || strcmp(what, "fail")) bad(line);
+        else host_alloc_fail(!strcmp(pool, "internal") ? 0 : !strcmp(pool, "psram") ? 1 : -1, k);
     }
     else if (!strcmp(cmd, "expect")) {           // expect WHAT ARGS: what the screen must be now, else the run fails (a labelled shot)
         char what[32] = "";

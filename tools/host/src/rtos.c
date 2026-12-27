@@ -522,6 +522,8 @@ void host_heap_pools(double internal_kb, double psram_kb, double dma_kb)
 }
 /// After the run: the harness's own work (sheets, films) isn't the firmware's: no limits, no injected failures
 void host_heap_pools_off(void) { heap_cap[0] = heap_cap[1] = dma_cap = (size_t)-1; fail_next[0] = fail_next[1] = 0; }
+/// PSRAM left from now, in KB (`alloc room KB`)
+void host_heap_room(int kb) { heap_cap[1] = heap_live[1] + ((size_t)kb << 10); }
 void host_alloc_fail(int pool, int n) { if (pool < 0) fail_next[0] = fail_next[1] = n; else fail_next[pool & 1] = n; }
 static size_t pool_free(int p) { return heap_cap[p] == (size_t)-1 ? (p ? 8u << 20 : 200u << 10) : heap_cap[p] > heap_live[p] ? heap_cap[p] - heap_live[p] : 0; }
 static int pool_of(uint32_t caps, size_t n)

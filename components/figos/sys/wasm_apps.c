@@ -34,6 +34,7 @@
 #include "figos.h"
 #include "fig_icons.h"
 #include "fig_wasm.h"
+#include "face.h"
 #include "recovery.h"
 #include "settings.h"
 #include "store.h"
@@ -939,7 +940,7 @@ static void t_draw(slot_t *s, const fig_xf_t *f, float a)
 static bool t_face_draw(slot_t *s, int x, const fig_xf_t *f, float a)
 {
     if (s->badFace || s->trapped) return false;
-    if (!s->inst && !s->damaged && fig_now() >= s->retryAt && !load(s)) s->retryAt = fig_now() + 30;
+    if (!s->inst && !s->damaged && fig_now() >= s->retryAt && !load(s)) { s->retryAt = fig_now() + 30; s->loadReq = s->noMem; }   // (with room made: t_frame)
     if (!s->inst || s->trapped) return false;
     s->goneAt = -1;
     const fig_xf_t *was = curF; const float wasA = curA;
@@ -1043,7 +1044,7 @@ static void t_frame(slot_t *s, float dt)
         return;
     }
     if (s->imu && (fig_app_foreground() != &s->app || fig_locked())) imu_off(s);
-    if (!s->inst) {                                  // an updated app with background work: loaded once its old screen went
+    if (!s->inst) {                                  // an updated app with background work: loaded once its old screen went; a face that found no memory
         if (s->loadReq && !fig_nav_on_stack(&s->scr)) { s->loadReq = false; load_room(s); }
         return;
     }
@@ -1264,14 +1265,17 @@ static bool load(slot_t *s)
     if (s->fn[X_FACE] && s->fn[X_FRAME] && !s->app.complications) { s->app.complications = s->provs; fig_comp_changed(NULL); }
     return true;
 }
-/// Memory given back for an app: the installed ones only waiting for IDLE_UNLOAD_S, and the text cache (made again as it's
-/// drawn). Never inside a draw: a layer being drawn may be in that cache.
+/// Unloads it when nothing needs it now: no frame() of its own, not on the stack, not the face (a trapped one: t_frame says so).
+static void rest(slot_t *s)
+{
+    if (s->used && s->inst && !s->trapped && !s->fn[X_FRAME] && !fig_nav_on_stack(&s->scr) && fig_face_app() != &s->app) unload(s);
+}
+/// Memory given back for an app: the installed ones only waiting for IDLE_UNLOAD_S, the face picker's pictures while it's away
+/// and the text cache (both made again as they're needed). Never inside a draw: a layer being drawn may be in that cache.
 static void make_room(void)
 {
-    for (int i = 0; S && i < FIG_WASM_MAX; i++) {
-        slot_t *s = &S[i];
-        if (s->used && s->inst && !s->trapped && !s->fn[X_FRAME] && !fig_nav_on_stack(&s->scr) && fig_face_app() != &s->app) unload(s);
-    }
+    for (int i = 0; S && i < FIG_WASM_MAX; i++) rest(&S[i]);
+    fig__face_pictures_free();
     text_flush();
 }
 static bool load_room(slot_t *s)
@@ -1280,6 +1284,16 @@ static bool load_room(slot_t *s)
     make_room();
     return load(s);
 }
+
+static slot_t *slot_app(const fig_app_t *a) { return fig__wasm_is(a) ? (slot_t *)((char *)a - offsetof(slot_t, app)) : NULL; }
+bool fig__wasm_face_load(const fig_app_t *a, bool chosen)
+{
+    slot_t *s = slot_app(a);
+    if (!s) return true;
+    if (chosen) { s->badFace = false; s->retryAt = 0; }
+    return !s->badFace && !s->trapped && load_room(s) && !s->trapped;
+}
+void fig__wasm_face_rest(const fig_app_t *a) { slot_t *s = slot_app(a); if (s) rest(s); }
 
 // ----- the list: manifests at boot, the sweep -----
 static slot_t *slot_find(const char *id) { for (int i = 0; S && i < FIG_WASM_MAX; i++) if (S[i].used && !strcmp(S[i].m.id, id)) return &S[i]; return NULL; }
@@ -1485,6 +1499,7 @@ const char *fig__wasm_install(const uint8_t *bytes, uint32_t size, uint32_t vers
         char (*ok)[FSTORE_KEY] = heap_caps_calloc((size_t)on, FSTORE_KEY, MALLOC_CAP_SPIRAM);
         if (ok) { for (int i = 0; i < on; i++) ckey(ok[i], was.id, was.gen, i); delete_keys(ok, on); heap_caps_free(ok); }
         old->m = m;
+        fig__face_picture_drop(&old->app);
         old->damaged = old->badFace = false; old->retryAt = 0;
         if (!m.face) fig_face_app_set(&old->app, false);      // (it was the face, and can't be now)
         face_fill(old);
