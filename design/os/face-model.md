@@ -188,7 +188,14 @@ phase (`same_as = "pomodoro.left"`, status "Focus %T" or "Break %T").
   apart; a swipe pages them on a spring of stiffness 400, damping 1. The current face has a ring in
   `surfaceContainerHigh`, the others in `surfaceContainerLow`. The face's name is drawn over the picker in
   `FIG_TYPE_TITLE_SMALL`. A tap sets the face in the middle. The EdgeButton says Edit. The picker also lists every app
-  that has a `face_screen`, drawn small.
+  that has a `face_screen`, drawn small, or a `face_draw`.
+- **Faces apps draw are pictures in the picker** (`face.c`, `pic_make`), all but the one that shows. As the picker rests, each
+  without one is drawn once, one a frame, the nearest first: its app is loaded, drawn at 0.6 and unloaded again. The app's
+  icon stands there until then. The drawing needs a frame's memory for that moment (651 KB, as a transition's picture);
+  without it the face in the middle is drawn live and the others keep their icons. A picture is runs of one colour, 11 to 56 KB for the faces in `wasm-apps/`. It keeps the time
+  and values of that moment. It is made again after a restart, an update of the app or an edit of the face, and it goes when
+  an app finds no memory while the picker is away. Drawn live, each face passed stayed loaded (about 86 KB) for 30 s, so with
+  many installed the last ones, and the one chosen, found no memory. `tools/host/scenarios/p12-picker.scn`.
 - **The editor.** Edit shows the current face at 0.86, lifted 18 px, with each slot outlined in dashes in `primary` (the
   hero's in `tertiary`) and its colours as dots along the lower edge ("Tap a slot" at y 412 for
   an app's face without palettes). A tap on a slot pushes the provider list.
@@ -249,8 +256,10 @@ At rest a face draws nothing new: the frame loop's probe finds the frame unchang
   with the theme's colours at 60 % and full alpha, so black still covers what's under it. No seconds, few lit pixels.
   Without it the OS's time and date show there. `wasm-apps/dial` has one; `tools/host/scenarios/p12-aod.scn`.
 - The OS's own face (the last one picked) shows in its place while the time isn't set and when it returns false. An installed face that traps is said once ("… stopped"), is the face no more, and the picker shows
-  its icon until it's updated or the device restarts.
-- An installed face is loaded when it's first drawn and stays loaded while it's the face (about 86 KB of PSRAM).
+  its icon until it's updated, chosen again or the device restarts.
+- An installed face is loaded when it's chosen or first drawn and stays loaded while it's the face (about 86 KB of PSRAM). When
+  there's no memory for it, idle apps, the picker's pictures and the text cache give theirs back and it's tried again at once,
+  then every 30 s.
 - `wasm-apps/analog` is the example; `tools/host/scenarios/p12-face.scn` is the test.
 
 **The app's screen as the face** (`fig_app_t.face_screen`; built-in apps only)

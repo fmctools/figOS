@@ -1,0 +1,109 @@
+# The face picker with several installed faces: each is a picture made once (its app loaded for that alone), so paging runs
+# none of them, and the one chosen shows even when memory is short (it was the OS's face instead, for 30 s).
+console app file ../../wasm-apps/analog/analog.wasm
+frames 3
+console app file ../../wasm-apps/dial/dial.wasm
+frames 3
+console app file ../../wasm-apps/regulator/regulator.wasm
+frames 3
+console app file ../../wasm-apps/flux/flux.wasm
+frames 3
+console app file ../../wasm-apps/california/california.wasm
+frames 3
+hold 233 180 0.8
+wait 0.8
+drag 380 200 120 200 0.25
+wait 0.6
+drag 380 200 120 200 0.25
+wait 0.6
+drag 380 200 120 200 0.25
+wait 0.6
+drag 380 200 120 200 0.25
+wait 0.6
+drag 380 200 120 200 0.25
+wait 0.8
+expect text Dial
+expect text Edit
+shot 01-dial
+drag 380 200 120 200 0.25
+wait 0.8
+expect text Regulator
+shot 02-regulator
+drag 380 200 120 200 0.25
+wait 0.6
+drag 380 200 120 200 0.25
+wait 0.8
+expect text California
+expect text Edit
+shot 03-california
+# chosen: it's loaded now (California's numerals are the only text with a 5)
+tap 233 200
+wait 1.2
+expect setting face.app california
+expect text 5
+shot 04-chosen
+hold 233 180 0.8
+wait 0.8
+drag 120 200 380 200 0.25
+wait 0.8
+expect text Flux
+tap 233 200
+wait 1.2
+expect setting face.app flux
+expect no-text SAT
+# edited, its picture is the new colours once another is the face
+face edit
+wait 1
+shot 06-editor
+drag 380 200 120 200 0.25
+wait 0.5
+press top
+wait 1
+hold 233 180 0.8
+wait 0.8
+drag 380 200 120 200 0.25
+wait 0.8
+expect text California
+tap 233 200
+wait 1.2
+expect setting face.app california
+hold 233 180 0.8
+wait 0.8
+drag 120 200 380 200 0.25
+wait 0.8
+expect text Flux
+shot 07-flux-recoloured
+press top
+wait 1
+# as the watch has it with many installed: room for one app at a time (the pictures dropped first). There's no memory to make
+# pictures in: the face in the middle is drawn live, and the one chosen still shows
+face md
+wait 1
+face reload
+wait 40
+alloc room 150
+hold 233 180 0.8
+wait 0.8
+drag 380 200 120 200 0.25
+wait 0.6
+drag 380 200 120 200 0.25
+wait 0.6
+drag 380 200 120 200 0.25
+wait 0.6
+drag 380 200 120 200 0.25
+wait 0.6
+drag 380 200 120 200 0.25
+wait 0.6
+drag 380 200 120 200 0.25
+wait 0.6
+drag 380 200 120 200 0.25
+wait 0.6
+drag 380 200 120 200 0.25
+wait 0.8
+expect text California
+shot 08-short
+tap 233 200
+wait 1.2
+expect setting face.app california
+expect text 5
+shot 09-short-chosen

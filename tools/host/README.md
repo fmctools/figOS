@@ -371,6 +371,7 @@ tools/host/
 | `p3-face-edit` | the face picker, the editor, a slot's provider list |
 | `p3-face-escape` | the way back to the picker when an app is the face: the power menu's Change face and Settings › Face |
 | `p3-faces` | the four faces with every data set, the digit roll on the minute |
+| `p12-picker` | the face picker with several installed faces: pictures, none of them left running; one chosen while memory is short shows, not the OS's |
 | `p3-link` | figOS Link's system UI: pairing, a host app's request, Allow, a device's page, Forget |
 | `p4-open-then-slide` | a page opened from a quick settings tile takes a finger at once |
 | `p4-quick-settings` | who owns the pull down from the top: the system's screens, an app that opts in, an app that doesn't |
