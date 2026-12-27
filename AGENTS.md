@@ -462,8 +462,9 @@ footer of its content), as the blind of its top bar's button: `static const fig_
 ### Tiles (`fig_tile_t`)
 
 A swipe left on the face pages through the tiles (one per app that has one, in the order apps register). A tile held
-0.5 s (not on its button) lists the apps the launcher lists, and the one picked takes that page (setting `tile.N`, N
-from 0, the first 8 pages): its tile, or, with none, its icon, which a tap opens. The OS draws
+0.5 s (not on its button) lists the apps that have something to show there, and the one picked takes that page (setting `tile.N`, N
+from 0, the first 8 pages): its tile, or, with none, the first value it gives
+the faces (`.complications`), large, in a ring when it has a range; an app with neither isn't listed. The OS draws
 Wear's primary tile layout around yours: the title slot (your icon and the title, under TimeText) and the bottom
 EdgeButton (Small); you draw the main slot (y 110…340) in your colours.
 
@@ -1412,7 +1413,7 @@ FIG_EXPORT(draw) void draw(void)                        // 466 × 466 coordinate
 ```
 
 - The callbacks are exports, each optional: `start` (loaded at boot), `enter`, `step(dt)`, `draw`, `tap(x, y)`,
-  `press(x, y, down)`, `drag(…)`, `top_press`, `frame(dt)` (background), `edge_tap`. One screen per app.
+  `press(x, y, down)`, `drag(…)`, `top_press`, `frame(dt)` (background), `edge_tap`, `tile_draw`, `tile_tap`. One screen per app.
 - Strings and buffers go as (pointer, length): `FIG_S("literal")`. The OS checks every range against the app's memory.
 - A callback has 250 ms and 1.5 million instructions (about 250 ms on the board); its memory is 256 KB at most (64 KB
   to start); its stack 8 KB. Keep computations short.
@@ -1427,6 +1428,11 @@ FIG_EXPORT(draw) void draw(void)                        // 466 × 466 coordinate
   `face_draw`, i 0…2, wherever it stands this frame (it may move with a hand). The OS draws the value, a tap opens it,
   and the picker's Edit fills it. false: empty; with d 0 it only answers that. Numerals round a dial: `fig_text_arc`.
   The examples are `wasm-apps/regulator` and `wasm-apps/dial`; they need a figOS that has these calls (an older one refuses to install it).
+- Its tile, a page right of the face: export `tile_draw()` (`wasm-apps/tally`). It draws the main slot (y 110…340) from its
+  state; the OS draws the icon and the name above it. `fig_edge_button` in there, every time, is the tile's own button and the
+  export `tile_tap()` its tap (without it the button opens the app, as a tap elsewhere does). The app is loaded when the page is
+  first drawn (`start()` runs, `enter()` doesn't) and unloaded 30 s after, so show what the store has. No sensors, no
+  requests to the phone from a tile: the app does those, opened. An older figOS ignores both exports.
 - Its palettes, for the user to pick one: `int p = fig_face_palette(MAIN, sizeof MAIN)` first in `face_draw` and
   `face_aod`: an array of colours (`FIG_RGB` or roles), up to 8, one that stands for each palette. Edit shows them as a
   row of dots (a swipe, the crown or a tap picks); the answer is the index, and the face draws in its colours.

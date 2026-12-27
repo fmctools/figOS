@@ -29,7 +29,16 @@
 //                                                      //   row i drawn in its own coordinates, (0, 0) … (w, h)
 //   FIG_EXPORT(list_tap) void list_tap(int i) { … }    // a tap on row i (tap() has the taps beside the rows)
 //   FIG_EXPORT(face) void face(void) { … }             // a watch face asks for its value: fig_face_value (nothing: an
-//                                                      //   empty slot). Only an app with a frame()
+//                                                      //   empty slot). Only an app with a frame(). Its tile too, when
+//                                                      //   it has no tile_draw() and the user gives it a page (a tile held)
+//   FIG_EXPORT(tile_draw) void tile_draw(void) { … }   // its tile, a page right of the watch face (a swipe left): the main
+//                                                      //   slot, y 110…340, from state only. The OS draws the icon and the name
+//                                                      //   above it; fig_edge_button() in here is the tile's own button (say it
+//                                                      //   every time; none: no button), a tap elsewhere opens the app. enter()
+//                                                      //   hasn't run (start() has): read what it shows from the store. No
+//                                                      //   sensor, no phone, no permission dialog from here or tile_tap()
+//   FIG_EXPORT(tile_tap) void tile_tap(void) { … }     // the tile's button tapped (without it: the app opens). An older
+//                                                      //   figOS ignores both: no tile
 //   FIG_EXPORT(face_draw) void face_draw(void) { … }   // the app is a watch face too: it draws the whole glass, from the
 //                                                      //   time and its state only (a still face sends nothing). Offered in
 //                                                      //   the face picker; the OS keeps every touch, and draws the unread

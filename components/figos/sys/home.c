@@ -1,6 +1,6 @@
 // The home: the root of the stack, a horizontal pager (design/round-shell/nav-model.md §3 and §6): [notifications | watch face | tile | tile …]. On the face a swipe right shows the notifications (left
 // of it), a swipe left the tiles (Timer, Weather: one per app with a fig_tile_t, in the order apps register; a tile
-// held 0.5 s lists the apps, and the one picked takes that page: its tile, or its icon when it has none); swipe up,
+// held 0.5 s lists the apps that can have one, and the one picked takes that page: its tile, or the value it gives the faces); swipe up,
 // on the face or any tile: the app list; swipe down on the face: quick settings. The pager follows the finger with rubber-banding past its ends and settles
 // on spring (1, 400); a fling over 600 px/s goes one page. The page indicator shows at 6 o'clock while paging and for
 // 0.6 s after (the face's bottom arc fades out under it). Home from another page zooms the face in (1.08 → 1, the home
@@ -62,10 +62,13 @@ static struct {
 } P = { .page = FIG_PAGE_FACE, .swipe = -1 };
 static bool inited;
 
+static bool own_tile(const fig_app_t *a) { return a->tile && a->tile->draw; }
+/// It can take a page: its own tile, or the value it gives the faces (fig__comp_tile).
+static bool can_tile(const fig_app_t *a) { return own_tile(a) || (a->on_open && a->complications && a->complications[0]); }
 static int ntiles(void)
 {
     int n = 0;
-    for (int i = 0; i < fig_app_count(); i++) { const fig_app_t *a = fig_app_at(i); if (a->tile && a->tile->draw) n++; }
+    for (int i = 0; i < fig_app_count(); i++) if (own_tile(fig_app_at(i))) n++;
     return n;
 }
 #define TILE_SLOTS 8                  // the pages whose app the user may choose; later ones keep their own
@@ -82,9 +85,23 @@ static void tiles_load(void)
 }
 static const fig_app_t *tile_app(int k)
 {
-    if (tileId && k >= 0 && k < TILE_SLOTS && tileId[k][0])               // the user's (gone since: the page's own again)
-        for (int i = 0; i < fig_app_count(); i++) if (!strcmp(fig_app_at(i)->id, tileId[k])) return fig_app_at(i);
-    for (int i = 0; i < fig_app_count(); i++) { const fig_app_t *a = fig_app_at(i); if (a->tile && a->tile->draw && k-- == 0) return a; }
+    // the user's for each page (NULL: none, gone since, or an app with nothing to show on one); the pages left take the
+    // tiles nobody chose, in order
+    const fig_app_t *ch[TILE_SLOTS] = { 0 };
+    const int n = ntiles();
+    int nth = k;
+    for (int j = 0; tileId && j < TILE_SLOTS && j < n; j++) {
+        for (int i = 0; tileId[j][0] && !ch[j] && i < fig_app_count(); i++) if (!strcmp(fig_app_at(i)->id, tileId[j])) ch[j] = fig_app_at(i);
+        if (ch[j] && !can_tile(ch[j])) ch[j] = NULL;
+        if (ch[j] && j < k) nth--;
+    }
+    if (k >= 0 && k < TILE_SLOTS && ch[k]) return ch[k];
+    for (int i = 0; i < fig_app_count(); i++) {
+        const fig_app_t *a = fig_app_at(i);
+        bool taken = !own_tile(a);
+        for (int j = 0; j < TILE_SLOTS && !taken; j++) taken = ch[j] == a;
+        if (!taken && nth-- == 0) return a;
+    }
     return NULL;
 }
 static int npages(void) { return 2 + ntiles(); }
@@ -289,11 +306,9 @@ static void tile_draw(int k, const fig_xf_t *f, float a)
     if (!app) return;
     fig__set_theme(fig_theme_for_seed(fig_app_seed(app)));
     const fig_theme_t *th = fig_theme();
-    if (app->tile) {
-        FIG_SEM({ char nm[40]; snprintf(nm, sizeof nm, "the tile of %s", app->id); host_sem_box_push(nm, FIG_X(f, 0), FIG_Y(f, 110), FIG_X(f, FIG_REF_W), FIG_Y(f, 340)); });
-        app->tile->draw(f, a);
-        FIG_SEM(host_sem_box_pop());
-    } else app_icon(app, f, a, C, 225, 160);                    // an app with no tile, chosen for the page: its icon (a tap opens it)
+    FIG_SEM({ char nm[40]; snprintf(nm, sizeof nm, "the tile of %s", app->id); host_sem_box_push(nm, FIG_X(f, 0), FIG_Y(f, 110), FIG_X(f, FIG_REF_W), FIG_Y(f, 340)); });
+    if (own_tile(app)) app->tile->draw(f, a); else fig__comp_tile(app, f, a);
+    FIG_SEM(host_sem_box_pop());
     // the title slot: the app's icon (40 px) and the title, centred under TimeText
     const char *title = app->tile && app->tile->title ? app->tile->title : app->name;
     const fig_text_layer_t *tl = fig_text_layer(&FIG_TYPE_TITLE_SMALL, title, 0, 1, FIG_TEXT_LEFT);
@@ -323,14 +338,14 @@ static void tile_tap(int k, float x, float y)
     else if (app->on_open) { fig_sfx(FIG_SFX_CLICK); fig_nav_open_from(C, C, 120); app->on_open(); }
 }
 
-// ----- a tile's app: a tile held lists the apps the launcher lists; the one picked takes that page (settings "tile.N") -----
+// ----- a tile's app: a tile held lists the apps that have something for one; the one picked takes that page (settings "tile.N") -----
 
 static fig_list_t *TL;                // PSRAM
 static int tileSlot;                  // the page chosen for
 
 static const fig_app_t *pick_app(int row)
 {
-    for (int i = 0; i < fig_app_count(); i++) if (fig_app_at(i)->on_open && --row == 0) return fig_app_at(i);
+    for (int i = 0; i < fig_app_count(); i++) if (can_tile(fig_app_at(i)) && --row == 0) return fig_app_at(i);
     return NULL;
 }
 static void pick_avatar(const fig_xf_t *f, float a, float cx, float cy, float size, void *ctx) { app_icon(ctx, f, a, cx, cy, size); }
@@ -355,7 +370,7 @@ static void pick_enter(void)
     fig_button_t b = pick_row(NULL);
     TL->n = 1; TL->h[0] = FIG_LIST_HEADER_H; TL->w[0] = FIG_LIST_HEADER_W; TL->r0[0] = 0;
     for (int i = 0; i < fig_app_count() && TL->n < FIG_LIST_MAX; i++) {
-        if (!fig_app_at(i)->on_open) continue;
+        if (!can_tile(fig_app_at(i))) continue;
         TL->h[TL->n] = (int16_t)fig_button_height(&b, FIG_ROW_W); TL->w[TL->n] = FIG_ROW_W; TL->r0[TL->n] = FIG_RADIUS_L; TL->n++;
     }
     TL->draw = pick_item;

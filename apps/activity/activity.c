@@ -70,7 +70,7 @@ static void draw_rings(const fig_xf_t *f, float a)
     }
 }
 #define LINE_H 52.0f
-static void draw_summary(const fig_xf_t *f, float a, float cx)          // inside them: each ring's icon and count (its goal is on its page)
+static void draw_summary(const fig_xf_t *f, float a, float cx, bool left)   // each ring's icon and count, centred on cx or from it (its goal is on its page)
 {
     const fig_theme_t *th = fig_theme();
     for (int i = 0; i < NRINGS; i++) {
@@ -78,7 +78,7 @@ static void draw_summary(const fig_xf_t *f, float a, float cx)          // insid
         char n[16];
         count(n, sizeof n, m.v);
         float y = FIG_REF_C + (i - 1) * LINE_H, wn = fig_text_width(&FIG_TYPE_TITLE_MEDIUM, n), wu = fig_text_width(&FIG_TYPE_BODY_MEDIUM, m.unit);
-        float x = cx - (FIG_ICON_SIZE_M + FIG_SPACE_S + wn + FIG_SPACE_XS + wu) / 2;
+        float x = left ? cx : cx - (FIG_ICON_SIZE_M + FIG_SPACE_S + wn + FIG_SPACE_XS + wu) / 2;
         fig_icon(f, m.icon, x + FIG_ICON_SIZE_M / 2, y, FIG_ICON_SIZE_M, m.c, a);
         x += FIG_ICON_SIZE_M + FIG_SPACE_S;
         fig_text_mid(&FIG_TYPE_TITLE_MEDIUM, n, f, x + wn / 2, y, th->onSurface, a);
@@ -92,7 +92,7 @@ static void draw_summary(const fig_xf_t *f, float a, float cx)          // insid
 #define CH_H 76.0f
 static void draw_page(const fig_xf_t *f, float a, int p, float cx)
 {
-    if (p == RINGS) { draw_summary(f, a, cx); return; }
+    if (p == RINGS) { draw_summary(f, a, cx, false); return; }
     const fig_theme_t *th = fig_theme();
     metric_t m = metric(p);
     char n[16], t[48];
@@ -192,6 +192,28 @@ static void on_open(void)
     fig_nav_push(&MAIN, FIG_ENTER_PUSH);
 }
 
+// ----- its tile: the rings, small, and their counts beside them -----
+static void tile_draw(const fig_xf_t *f, float a)
+{
+    if (!allowed() || fig_health_today(&ACTIVITY_APP, &day) != FIG_OK) {
+        fig_text_mid(&FIG_TYPE_BODY_MEDIUM, "Health data is off", f, FIG_REF_C, 225, fig_theme()->onSurfaceVariant, a);
+        return;
+    }
+    const float k = 0.5f, dy = 225 - FIG_REF_C;
+    fig_xf_t rings = fig_xf_in(f, (fig_xf_t){ k, 136 - FIG_REF_C, dy }), text = fig_xf_in(f, (fig_xf_t){ 1, 0, dy });
+    draw_rings(&rings, a);
+    draw_summary(&text, a, 258, true);
+}
+static void tile_tap(float x, float y)
+{
+    (void)x; (void)y;
+    fig_sfx(FIG_SFX_CLICK);
+    page = RINGS;
+    fig_nav_open_from(FIG_REF_C, FIG_REF_C, 120);
+    on_open();
+}
+static const fig_tile_t TILE = { .draw = tile_draw, .tap = tile_tap };
+
 // ----- the face: steps and calories (toward their goals where the slot has a ring), distance -----
 static bool today(fig_comp_data_t *d, int icon, fig_health_day_t *t)
 {
@@ -241,5 +263,5 @@ static const fig_comp_provider_t *const ACTIVITY_COMPS[] = { &C_STEPS, &C_DIST, 
 extern const fig_app_icon_t ACTIVITY_ICON;     // activity_icon.c (tools/gen-app-icons.py, design/round-shell/icons/activity.svg)
 const fig_app_t ACTIVITY_APP = {
     .id = "activity", .name = "Activity", .icon = FIG_ICON_STEPS, .icon_image = &ACTIVITY_ICON, .seed = 0xF3AE07,
-    .needs = FIG_HW_HEALTH, .on_open = on_open, .complications = ACTIVITY_COMPS,
+    .needs = FIG_HW_HEALTH, .on_open = on_open, .tile = &TILE, .complications = ACTIVITY_COMPS,
 };

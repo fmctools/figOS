@@ -531,6 +531,32 @@ static void effective(const fig_comp_data_t *d, fig_comp_data_t *e)
     if (e->type == FIG_COMP_RANGED_VALUE) e->value = (float)secs;
 }
 
+void fig__comp_tile(const fig_app_t *app, const fig_xf_t *f, float a)
+{
+    const fig_comp_provider_t *p = app->complications ? app->complications[0] : NULL;
+    if (!p) return;
+    const fig_theme_t *th = fig_theme();
+    const fig_comp_type_t type = provides(p, FIG_COMP_RANGED_VALUE) ? FIG_COMP_RANGED_VALUE : FIG_COMP_SHORT_TEXT;
+    fig_comp_data_t d = { .type = type, .icon = -1 }, e;
+    if (!p->get || !p->get(type, &d)) d.type = FIG_COMP_NO_DATA;
+    d.text[sizeof d.text - 1] = d.title[sizeof d.title - 1] = 0;
+    effective(&d, &e);
+    const bool ranged = e.type == FIG_COMP_RANGED_VALUE && e.max > e.min;
+    const char *s = e.type != FIG_COMP_NO_DATA && e.text[0] ? e.text : "--";
+    const float cy = 225, r = 104 - FIG_STROKE_RING / 2;            // (the main slot: y 110…340)
+    if (ranged) {
+        const float v = clamp01((e.value - e.min) / (e.max - e.min)), x = FIG_X(f, C), y = FIG_Y(f, cy), w = FIG_STROKE_RING * f->k;
+        fig_gfx_arc(x, y, r * f->k, w, 0, 2 * PI_F, th->track, a);
+        if (v > 0) fig_gfx_arc(x, y, r * f->k, w, -PI_F / 2, -PI_F / 2 + 2 * PI_F * v, th->primary, a);
+    }
+    static const fig_text_style_t *const ROLES[] = { &FIG_TYPE_NUMERAL_MEDIUM, &FIG_TYPE_NUMERAL_SMALL, &FIG_TYPE_NUMERAL_EXTRA_SMALL };
+    const float w = ranged ? 2 * r - FIG_STROKE_RING : 340;
+    const fig_text_style_t *st = fig_text_fit(ROLES, 3, s, w, 100, FIG_SPACE_XS, 0);
+    if (e.icon > 0) fig_icon(f, e.icon, C, cy - 56, FIG_ICON_SIZE_M, th->primary, a);
+    fig_text_mid(st, s, f, C, cy, s == e.text ? th->onSurface : th->onSurfaceVariant, a);
+    if (e.title[0]) fig_text_mid(&FIG_TYPE_BODY_MEDIUM, e.title, f, C, cy + 54, th->onSurfaceVariant, a);
+}
+
 // ===== ongoing activities (the OS's, on every face at 6 o'clock) =====
 // A handle is the slot and its generation (slot | seq << 4): a handle whose activity ended or timed out (and whose slot
 // another app took since) does nothing.

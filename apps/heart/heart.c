@@ -90,6 +90,25 @@ static void on_open(void)
     fig_nav_push(&MAIN, FIG_ENTER_PUSH);
 }
 
+// ----- its tile: the last reading over today by hour (the sensor stays off) -----
+static void tile_draw(const fig_xf_t *f, float a)
+{
+    const fig_theme_t *th = fig_theme();
+    if (!allowed() || fig_health_today(&HEART_APP, &day) != FIG_OK) {
+        fig_text_mid(&FIG_TYPE_BODY_MEDIUM, "Health data is off", f, FIG_REF_C, 225, th->onSurfaceVariant, a);
+        return;
+    }
+    char b[8] = "--";
+    if (day.hr_last) snprintf(b, sizeof b, "%d", day.hr_last);
+    const fig_text_style_t *st = &FIG_TYPE_NUMERAL_SMALL;
+    float wn = fig_text_width(st, b), wu = fig_text_width(&FIG_TYPE_BODY_MEDIUM, "bpm"), x = FIG_REF_C - (wn + FIG_SPACE_S + wu) / 2;
+    fig_text_mid(st, b, f, x + wn / 2, 142, day.hr_last ? th->onSurface : th->onSurfaceVariant, a);
+    fig_text_mid(&FIG_TYPE_BODY_MEDIUM, "bpm", f, x + wn + FIG_SPACE_S + wu / 2, 148, th->onSurfaceVariant, a);
+    fig_xf_t up = fig_xf_in(f, (fig_xf_t){ 1, 0, -58 });                    // the app's own chart, higher
+    draw_day(&up, a);
+}
+static const fig_tile_t TILE = { .draw = tile_draw };
+
 // ----- the face: the last reading (the sensor stays off: the system's own, or this app's) -----
 static bool last_get(fig_comp_type_t type, fig_comp_data_t *d)
 {
@@ -111,5 +130,5 @@ extern const fig_app_icon_t HEART_ICON;        // heart_icon.c (tools/gen-app-ic
 const fig_app_t HEART_APP = {
     .id = "heart", .name = "Heart rate", .icon = FIG_ICON_HEART, .icon_image = &HEART_ICON, .seed = 0xE52B3F,
     .needs = FIG_HW_HEART | FIG_HW_HEALTH, .on_frame = on_frame, .on_open = on_open,
-    .complications = HEART_COMPS,
+    .tile = &TILE, .complications = HEART_COMPS,
 };
