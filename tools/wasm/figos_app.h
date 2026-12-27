@@ -171,7 +171,13 @@ FIG_IMPORT(gps_get) int fig_gps_get(double *out, int bytes);
 enum { FIG_H_KCAL, FIG_H_GOAL, FIG_H_HR_MIN, FIG_H_HR_MAX, FIG_H_HOURS_AT };
 enum { FIG_H_HR_LO, FIG_H_HR_HI, FIG_H_SPO2_LO, FIG_H_SPO2_HI, FIG_H_STRESS_LO, FIG_H_STRESS_HI };
 #define FIG_H_ROW(row) (FIG_H_HOURS_AT + 24 * (row))
-#define FIG_HEALTH_INTS (FIG_H_HOURS_AT + 6 * 24)
+enum { FIG_H_STEPS = FIG_H_HOURS_AT + 6 * 24, FIG_H_STEPS_GOAL, FIG_H_DISTANCE_M,
+       FIG_H_ACTIVE_MIN, FIG_H_ACTIVE_GOAL, FIG_H_STAND, FIG_H_STAND_GOAL, FIG_H_ACTIVITY_HOURS_AT };
+enum { FIG_H_STEPS_H, FIG_H_KCAL_H, FIG_H_ACTIVE_H, FIG_H_STAND_H };
+#define FIG_H_ACTIVITY_ROW(row) (FIG_H_ACTIVITY_HOURS_AT + 24 * (row))
+#define FIG_HEALTH_INTS (FIG_H_ACTIVITY_HOURS_AT + 4 * 24)
+// Activity totals and hourly rows are appended to preserve the original health_today buffer layout. An older, shorter
+// buffer still gets the heart-rate, SpO2 and stress rows; FIG_HEALTH_INTS includes the full day's activity records.
 FIG_IMPORT(health_today) int fig_health_today(int *out, int bytes);   // FIG_OK, FIG_ERR_DENIED …
 /// the last night: valid, start, end (UTC), n, then n × (kind 0…3, seconds) (fig_health.h: kinds aren't named yet)
 #define FIG_SLEEP_INTS (4 + 2 * 50)

@@ -374,13 +374,24 @@ static int h_health_today(wasm_exec_env_t e, int32_t *out, int cap)
 {
     slot_t *s = slot_of(e);
     fig_health_day_t d;
-    if (!s || cap < (4 + 6 * FIG_HEALTH_HOURS) * 4) return FIG_ERR_ARG;
+    const int base = (4 + 6 * FIG_HEALTH_HOURS) * 4;
+    if (!s || cap < base) return FIG_ERR_ARG;
     int r = fig_health_today(&s->app, &d);
     if (r != FIG_OK) return r;
     int32_t *o = out;
     *o++ = d.kcal; *o++ = d.kcal_goal; *o++ = d.hr_min; *o++ = d.hr_max;
     const uint8_t *rows[6] = { d.hr_lo, d.hr_hi, d.spo2_lo, d.spo2_hi, d.stress_lo, d.stress_hi };
     for (int k = 0; k < 6; k++) for (int h = 0; h < FIG_HEALTH_HOURS; h++) *o++ = rows[k][h];
+    // Keep ABI 1 apps built with the original buffer size working; newer apps ask for figos_app.h's FIG_HEALTH_INTS.
+    if (cap >= base + (7 + 4 * FIG_HEALTH_HOURS) * 4) {
+        o[0] = d.steps; o[1] = d.steps_goal; o[2] = d.dist_m;
+        o[3] = d.active_min; o[4] = d.active_goal; o[5] = d.stand; o[6] = d.stand_goal;
+        o += 7;
+        const uint16_t *steps[2] = { d.steps_h, d.kcal_h };
+        for (int k = 0; k < 2; k++) for (int h = 0; h < FIG_HEALTH_HOURS; h++) *o++ = steps[k][h];
+        for (int h = 0; h < FIG_HEALTH_HOURS; h++) *o++ = d.active_h[h];
+        for (int h = 0; h < FIG_HEALTH_HOURS; h++) *o++ = d.stand_h[h];
+    }
     return FIG_OK;
 }
 static int h_health_sleep(wasm_exec_env_t e, int32_t *out, int cap)

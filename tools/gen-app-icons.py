@@ -60,6 +60,7 @@ WASM = {
     'flux': 'wasm-apps/flux/flux.icon',
     'orbit': 'wasm-apps/orbit-rim/orbit-rim.icon',
     'pomodoro': 'wasm-apps/pomodoro/pomodoro.icon',
+    'rings': 'wasm-apps/rings/rings.icon',
     'tiles': 'wasm-apps/tiles/tiles.icon',
     'tiltmaze': 'wasm-apps/tiltmaze/tiltmaze.icon',
 }
