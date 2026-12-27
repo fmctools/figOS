@@ -42,7 +42,7 @@ static const struct { const char *what, *ask, *text, *label, *allowed; int icon;
     [FIG_PERM_HEALTH] = { "health data", "Allow %s to read health data?",
                           "Heart rate, activity, oxygen, stress and sleep.", "Health data", "Allowed",
                           FIG_ICON_WATCH },
-    [FIG_PERM_LOCATION] = { "location", "Allow %s to use your location?", "From the GPS, while it's open.", "Location",
+    [FIG_PERM_LOCATION] = { "location", "Allow %s to use your location?", "From the GPS, while it's open or tracking an activity.", "Location",
                             "Allowed while you use it", FIG_ICON_LOCATION },
 };
 void fig__perm_kind(fig_perm_kind_t kind, const char **label, const char **allowed, int *icon)
