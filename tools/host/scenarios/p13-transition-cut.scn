@@ -1,0 +1,56 @@
+# A transition cut short: a press, a notification, the lock, another finger. The stack and the panel must end where the
+# same words end on a board that draws every frame (test.sh runs it with --moves too, and compares the last frame).
+open timer
+wait 0.05
+press top
+wait 1
+expect no-text Timer
+swipe up
+wait 0.1
+press bottom
+wait 1.5
+expect screen apps
+# the back swipe half way, let go, and caught again
+open stopwatch
+wait 1
+expect app stopwatch
+drag 20 233 160 233 0.2
+wait 0.05
+drag 20 233 160 233 0.2
+wait 1
+expect app stopwatch
+# a card comes down while the finger holds the page
+down 10 233
+move 60 233
+move 200 233
+wait 0.1
+notify timer A card|in the middle
+wait 0.5
+move 260 233
+up
+wait 6
+# back, and at once back again from the button
+open stopwatch
+wait 1
+swipe back
+wait 0.05
+press top
+wait 1
+# the screen off in the middle, and on again
+open stopwatch
+wait 0.08
+console lock
+wait 1
+press top
+wait 1.5
+expect still
+# quick settings pulled over the face, dropped half way, pulled again
+drag 233 8 233 120 0.15
+wait 0.05
+swipe down
+wait 1
+drag 233 8 233 400 0.15
+wait 1.5
+press top
+wait 5
+shot end

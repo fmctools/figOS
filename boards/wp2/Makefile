@@ -25,7 +25,8 @@ CFLAGS += $(if $(FIGOS_LOG),-DWP2_LOG_INFO)
 # 30, as before 2026-12-20. Tried on the watch that day: a bare 60 (a frame took longer than its period, figOS kept the
 # CPU while an app animated: apps lagged, resets more often) and 60 with 30 % of every pass left to the stock
 # (touch and the UI less smooth than at 30). The panel is the limit anyway: the stock composer takes ~33 ms to show a
-# frame of ~180k px (console fps, @SEND), so 30 is what it can show. Measure (console fps, FIGOS_LOG=1) before
+# frame of ~180k px (console fps, @SEND), so 30 is what it can show (but a moving list's and a transition's frames,
+# which go past it: docs/wp2-display-engine.md). Measure (console fps, FIGOS_LOG=1) before
 # changing it again. Small frames run at twice this (sys/os.c fig__frame_period: under 8 ms of figOS's thread and the
 # display done with the frame inside 15 ms, two in a row); console fps counts them ("loops at 60 Hz"). Not yet
 # measured on the watch: if its composer takes a small frame no faster than a whole one, nothing changes

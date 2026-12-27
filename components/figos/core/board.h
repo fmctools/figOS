@@ -57,6 +57,21 @@ bool board_lcd_direct(void);
 /// A board that shows the RGB888 frame itself: rectangle [x0, x1) × [y0, y1) of frame f (FIG_W wide), returning
 /// once f may be written again. false: it doesn't (rows go through board_lcd_row or draw_bitmap). Weak default false.
 bool board_lcd_frame(const uint8_t *f, int x0, int y0, int x1, int y1);
+/// A board whose display moves pictures by itself (the CMF Watch Pro 2's composer) shows a screen transition from two
+/// still frames, at its panel's rate, while figOS draws nothing: `top` slides out (or in) over `under`, which is dimmed
+/// while covered, or (BOARD_MOVE_ZOOM_*) `top`, the old screen, goes through the dark into `under`, the new one. out: how
+/// far top is gone, 0…1; speed: its change a second, for the refreshes before the next call. Called each pass of the
+/// frame loop; the frame given to board_lcd_frame next ends it. Weak default: board_moves false.
+typedef enum { BOARD_MOVE_RIGHT, BOARD_MOVE_UP, BOARD_MOVE_DOWN, BOARD_MOVE_ZOOM_IN, BOARD_MOVE_ZOOM_OUT } board_move_t;
+bool board_moves(void);
+void board_move(uint8_t *top, uint8_t *under, board_move_t how, float out, float speed);
+/// Such a board also takes whole frames one after another without waiting for the display to be done with the last (a
+/// list that moves): returns once the frame before f may be written again; f stays with the display until the next one.
+/// Weak default: false, it doesn't.
+bool board_live_frame(const uint8_t *f);
+/// A board whose hardware scales pictures: sw × sh px to w × h at px (RGB888, pitch bytes a row) over black, at
+/// alpha 0…255. A moving list's rows go through it (ui/list.c). Weak default: false, it doesn't.
+bool board_picture(uint8_t *px, int pitch, int w, int h, const uint8_t *src, int sw, int sh, int alpha);
 /// The panel stays lit while the screen is off (an always-on display the board's system keeps): the OS locks while it
 /// holds, draws the ambient face there once a minute, and wakes when it ends. Default (weak in os.c): never.
 bool board_ambient(void);
@@ -84,6 +99,8 @@ void board_power_off(void);
 
 /// One finger, in pixels; false when nothing touches.
 bool board_touch(int *x, int *y);
+/// Seconds since the finger did what board_touch just said, on a board that knows better than "now". Weak default 0.
+float board_touch_age(void);
 
 /// The top button (talk) and the bottom one, held now.
 bool board_top(void);

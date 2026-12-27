@@ -226,7 +226,13 @@ void sl_touch_up(scaling_list_t *l, double t)
 {
     if (!l->dragging) return;
     l->dragging = false;
+#ifdef FIG_FRAME_HZ
+    // a list's frame takes the watch 40 to 60 ms: too few samples here, the first of them short of the slop. nav.c's
+    // ponytail: the other boards keep this one, a little slower at the lift: their scenarios' scrolls are tuned to it
+    float v = fig__drag_v;
+#else
     float v = vtrack_velocity(&l->vt);
+#endif
     if (l->over.value != 0) { l->over.resting = false; l->over.target = 0; return; }
     fling_start(&l->fling, v, l->density);
 }

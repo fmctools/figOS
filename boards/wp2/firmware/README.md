@@ -76,6 +76,8 @@ repository is Apache-2.0 (NOTICE).
   that count past "all free"; the view's destroy (`0x1018F760`) waits for exactly "all free" and hung the UI thread for
   good: the stock OTA's app switch timed out ("app launcher exit timout", the OTA failed). DELETE waits for the
   composer, sets the count to all free (LVGL draws nothing while figOS runs) and only then lets the stock destroy it.
+- **Transitions.** Screen transitions are the composer's: two still pictures at each vsync, placed by the stub
+  (`stub/src/fx.rs`, the look in `motion.rs`), while figOS draws nothing (docs/wp2-display-engine.md, "Transitions").
 - **Input.** Touch down and move with their points, the lift with the last down/move point (the stock's lift point is
   off by up to 80 px); the stock back key (`0x71`, its right swipe) is swallowed, figOS reads its own swipes; the
   crown and the button go to figOS. A key that woke the panel goes nowhere.

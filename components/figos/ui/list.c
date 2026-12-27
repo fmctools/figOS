@@ -48,6 +48,7 @@ static bool footer_hit(fig_list_t *L, float x, float y) { return L->footer.on &&
 
 void fig_list_reset(fig_list_t *L, float pad_top, float pad_bottom, bool atEnd)
 {
+    gfx_sprites_drop();                            // (its rows' pictures)
     if (L->footer.on) pad_bottom += FOOT_ROOM;
     if (L->n > FIG_LIST_MAX) { ESP_LOGE("list", "%d items: a list holds %d, the rest are left out", L->n, FIG_LIST_MAX); L->n = FIG_LIST_MAX; }
     if (L->n < 0) L->n = 0;
@@ -106,6 +107,7 @@ void fig_list_step(fig_list_t *L, float dt)
     L->idle = moving ? 0 : L->idle + dt;
     fig_spring_to(&L->indA, L->idle < 2 ? 1 : 0);
     fig_spring_step(&L->indA, dt);
+    { extern void fig__list_moves(bool on); fig__list_moves(moving); }
     if (L->view_bottom <= 0) fig_nav_scroll_away(fig_list_first_offset(L));   // TimeText scrolls away with the first item (nav.h)
     if (L->footer.on) {                            // the footer follows the end while it moves, eases in after
         float t = footer_target(L);
@@ -123,7 +125,8 @@ float fig_list_first_offset(fig_list_t *L)
     return NAN;
 }
 
-#ifdef HOST
+#if defined(HOST) && !defined(FIG_FRAME_HZ)   // (the simulator: the watch is built with HOST too)
+#define END_REPORT
 #include <stdlib.h>
 /// The semantics tree's list end (tools/host): the list scrolled to its end on a copy, its last row's scale and box, and
 /// whether a tap on the row's middle hits it there (not the footer)
@@ -150,8 +153,23 @@ static void end_report(fig_list_t *L, const fig_xf_t *f, float a)
 }
 #endif
 
+// A moving list's rows as pictures (gfx.h gfx_sprite), as the watch's own firmware moves its lists: a row's look doesn't
+// change on the way but for its size and its fade. At rest they are drawn as ever.
+// ponytail: what a row shows stands still while the list moves (a running time in it, a spinner): a picture that keeps up
+// would need the row's hash a frame
+typedef struct { fig_list_t *L; int i, m; } row_t;   // m: px beside it, for a header's title wider than its row
+static void row_draw(void *ctx, int x, int y)
+{
+    const row_t *r = ctx; fig_list_t *L = r->L;
+    const fig_xf_t f = { 1, x + r->m, y };
+    fig__in_list = true;                           // (rows scroll through the bottom band: not the pill check's)
+    L->draw(L, r->i, &f, 1, L->w[r->i], L->h[r->i], fminf(L->r0[r->i], L->h[r->i] / 2.0f), L->pressed == r->i);
+    fig__in_list = false;
+}
+
 void fig_list_draw(fig_list_t *L, const fig_xf_t *f, float a)
 {
+    const bool blank = gfx_blank();                // (on a blind's colour, an app's drawing: its rows' pictures are opaque)
     sl_layout(&L->sl);
     // clip_top: the rows are cut (hard, no fade) above it, through f (a sheet's top band)
     // clip_bottom: below it (a layer's own edge)
@@ -179,13 +197,15 @@ void fig_list_draw(fig_list_t *L, const fig_xf_t *f, float a)
         FIG_SEM({ char nm[24]; snprintf(nm, sizeof nm, "row %d", i);
                   if (a * g.a > 0.5f) host_sem_target(nm, FIG_X(f, g.x), FIG_Y(f, g.y), FIG_X(f, g.x + g.w), FIG_Y(f, g.y + g.h));
                   host_sem_box_push(nm, FIG_X(f, g.x), FIG_Y(f, g.y), FIG_X(f, g.x + g.w), FIG_Y(f, g.y + g.h)); });
+        const row_t r = { L, i, L->r0[i] > 0 || L->w[i] > FIG_ROW_W ? 0 : (int)(FIG_ROW_W - L->w[i]) / 2 };
+        if (blank && gfx_sprite(L, (uint32_t)i << 1 | (L->pressed == i), (int)L->w[i] + 2 * r.m, (int)L->h[i], row_draw, (void *)&r, FIG_X(f, g.x - r.m * g.s), FIG_Y(f, g.y), (g.w + 2 * r.m * g.s) * f->k, g.h * f->k, ct, cb, a * g.a)) { FIG_SEM(host_sem_box_pop()); continue; }
         fig__in_list = true;                       // (rows scroll through the bottom band: not the pill check's)
         L->draw(L, i, &ci, a * g.a, L->w[i], L->h[i], g.s > 0 ? g.r / g.s : 0, L->pressed == i);
         fig__in_list = false;
         FIG_SEM(host_sem_box_pop());
     }
     if (clip) { shape_clip_reset(); gfx_cov_clip(cy0, cy1); }
-#ifdef HOST
+#ifdef END_REPORT
     end_report(L, f, a);
 #endif
     float pos, size;

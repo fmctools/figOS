@@ -870,8 +870,32 @@ static void test_curved_no_memory(void)
     ct__alloc_fail = 0; ct_flush();
 }
 
+// a motion set off by what woke a sleeping loop: its first step is a frame's, not the sleep's; the next ones are dt's
+static void test_spring_first_step(void)
+{
+    fig_spring_t a, b;
+    fig_spring_init(&a, 0, FIG_SPRING_WEAR_STANDARD_DEFAULT_SPATIAL, 0.0005f); b = a;
+    fig_spring_to(&a, 1); fig_spring_to(&b, 1);
+    fig_spring_step(&a, 1); fig_spring_step(&b, 1 / 30.0f);
+    CHECK(a.value == b.value && a.value < 0.5f, "spring: first step of 1 s went to %.3f (want %.3f)", a.value, b.value);
+    CHECK(!fig_spring_step(&a, 1) && a.value == 1, "spring: a later step of 1 s went to %.3f (want 1)", a.value);
+}
+
+// a list's frame takes the watch 40 to 60 ms, and there is a sample a frame: a flick keeps its speed, a stop has none
+static void test_slow_flick(void)
+{
+    vtrack_t v;
+    vtrack_reset(&v);
+    for (int i = 0; i < 4; i++) vtrack_add(&v, 100 + i * 0.06, i * 60);
+    CHECK(fabsf(vtrack_velocity(&v) - 1000) < 5, "flick at 60 ms a frame: %.0f px/s (want 1000)", vtrack_velocity(&v));
+    for (int i = 4; i < 9; i++) vtrack_add(&v, 100 + i * 0.033, 180);
+    CHECK(vtrack_velocity(&v) == 0, "flick that stopped: %.0f px/s (want 0)", vtrack_velocity(&v));
+}
+
 int sys_test(void)
 {
+    test_spring_first_step();
+    test_slow_flick();
     test_curved_no_memory();
     test_dither();
     test_frame_period();

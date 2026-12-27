@@ -6,6 +6,10 @@
 #![no_std]
 #![no_main]
 
+mod fx;
+#[path = "../../motion.rs"]
+mod motion;
+
 use core::ffi::c_void;
 use wp2_core::fs::{self, File};
 use wp2_core::heap::{self, RES};
@@ -57,11 +61,13 @@ type Proc = extern "C" fn(u32, u32, *mut c_void) -> i32;
 struct Header {
     stub: StubHeader,
     message: extern "C" fn(*const u8, u32),
+    post: extern "C" fn(*mut fx::Layer, u32, u32) -> i32,
+    de: unsafe extern "C" fn(u32, u32, u32, *mut fx::Overlay, u32) -> i32,
 }
 
 #[unsafe(link_section = ".header")]
 #[used]
-static HEADER: Header = Header { stub: STUB, message };
+static HEADER: Header = Header { stub: STUB, message, post: fx::post, de: fx::wp2_de };
 
 const STUB: StubHeader = StubHeader {
     face_proc: Some(face),

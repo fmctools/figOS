@@ -1600,6 +1600,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--check")) opt.check = true;
         else if (!strcmp(argv[i], "--fresh")) { opt.fresh = true; gfx_skip_off = true; }   // the reference: every frame drawn and sent
         else if (!strcmp(argv[i], "--whole")) host_whole = gfx_trunc = true;
+        else if (!strcmp(argv[i], "--moves")) host_moves = host_whole = gfx_trunc = true;
         else if (!strcmp(argv[i], "--hashes") && i + 1 < argc) opt.hashes = fopen(argv[++i], "w");
         else if (!strcmp(argv[i], "--dump-frame") && i + 1 < argc) { if (opt.ndump < 64) opt.dump[opt.ndump++] = atoi(argv[++i]); }
         else if (!strcmp(argv[i], "--tol") && i + 1 < argc) tol = atoi(argv[++i]);
@@ -1658,7 +1659,12 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "wasm-test")) { extern int wasm_test(void); r = wasm_test(); }   // installed apps (src/wasm_test.c)
 #endif
     else { fprintf(stderr, "unknown command %s\n", argv[1]); return 2; }
-    if (opt.hashes) fclose(opt.hashes);
+    if (opt.hashes) {
+        fclose(opt.hashes);
+        static uint8_t rgb[NPX * 3];
+        host_panel_rgb(rgb);                      // (a transition the board shows blackens the corners outside the glass)
+        printf("last picture under the glass: %08x\n", (unsigned)esp_rom_crc32_le(0, rgb, sizeof rgb));
+    }
     if (opt.frames) fclose(opt.frames);
     fflush(stdout);
     _exit(r);                       // the firmware's tasks are parked on their waits: leave them there

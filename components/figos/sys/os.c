@@ -192,6 +192,7 @@ static void lock(double tn)
     fig_nav_touch_cancel(); fig_dialog_touch_cancel(); fig_notify_touch_cancel();
     for (int i = 0; i < napps; i++) if (apps[i]->on_lock) { const void *b = fig__blame_push(apps[i]); apps[i]->on_lock(); fig__blame_pop(b); }
     { extern void fig__wifi_lock(void); fig__wifi_lock(); }   // the setup hotspot doesn't stay open unseen
+    gfx_move_end(false); gfx_live_end();
     gfx_wait_idle(100);                // both frames sent before the panel sleeps
     // no finger on the glass as it locks (the timer's lock, two presses): the next touch wakes it; one still down must
     // lift first
@@ -620,6 +621,14 @@ int fig__retained_frames;             // frames that redrew only a screen's movi
 /// The top screen's moving part, when only it may be drawn: the screen on top and still, nothing over it (a dialog, a
 /// menu or its sheet, a notification card, the tour), drawn at rest (no dialog's transform).
 static bool moving_part_now(int box[4]);
+/// Nothing is drawn over the screens, and no dialog moves them.
+static bool screens_alone(void)
+{
+    if (fig_notify_showing() || fig_tour_on() || fig_menu_up() || fig_dialog_any() || fig__menu_parent_alpha() < 1) return false;
+    fig_xf_t pf; float pa, pt;
+    fig_dialog_parent(&pf, &pa, &pt);
+    return pf.k == 1 && pf.tx == 0 && pf.ty == 0 && pa >= 1 && pt >= 1;
+}
 /// The same, as the screen's boxes (.moving_boxes; a tool blind's and .moving_box's: one): how many (0: not now).
 static int moving_parts_now(int b[][4], int max)
 {
@@ -727,6 +736,11 @@ static bool background_due(int i, double fn)
 
 
 __attribute__((weak)) bool board_ambient(void) { return false; }
+__attribute__((weak)) float board_touch_age(void) { return 0; }
+
+// A list or the launcher's grid moves on its own or under the finger; said in its step.
+static bool listMoves;
+void fig__list_moves(bool on) { listMoves |= on; }
 
 static void frame(float dt, double tn)
 {
@@ -745,6 +759,8 @@ static void frame(float dt, double tn)
     int px = tpx, py = tpy;
 #endif
     touchOn = on;
+    static double touched;                         // when the finger did that: its speed is by these times
+    touched = fmax(tn - board_touch_age(), touched);
     if (locked) {                     // a touch turns it on and is used up (after a no-touch sample since locking)
         if (!on) touchClear = true;
         else if (touchClear && !swallowTouch) { wake(tn); swallowTouch = true; }
@@ -755,13 +771,13 @@ static void frame(float dt, double tn)
     if (on && !was_on) { extern volatile int64_t gfx_mark_t0; gfx_mark_t0 = esp_timer_get_time(); }   // touch-to-photon: this frame's send is timed
     was_on = on;
     phase = "input";
-    bool taken = locked || fig_tour_touch(on, px, py) || fig_notify_touch(on, px, py) || fig_dialog_touch(on, px, py, tn) ||
-                 fig__menu_touch(on, px, py, tn);
+    bool taken = locked || fig_tour_touch(on, px, py) || fig_notify_touch(on, px, py) || fig_dialog_touch(on, px, py, touched) ||
+                 fig__menu_touch(on, px, py, touched);
     if (taken && !locked) fig_nav_touch_cancel();                       // a layer over the screens took the finger: its gesture ends
     if (!taken) {
         float hx, hy;
         if (fig_tour_handover(&hx, &hy)) nav_touch(true, hx, hy, tn - 1.0 / 30);   // where the finger went down
-        nav_touch(on, px, py, tn);
+        nav_touch(on, px, py, touched);
     }
     buttons(tn);
     // the knob (fig_hw.h): a turn with the screen off turns it on and is used up; else to whoever takes it (rotary.c)
@@ -802,6 +818,7 @@ static void frame(float dt, double tn)
     }
     phase = "step";
     { extern void fig__rotary_step_begin(void); fig__rotary_step_begin(); }   // what steps now offers itself to the knob
+    listMoves = false;
     nav_step(dt);
     fig__menu_step(dt);
     fig_dialog_step(dt);
@@ -822,6 +839,35 @@ static void frame(float dt, double tn)
         }
     } else ambientMin = -1;
     if (locked) { gfx_skip(); skippedLast = true; return; }   // nothing drawn or sent while the screen is off
+    if (!listMoves) gfx_sprites_drop();
+    // a transition the board shows itself (board.h board_move): the screen it goes to drawn once, then only moved
+    int mv = fig__nav_move(screens_alone() && !fig_mic_live());
+    if (mv == 1) {
+        phase = "draw (a transition's end)";
+        gfx_move_next();
+        gfx_begin();
+        fig__nav_rest(true);
+        draw_all();
+        fig__nav_rest(false);
+        gfx_end();
+        mv = fig__nav_move(true);
+    }
+    if (mv) { gfx_skip(); skippedLast = false; return; }
+    if (listMoves && board_moves()) {                // its frames one after another, no part of them kept
+        gfx_live_next(true);
+        if (gfx_probe_worth()) {                     // (a finger holding it still)
+            phase = "probe (a list)";
+            gfx_probe_begin();
+            draw_all();
+            if (gfx_probe_end()) { gfx_live_next(false); gfx_skip(); skippedLast = false; return; }
+        }
+        phase = "draw (a list)";
+        gfx_begin();
+        draw_all();
+        gfx_end();
+        return;
+    }
+    if (gfx_live()) gfx_invalidate();                // it stopped: whole, with its dither
     // unchanged frames: when the last frame drawn was the one before it again, draw this one as a probe first (only the
     // hash of what it would draw); the same as the panel shows: nothing is drawn or sent (gfx.h)
     bool probed = false;
@@ -1252,6 +1298,7 @@ void fig_run(void)
         extern volatile int64_t gfx_send_occ_us, gfx_begin_wait_us;
         static int fit;
         double period = fig__frame_period(FIG_FRAME_HZ, spent - gfx_begin_wait_us / 1e6, gfx_send_occ_us / 1e6, &fit);
+        if (gfx_moving() || gfx_live()) period = 0.5 / FIG_FRAME_HZ;   // a transition the board shows, a list: as the panel goes
         if (period < 1.0 / FIG_FRAME_HZ) fig__fast_frames++;
         fig__work_ms += (uint32_t)((spent - gfx_begin_wait_us / 1e6) * 1000 + 0.5);
         int wait = (int)((period - spent) * 1000);

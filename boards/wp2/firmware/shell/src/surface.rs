@@ -2,6 +2,7 @@
 //! figOS's RGB888 frame goes to the panel through view 16's own surface, as is: the LCDC converts it to the panel's
 //! RGB565 (cmf-watch-sdk docs/recon.md, "figOS firmware, RGB888 frames"). LVGL stops refreshing the view meanwhile.
 //! figOS (app thread) queues a frame; the UI thread (the view's message, or its timer) posts it.
+use crate::motion::{repaint, Motion, HOLD, IDLE, LIVE, MOVING};
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use wp2_core::load::sync_psram;
 use wp2_core::stock::{SURFACE_BEGIN_DRAW, SURFACE_BEGIN_FRAME, SURFACE_END_DRAW, SURFACE_END_FRAME, VIEW_PAUSE_DRAW,
@@ -106,19 +107,132 @@ pub fn queue(px: u32, area: [i16; 4]) -> i32 {
     if RGB_PX.load(Ordering::Acquire) != 0 {
         return 1;
     }
+    // a transition's end: its last picture stays until the composer gets this frame
+    MOTION.next.store(px, Ordering::Relaxed);
+    let _ = MOTION.phase.compare_exchange(MOVING, HOLD, Ordering::AcqRel, Ordering::Relaxed);
     RGB_AREA[0].store((x0 as u16 as u32) | (y0 as u16 as u32) << 16, Ordering::Relaxed);
     RGB_AREA[1].store((x1 as u16 as u32) | (y1 as u16 as u32) << 16, Ordering::Relaxed);
     T_QUEUED.store(crate::millis(), Ordering::Relaxed);
     RGB_PX.store(px, Ordering::Release);
-    // at most one wakeup queued; the UI timer posts the frame anyway if the message is lost. The stock send raises
-    // the caller's priority for the whole post and takes a queue slot without waiting (cmf-watch-sdk display.rs).
+    wake_ui();
+    0
+}
+
+/// App thread: the UI thread's tick now. Over a still screen its own timer sleeps.
+/// At most one wakeup queued; the UI timer posts the frame anyway if the message is lost. The stock send raises the
+/// caller's priority for the whole post and takes a queue slot without waiting (cmf-watch-sdk display.rs).
+fn wake_ui() {
     if !MESSAGE_PENDING.swap(true, Ordering::AcqRel) {
         let view = VIEW_ID.load(Ordering::Relaxed);
         if stock!(VIEW_POST_MESSAGE, fn(u32, u32, u32, u32) -> i32)(view, FRAME_READY_MSG, 0, 0) != 0 {
             MESSAGE_PENDING.store(false, Ordering::Release);
         }
     }
-    0
+}
+
+// ----- a transition: two frames of figOS's that the composer moves (../../motion.rs; the stub's hooks show it) -----
+static MOTION: Motion = Motion::new();
+const BUF_INIT: usize = 0x101D_78FD; // graphic_buffer_init(buf, w, h, format, usage, stride px, pixels)
+const USAGE: u32 = 0x1F; // as the stock's own graphic_buffer_create calls
+
+/// The composer holds a frame with one of the two pictures (graphic_buffer +0x1C: its references, 1 is ours).
+pub fn held() -> bool {
+    MOTION.bufs.iter().any(|b| b[7].load(Ordering::Acquire) > 1)
+}
+
+/// UI thread: no transition any more, the stock's frames pass.
+pub fn end_move() {
+    MOTION.phase.store(IDLE, Ordering::Release);
+}
+
+/// The composer's picture k is figOS's frame at px.
+fn picture(k: usize, px: *mut u8) {
+    let buf = &MOTION.bufs[k];
+    sync_psram(px, 466 * 466 * 3);
+    stock!(BUF_INIT, fn(u32, u32, u32, u32, u32, u32, *mut u8) -> i32)(buf.as_ptr() as u32, 466, 466, 1, USAGE, 466, px);
+    // as post_rgb leaves the stock's: 24 bits a pixel, 466 px a row (PIXEL_FORMAT_RGB_888)
+    buf[1].store((buf[1].load(Ordering::Relaxed) & 0xFF00_0000) | 24 << 16 | 466, Ordering::Relaxed);
+}
+
+fn live() -> bool {
+    MOTION.phase.load(Ordering::Acquire) == MOVING && MOTION.how.load(Ordering::Relaxed) == LIVE
+}
+
+/// figOS's sender: a whole frame for the next vsync, the last one shown already (wp2_live_due). The composer lets go of
+/// it once the panel has it: wp2_live_read.
+#[unsafe(no_mangle)]
+extern "C" fn wp2_live_frame(px: *mut u8) -> bool {
+    if crate::event_paused() || !usable() {
+        return false;
+    }
+    let first = !live();
+    let k = if first { 0 } else { MOTION.want.load(Ordering::Relaxed) as usize ^ 1 };
+    if if first { MOTION.phase.load(Ordering::Acquire) != IDLE || held() } else { MOTION.bufs[k][7].load(Ordering::Acquire) > 1 } {
+        return false;
+    }
+    picture(k, px);
+    if first {
+        MOTION.shown.store(1, Ordering::Relaxed);
+        MOTION.how.store(LIVE, Ordering::Relaxed);
+    }
+    MOTION.want.store(k as u32, Ordering::Release);
+    if first {
+        MOTION.phase.store(MOVING, Ordering::Release);
+    }
+    wake_ui();
+    true
+}
+
+/// The last frame waits for its vsync.
+#[unsafe(no_mangle)]
+extern "C" fn wp2_live_due() -> bool {
+    live() && MOTION.shown.load(Ordering::Acquire) != MOTION.want.load(Ordering::Relaxed)
+}
+
+/// The composer still reads the frame before the last.
+#[unsafe(no_mangle)]
+extern "C" fn wp2_live_read() -> bool {
+    live() && MOTION.bufs[MOTION.want.load(Ordering::Relaxed) as usize ^ 1][7].load(Ordering::Acquire) > 1
+}
+
+/// App thread, each pass of figOS's loop while a transition runs: the top picture is `out` (0…65536) of the way out, at
+/// `speed` (65536 a second). The first call hands the pictures over: figOS writes neither until its next frame
+/// (wp2_present_rgb), which ends it, was shown. Paused, nothing moves (RESUME repaints).
+#[unsafe(no_mangle)]
+extern "C" fn wp2_move(top: *mut u8, under: *mut u8, how: u32, out: i32, speed: i32) {
+    if crate::event_paused() || !usable() {
+        return;
+    }
+    let now = crate::millis();
+    MOTION.place(out, speed, now);
+    if MOTION.phase.load(Ordering::Acquire) == MOVING || held() {
+        wake_ui();
+        return;
+    }
+    MOTION.phase.store(IDLE, Ordering::Release);
+    picture(0, top);
+    picture(1, under);
+    MOTION.how.store(how, Ordering::Relaxed);
+    MOTION.place(out, speed, crate::millis());
+    MOTION.phase.store(MOVING, Ordering::Release);
+    wake_ui(); // the first frame; each later call sees to it that the chain of them goes on (move_tick)
+}
+
+/// frames the composer got for transitions since the last call, ms they took, the longest gap (console `fps`)
+#[unsafe(no_mangle)]
+extern "C" fn wp2_move_stats(out: &mut [u32; 3]) {
+    *out = [&MOTION.posts, &MOTION.ms, &MOTION.worst].map(|v| v.swap(0, Ordering::Relaxed));
+}
+
+/// UI thread, each tick: a transition's first frame, and the next one should the stub's chain of them have broken.
+fn move_tick() {
+    let ram = wp2_core::layout::stub_ram();
+    ram.open_timer = &MOTION as *const Motion as u32;
+    if crate::event_paused() {
+        end_move(); // a popup over figOS, the screen off: the stock's frames
+    } else if MOTION.phase.load(Ordering::Acquire) == MOVING && (!live() || wp2_live_due()) {
+        repaint();
+    }
 }
 
 /// App thread: the queued frame is not posted yet, or the composer still reads the last one.
@@ -141,6 +255,7 @@ pub fn on_message() {
 pub fn tick() {
     give_up_lost();
     restore();
+    move_tick();
     if REPAUSE.swap(false, Ordering::Relaxed) {
         lvgl(false);
         if !crate::repaint() {
@@ -170,6 +285,8 @@ pub fn tick() {
 /// UI thread, the view going away: nothing queued, the stock's buffers all free again, LVGL draws the view again.
 pub fn stop() {
     RGB_PX.store(0, Ordering::Release);
+    end_move();
+    wp2_core::layout::stub_ram().open_timer = 0; // the stub reads the state no more
     restore();
     free_buffers();
     lvgl(true);
