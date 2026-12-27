@@ -240,6 +240,18 @@ static void wake(double tn)
     ESP_LOGI(TAG, "woke");
 }
 
+/// An alarm's: the screen on now (fig_screen_wake, figos.h), so what the app pushes next is seen.
+void fig_screen_wake(void)
+{
+    extern bool fig__on_loop(void);
+    if (!fig__on_loop()) { ESP_LOGE(TAG, "fig_screen_wake() called off the frame loop"); return; }
+    extern void fig__screen_timer_reset(double tn);
+    glance = false;
+    if (locked) { wake(now()); return; }
+    fig__screen_timer_reset(now());
+    board_screen(true);                // (a watch's stock firmware may have turned the panel off under an unlocked figOS)
+}
+
 // ----- buttons (nav-model §1.1). Top: the foreground app's while one of its screens is on top; on the system's own
 // surfaces it switches between the watch face and the launcher; over quick settings or a dialog it puts them away and
 // goes no further. Bottom: the system's (2026-10-24): one press shows the launcher 250 ms after its release
@@ -724,6 +736,33 @@ static bool draw_damage(bool probed)
     return true;
 }
 
+// The battery running low: said once on the way down at 20, 10 and 5 %, the screen on for it (not under Do not disturb,
+// where it's only in the list). Looked at once a minute, every 5 with the screen off.
+static double batAt;
+static void battery_frame(double fn)
+{
+    static const int LOW[] = { 5, 10, 20 };
+    static int said = 100;                               // the lowest one said
+    if (fn < batAt) return;
+    batAt = fn + (locked ? 300 : 60);
+    bool usb = false, charging = false;
+    int pct = board_battery(&usb, &charging);
+    if (pct < 0) return;
+    if (usb || charging) { said = 100; return; }
+    if (pct > said + 3) said = 100;                      // (charged a little: said again on the next way down)
+    for (int i = 0; i < 3; i++) {
+        if (pct > LOW[i]) continue;
+        if (said <= LOW[i]) return;
+        said = LOW[i];
+        extern bool fig__dnd_now(void);
+        char t[24];
+        snprintf(t, sizeof t, "%d%% left", pct);
+        if (!fig__dnd_now()) fig_screen_wake();
+        fig_notify(NULL, "Battery low", t, NULL, NULL);
+        return;
+    }
+}
+
 /// With the screen off: whether an app's on_frame runs now (it has an ongoing activity, once a second; or the time it
 /// asked for with fig_wake_at has come).
 static bool background_due(int i, double fn)
@@ -804,6 +843,7 @@ static void frame(float dt, double tn)
     fig__mic_frame();                              // the mic only for the app in front (fig_perm.h)
     phase = "apps";
     double fn = fig_now();
+    battery_frame(fn);
     bool poked = console_poked;                          // (a console command: every app once, also with the screen off)
     console_poked = false;
     for (int i = 0; i < napps; i++) {
@@ -1020,7 +1060,7 @@ double (*fig__link_due)(void);
 /// When the loop has to run next with the screen off (fig_now seconds; INFINITY: only on an event).
 static double next_due(double fn)
 {
-    double due = INFINITY;
+    double due = batAt;
     for (int i = 0; i < napps; i++) {
         if (!apps[i]->on_frame) continue;
         if (wakeAt[i] >= 0 && wakeAt[i] < due) due = wakeAt[i];
@@ -1036,6 +1076,27 @@ static double next_due(double fn)
     if (locked && board_ambient()) due = fmin(due, fn + 60 - (double)(time(NULL) % 60) + 0.05);   // the ambient minute
     { extern bool fig__leds_busy(void); if (fig__leds_busy()) due = fmin(due, fn + 0.05); }   // the lights breathing or ringing              // the tour's lock step counts the time it's been off
     return due;
+}
+
+/// For a board that waits elsewhere with its panel off (boards/wp2): the earliest fig_wake_at (fig_now seconds, INFINITY:
+/// none), and whether the loop has anything to run now.
+double fig__next_wake(void)
+{
+    double at = INFINITY;
+    for (int i = 0; i < napps; i++) if (apps[i]->on_frame && wakeAt[i] >= 0 && wakeAt[i] < at) at = wakeAt[i];
+    return at;
+}
+bool fig__due(void)
+{
+    static double sec;                                   // unlocked with the panel off: an ongoing activity's last second
+    double fn = fig_now();
+    if (locked) return next_due(fn) <= fn;
+    if (fig__next_wake() <= fn) return true;
+    if (fn - sec < 1) return false;
+    bool has = false;
+    for (int i = 0; i < napps && !has; i++) if (apps[i]->on_frame) fig_ongoing_progress(apps[i], &has);
+    if (has) sec = fn;
+    return has;
 }
 
 /// Wait with the screen off: until a button or a touch (GPIO wake sources), an event for the loop (pm_kick: Link, the

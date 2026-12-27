@@ -1,0 +1,208 @@
+# Weather as an installed app (wasm-apps/forecast): FMC Companion's `weather`, `location` and the settings kept on the phone,
+# its replies played as the watch gets them (`console app phone HEX`: "R1A" id status index total record, docs:
+# miniapp-rpc.md). Permission, the forecast in the OS's list, the units from both sides, the answer growing old, the watch's
+# own forecast in its place, no phone, the faces' value.
+console time set 2026-12-28 09:40
+console watch phone
+console app file ../../wasm-apps/forecast/forecast.wasm
+frames 3
+open forecast
+wait 1.0
+expect screen forecast
+expect text Asking your phone
+shot 01-asking
+# an answer to another request, and one cut short: dropped
+console app phone 5231410900000100
+console app phone 523141
+frames 3
+expect text Asking your phone
+console app phone 52314101040000
+frames 3
+expect text Allow Weather
+shot 02-ask
+# the settings meanwhile: nothing set on the phone
+console app phone 52314102000000
+frames 3
+console app phone 52314103000000
+frames 3
+# asked again after 10 s, denied
+wait 10
+console app phone 52314104020000
+frames 3
+expect text No access
+shot 03-denied
+tap 233 420
+frames 3
+expect text Asking your phone
+# a Companion that knows no hours: asked again without them, and it has no forecast now
+console app phone 52314105010000
+frames 3
+console app phone 52314106030000
+frames 3
+expect text No forecast
+# allowed: the records in any order, then the place's name
+tap 233 420
+frames 3
+console app phone 52314107000009002b0003055204
+console app phone 52314107000809010602095f46
+console app phone 5231410700070901050004331e
+console app phone 523141070006090104fb012d05
+console app phone 523141070005090103f4fc0000
+console app phone 523141070004090102faff4b5a
+console app phone 523141070003090101fd024741
+console app phone 523141070002090100fe063d50
+console app phone 52314107000109020904030a050314063d37063f5005503c040205030100020080010080000180ff0280ff0385fe47a8fe47a8fe47a8fe47a8ff2d05ff2d05ff2d05ff2d05010000010000010000010000
+frames 3
+console app phone 5231410800000100000000030053616e204672616e636973636f
+wait 1
+expect text San Francisco
+expect text 4°
+expect text Cloudy
+expect text H 6°  L -2°
+expect text 10AM
+expect text 55%
+expect no-text ago
+shot 04-now
+swipe up
+wait 2
+expect text 82%
+shot 05-details
+swipe up
+wait 1
+swipe up
+wait 3
+expect text Sun
+shot 06-days
+# the units in the blind: Fahrenheit, km/h; each sent to the phone
+tap 233 30
+wait 1.0
+expect text Updated 4 min ago
+shot 07-menu
+tap 233 120
+frames 3
+console app phone 52314109000000
+wait 0.5
+tap 233 220
+wait 1.0
+expect text mph
+shot 08-wind
+tap 233 290
+wait 1.4
+console app phone 5231410a000000
+swipe back
+wait 1
+expect text 32°
+swipe down
+wait 1
+swipe down
+wait 1
+swipe down
+wait 2
+expect text 39°
+shot 09-fahrenheit
+# three hours later, no phone: now is the forecast's own entry for this hour, and it says how old it is
+swipe back
+wait 1
+expect screen face
+console watch phone off
+console time set 2026-12-28 12:50
+open forecast
+wait 1
+expect text Updated 3 h ago
+expect text 43°
+expect no-text Humidity
+shot 10-old
+swipe up
+wait 2
+expect text No answer
+shot 10b-why
+# past 12 hours: nothing of it
+swipe back
+wait 1
+console time set 2026-12-28 23:30
+open forecast
+wait 1
+expect text --°
+expect text Last forecast 13 h ago
+expect no-text 43°
+shot 11-too-old
+# the watch's own forecast, from its phone, in its place while Companion doesn't answer
+swipe back
+wait 1
+console watch weather 7 3 Berlin
+open forecast
+wait 1
+expect text Berlin
+expect text 45°
+expect no-text No answer
+wait 8.5
+expect text No answer
+shot 12-the-watchs
+# saved on the settings page (another app's first: nothing): the forecast and the units asked at once; long everything
+console time 24h on
+console time set 2026-12-29 14:05
+console watch weather off
+console watch phone
+wait 1.1
+console app phone 5231436167656e6461
+console app phone 523143666f726563617374
+frames 3
+console app phone 523141110000060016ff5f116400
+console app phone 523141110005060103e7f40000
+console app phone 523141110004060102e4f10300
+console app phone 523141110003060101e2ed495f
+console app phone 523141110002060100e1eb5f64
+console app phone 52314111000106020ee95f64ea5f64eb495fec425aee3080ef35a3e95f64ea5f64eb495fec425aee3080ef35a3e95f64ea5f64eb495fec425aee3080ef35a3e95f64ea5f64eb495fec425aee3080ef35a3
+frames 3
+console app phone 523141120000020100
+console app phone 5231411200010263
+frames 3
+console app phone 523141130000020300
+console app phone 523141130001026d7068
+frames 3
+console app phone 52314114000001000000000300d09fd0b5d182d180d0bed0bfd0b0d0b2d0bbd0bed0b2d181d0ba2dd09ad0b0d0bcd187d0b0d182d181d0bad0b8d0b9
+wait 1
+expect text Петропавловск
+expect text -23°
+expect text Thunderstorm
+expect text 15
+expect no-text 15:00
+shot 13-long
+swipe up
+wait 2
+expect text 38 mph
+shot 14-long-end
+# refreshed from the blind; the place's name refused
+tap 233 30
+wait 1
+tap 233 340
+wait 1.4
+console app phone 523141150000060016ff5f116400
+console app phone 52314115000106020ee95f64ea5f64eb495fec425aee3080ef35a3e95f64ea5f64eb495fec425aee3080ef35a3e95f64ea5f64eb495fec425aee3080ef35a3e95f64ea5f64eb495fec425aee3080ef35a3
+console app phone 523141150002060100e1eb5f64
+console app phone 523141150003060101e2ed495f
+console app phone 523141150004060102e4f10300
+console app phone 523141150005060103e7f40000
+frames 3
+console app phone 52314116020000
+wait 1
+expect text Weather
+expect no-text Петропавловск
+# on a face: the temperature between today's low and high; the next hour's when the clock gets there, "--" past 12 hours
+home
+wait 1
+set fc.md.r forecast.value
+face reload
+wait 2
+expect text -23°
+shot 15-face
+console time set 2026-12-29 16:00
+wait 2
+expect text -21°
+console time set 2026-12-30 09:00
+wait 2
+expect text --
+shot 16-face-too-old
+console time 24h off
+console watch phone off
+console app remove forecast

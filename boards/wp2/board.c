@@ -205,12 +205,16 @@ static void filter_open(void)
     for (int i = 0; i < 32; i++) if (mask[i] != 0xFF) mask[i] = 0xFF;
 }
 
+// The panel on: a full wake lock under the message box's id 0x105 (0x101B59A8, as wp2_keep_screen_on; its release
+// 0x100C1858 restarts the auto-sleep time), the stock's late-resume then RESUMEs figOS. notes_poll lets it go
+static uint32_t woke;                                   // when it was taken (| 1), 0: not held
+static void panel_wake(void) { ((void (*)(uint32_t))0x101B59A9)(0x105); woke = wp2_millis() | 1; }
+
 // true when it posted a card (the frame loop should draw it)
 static bool notes_poll(void)
 {
     static uint32_t at;
     static bool started, pending;
-    static uint32_t woke;                               // when the wake lock was taken (| 1), 0: none held
     static uint8_t e[252];
     // the lock goes once the card is up, or after WAKE_MS whatever happened (a stock view on top): never held for good
     // From the AOD figOS isn't paused: it waits for the wake as well (late-resume clears the AOD flag). Posted before
@@ -228,10 +232,7 @@ static bool notes_poll(void)
     if (pending || !((wp2_note(e) && e[1] != HEALTH) || goal_note(e))) return false;
     extern bool fig__dnd_now(void);
     if (fig__dnd_now()) { post(e, false); return false; }
-    // the panel on: a full wake lock under the message box's id 0x105 (0x101B59A8, as wp2_keep_screen_on;
-    // its release 0x100C1858 restarts the auto-sleep time), the stock's late-resume then RESUMEs figOS
-    ((void (*)(uint32_t))0x101B59A9)(0x105);
-    woke = wp2_millis() | 1;
+    panel_wake();
     pending = true;                                     // posted once figOS runs again (now, or at the wake's RESUME)
     return notes_poll();
 }
@@ -634,6 +635,7 @@ static bool dump_line(const uint8_t *d, uint32_t n, char *out, int cap)
     }
     return true;
 }
+static int power_line(char *out, int n);
 bool board_diag(char *out, int n)
 {
     uint16_t type = 0;
@@ -652,6 +654,7 @@ bool board_diag(char *out, int n)
     heap_caps_free(m);
     int k = snprintf(out, n, "%s. CPU %lu MHz%s, loop %lu, copy %lu. Restart %u/%u. ", gfx_speed[0] ? gfx_speed : "No frames timed yet",
                      (unsigned long)mhz, DVFS_LOCKED ? " locked" : "", (unsigned long)(t1 - t0), (unsigned long)(t2 - t1), type, reason);
+    if (k < n) k += power_line(out + k, n - k);
     // the heap figOS shares with the stock (ResFbHeap 0x38043824: free +8, the lowest since boot +0xC): at 0 the watch resets
     if (k < n) k += snprintf(out + k, n - k, "Stock memory %lu KB, lowest %lu. ", (unsigned long)rd32((const uint8_t *)0x3804382C) / 1024,
                              (unsigned long)rd32((const uint8_t *)0x38043830) / 1024);
@@ -672,7 +675,7 @@ bool board_diag(char *out, int n)
 static void diag_cmd(const char *a, const char *rest)
 {
     (void)a; (void)rest;
-    char s[400];
+    char s[520];
     board_diag(s, sizeof s);
     for (size_t i = 0, n = strlen(s); i < n; i += 100) printf("@DIAG %.100s\n", s + i);   // (a console message is 128 bytes)
 }
@@ -801,6 +804,35 @@ static void phone_time(const uint8_t *m)
     zone_from_phone("wp2.kzone", z);
 }
 
+// ----- the panel off: the time slept added to figOS's clock, the watch asked to wake for the next alarm (fig_wake_at) or
+// not any more, and where the battery goes (console `power`, Diagnostics) -----
+static struct { bool on; int64_t t0, seen, lit; int pct0; } pw;     // lit: ms with the panel on
+static void sleep_tick(bool off)
+{
+    extern double fig__next_wake(void);
+    static double armed = INFINITY;
+    wp2_clock_sync();
+    int64_t t = esp_timer_get_time() / 1000;
+    if (!pw.on) { bool a, b; pw.on = true; pw.t0 = pw.seen = t; pw.pct0 = wp2_battery(&a, &b); }
+    if (!off) pw.lit += t - pw.seen;
+    pw.seen = t;
+    double at = off ? fig__next_wake() : INFINITY;
+    if (at == armed || fabs(at - armed) < 2) return;                 // (an alarm's is made of whole seconds: it wavers by one)
+    armed = at;
+    double ms = (at - fig_now()) * 1000;
+    wp2_wake_in(isinf(at) ? 0 : ms < 1 ? 1 : ms > 2e9 ? 2000000000u : (uint32_t)ms);
+}
+static int power_line(char *out, int n)
+{
+    extern int64_t wp2_slept_ms;
+    bool a, b;
+    int64_t up = pw.seen - pw.t0;
+    if (up < 1) up = 1;
+    return snprintf(out, (size_t)n, "Up %.1f h: deep sleep %d%%, screen on %d%%, battery %d to %d%%. ", (double)up / 3.6e6,
+                    (int)(wp2_slept_ms * 100 / up), (int)(pw.lit * 100 / up), pw.pct0, wp2_battery(&a, &b));
+}
+static void power_cmd(const char *a, const char *rest) { (void)a; (void)rest; char s[120]; power_line(s, sizeof s); printf("@POWER %s\n", s); }
+
 static void audio_pump(void);
 static bool audio_busy(void);
 static uint32_t rtw_pauses, rtw_resumes, rtw_resumed_at;   // console rtw
@@ -808,8 +840,8 @@ void wp2_input_poll(uint32_t timeout_ms)
 {
     struct wp2_event ev;
     extern uint32_t vib_until;                  // stubs.c fig_sfx
-    // ponytail: paused (a stock popup on top, the screen off) every figOS task waits here till RESUME; a figOS
-    // timer due meanwhile runs late. Drawing on into a dropped frame took the CPU from the stock popup.
+    // Paused (a stock popup on top, the screen off) every figOS task waits here till RESUME, or till an app's time comes
+    // (fig__due: an alarm, a timer, a workout's second). Drawing on into a dropped frame took the CPU from the stock popup.
     // The wait is cut into NOTE_POLL_MS steps so a notification shows within a step, paused too.
     uint32_t until = wp2_millis() + timeout_ms;
     for (;;) {
@@ -820,7 +852,9 @@ void wp2_input_poll(uint32_t timeout_ms)
         pkg_poll();
         if (awake_until) screen_apply();
         de_tick();
+        sleep_tick(in.paused || wp2_ambient());
         if (notes_poll() | link_poll()) break;
+        extern bool fig__due(void);
         int32_t left = (int32_t)(until - wp2_millis());
         extern int64_t wp2_waited_us;
         int64_t t0 = esp_timer_get_time();
@@ -829,7 +863,7 @@ void wp2_input_poll(uint32_t timeout_ms)
         bool got = wp2_event(paused || left > step ? (uint32_t)step : left < 0 ? 0 : (uint32_t)left, &ev);
         wp2_waited_us += esp_timer_get_time() - t0;
         if (!got) {
-            if (paused || left > step) continue;
+            if (paused ? !fig__due() : left > step) continue;
             break;
         }
         until = wp2_millis();                           // one came: the rest without waiting
@@ -1110,6 +1144,7 @@ void board_init(void)
     fig_console_add("spans", spans_cmd);
 #endif
     fig_console_add("diag", diag_cmd);
+    fig_console_add("power", power_cmd);
     { extern void rtw_cmd(const char *, const char *); fig_console_add("rtw", rtw_cmd); }
     fig_console_add("threads", threads_cmd);
     fig_console_add("mem", mem_cmd);
@@ -1129,7 +1164,12 @@ void board_brightness(int pct)
     bool save = pct == fig_brightness() * 100 / 8;
     ((int (*)(uint32_t *))(save ? 0x101B9A85 : 0x101B9A8B))(&v);
 }
-void board_screen(bool on) { screen_want = on; screen_apply(); }
+void board_screen(bool on)
+{
+    screen_want = on;
+    screen_apply();
+    if (on && (in.paused || wp2_ambient())) panel_wake();   // figOS's own wish (an alarm) with the panel off
+}
 uint32_t board_te_count(int64_t *t_rise) { if (t_rise) *t_rise = 0; return 0; }
 bool board_te_wait(int waiter, uint32_t n, int timeout_ms) { (void)waiter; (void)n; (void)timeout_ms; return false; }
 int board_te_period_us(void) { return 0; }
@@ -1652,6 +1692,13 @@ const int16_t *audio_rec_stop(size_t *n)
     recOn = micPending = false;
     liveLevel = -1;
     *n = recN;
+    return rec;
+}
+const int16_t *audio_rec_peek(size_t *n)
+{
+    if (rec && !recOn) recEnd = wp2_millis();        // still read: kept REC_KEEP_MS from here
+    // (whether it's one channel or two is known after a second: until then the samples may still be halved)
+    *n = !rec || (recOn && recStereo < 0) ? 0 : recN;
     return rec;
 }
 bool audio_recording(void) { return recOn; }

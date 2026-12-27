@@ -1,0 +1,36 @@
+# The battery running low: "Battery low" at 20, 10 and 5 %, once each on the way down, also with the screen off; not
+# while it charges, and only into the list under Do not disturb. (It's looked at once a minute, every 5 with the screen off.)
+battery 21
+wait 61
+expect no-text % left
+battery 19
+wait 62
+expect text Battery low
+expect text 19% left
+shot low
+wait 8
+battery 17
+wait 62
+expect no-text 17% left
+console lock
+wait 1
+battery 9
+wait 61
+expect text 9% left
+wait 8
+battery 4 charging
+wait 62
+expect no-text 4% left
+drag 233 18 233 260 0.3
+wait 0.8
+tap 361 272
+wait 0.6
+expect setting dnd 1
+press top
+wait 0.8
+battery 4
+wait 62
+expect no-text 4% left
+swipe right
+wait 1
+expect text 4% left

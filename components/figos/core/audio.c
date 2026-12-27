@@ -305,6 +305,7 @@ const int16_t *audio_rec_stop(size_t *n)
     return rec;
 }
 
+const int16_t *audio_rec_peek(size_t *n) { *n = recN; return rec; }
 bool audio_recording(void) { return recOn; }
 
 void audio_play(const int16_t *s, size_t n)

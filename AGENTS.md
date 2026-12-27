@@ -186,7 +186,9 @@ Reference apps:
   on the Timer page. Custom, the last circle, is the dot dial. The user lets go on a length, and the timer runs for that length.
   The Alarm page sets the alarm on the twin wheels, with its repeat in the status line. A tap on that line opens the top
   bar's blind from a hidden capsule, so TimeText stays centred. The app sets `fig_wake_at` for whichever comes first,
-  and has two complication providers and a tile.
+  and has two complication providers and a tile. An alarm (up to four, the blind's Alarms) and a timer's end turn the
+  screen on with `fig_screen_wake()`, also under Do not disturb, and ring on a page of their own: Stop, and Snooze or
+  +1 min. What runs is kept by the wall clock, so it outlives a restart.
 - The template, `tools/figos/template/__name__.c`, has two screens, a list, dialogs, springs and a notification.
 - The apps in this table:
 
@@ -203,6 +205,8 @@ Reference apps:
 | `apps/orbit` | a game for a dial and a tap: a paddle turned round the rim by the knob (`.rotary`, `fig_rotary_raw`); without a knob and with an IMU the board is the dial (the paddle fixed at the bottom, the playfield turned by gravity's angle and the gyro); else a finger dragged round the rim, a tap to slow time, the balls as the screen's moving part (`.draw_moving`: only their boxes sent), an attract mode that plays itself before a round, the paddle on the LEDs as an arc of light (`fig_leds_arc`), a gem's pulse and a lost ball's red one (`fig_leds_flash`) |
 | `apps/heart` | the live heart rate (`fig_hr_*`), held only while its screen shows; the day's range by hour; health data turned off in Settings as a state; the last reading as a complication (`hr_last`, the sensor off) in its app shortcut's place (`heart.app`) |
 | `apps/activity` | the day's records (`fig_health_today`): the rings (calories, exercise, stand, as the stock's) and a page each for Steps, Calories, Exercise and Stand, its goal's gauge round the rim and the day by hour; the knob pages; steps, distance and calories as complications, each opening its page |
+| `apps/sleep` | the last night's record (`fig_health_sleep`): the time asleep toward its goal, the stages as a chart and as bars, the last seven nights kept in the store (the system keeps one); a scenario plays a night (`watch sleep`); as a complication |
+| `apps/workout` | a workout with `fig_hr_*` and `fig_gps_*` held through an ongoing activity, so it goes on with the screen off; time by the wall clock; a checkpoint a minute in the store, so a restart brings it back paused; End only while paused, and it asks; a history; heart rate zones |
 | `apps/stress`, `apps/oxygen` | a measurement the user starts (`fig_measure_*`): an EdgeButton that is Measure or Stop, the loading indicator while it runs, off the wrist and no answer as their own words, stopped when the screen goes; the last value and the day by hour (`stress_last`, `spo2_last`), and as a complication |
 | `apps/player` | the phone's music (`fig_media_*`): the title and the artist, previous, play or pause, next, the phone's volume by two buttons or the crown (`.rotary`); play or pause shown at once and corrected by the phone's answer; no phone and nothing playing as their own screens; a tile (the track, previous and next, Play or Pause on its EdgeButton) |
 | `apps/weather` | the HTTPS client and the place: a JSON API, refresh and backoff, stale data shown as "--" (`valid_until`), a scenario that plays the network (`http reply`), a tile, a complication; one reading and a forecast row (calm, no ring); the top bar: the place as its one button, no clock; its blind: the places, then Settings (a switch, an action, a fact) |
@@ -622,7 +626,7 @@ FIG_HW_PHONE | FIG_HW_VIBRATE)` and leave out what isn't there. One OS file serv
 board reads them (`board_hr_*`, `board_gps_*`, `board_health`, `board_media*`, `board_weather`, `board_vibrate`).
 
 ```c
-// heart rate: held per app, on while the screen is on (as the IMU); an installed app is asked for FIG_PERM_HEALTH the first time
+// heart rate: held per app, on while the screen is on (off: only while the app has an ongoing activity, a workout); an installed app is asked for FIG_PERM_HEALTH the first time
 fig_hr_start(&APP);                       // in enter; FIG_OK: on, or asking the user (it starts once allowed)
 fig_hr_t h; if (fig_hr_get(&APP, &h) && h.bpm) … h.bpm, h.worn …
 fig_hr_stop(&APP);                        // leaving, on_lock: the sensor's LED costs battery
@@ -647,16 +651,20 @@ fig_vibrate(40, 0.5f);                    // one buzz (≤ 2 s); a pattern is th
   user saying so. Settings › Apps › the app shows each answer with its switch; a revoked one stops the sensor.
 - A reading comes about once a second; bpm 0 is "none yet or off the wrist". Each read is cheap (cached a second).
 - Weather `code`s are the phone app's own (1…26), not mapped yet: an icon of your own or nothing, never as text. Sleep
-  stages are `kind` 0…3, not yet named. Steps, their goal,
+  stages are `kind` 0 awake, 1 REM, 2 light, 3 deep; a higher one is a gap between two parts of the night. Steps, their goal,
   metres, minutes of exercise and stand hours with their goals, and each by hour are there too (`d.steps`, `d.steps_h[h]`,
   `d.active_min`, `d.stand`, `d.stand_goal`); for installed apps in `health_today`'s longer buffer (`FIG_H_STEPS` … in `figos_app.h`).
+- Installed apps, from figOS of 2026-12-28 on, record too: `mic_start`, `mic_stop` (was there speech), `mic_level` and
+  `mic_read` (the samples, 16 kHz mono, while it runs or just after): `tools/wasm/figos_app.h`.
 - Installed apps: the same as imports (`hr_start`, `hr_bpm`, `gps_get`, `health_today`, `media_*`, `weather_*`,
   `vibrate`: `tools/wasm/figos_app.h`), and, from figOS of 2026-12-22 on, its menu in the top bar (`top_bar`, `menu_row`), the
   crown (`rotary()`), sounds and the alarm, notifications, a value and a chip on the faces, left-to-right swipes and the
-  tilt. `wasm-apps/` has 2048, Orbit, Tilt Maze, Pomodoro and Calendar (`agenda`), the watch's store apps, written with them (`util.h`).
+  tilt. `wasm-apps/` has 2048, Orbit, Tilt Maze, Pomodoro, Calendar (`agenda`), Weather (`forecast`) and Notes (`voicenotes`), the watch's store apps, written with them (`util.h`).
 - Scenarios, the simulator and a board on a desk play them with the console's `watch` (`console watch …` in a
   scenario): `watch hr 72|off-wrist|off`, `watch gps LAT LON [ALT]|nofix|off`, `watch health KCAL GOAL LO HI [STEPS GOAL [MINUTES GOAL STAND GOAL]]|off`,
   `watch measure VALUE|fail|off-wrist|off` (with `watch health`: a measurement's answer, 3 s after it starts),
+  `watch sleep START_MIN KIND:MIN,KIND:MIN,… [NIGHTS_AGO]|off` (after `watch health`: the last night, asleep from that minute
+  of the local day, its stages by kind: `watch sleep 1395 2:30,3:45,1:20,0:5`),
   `watch phone on|off`, `watch media playing|paused TITLE|ARTIST|off`, `watch weather TEMP CODE CITY|off`,
   `watch vibrate on|off`. Played, a part exists for `fig_has` on any profile; `bin/figos sim --profile
   cmf-watch-pro-2` is the watch itself. An installed app's permission dialog comes on
@@ -791,7 +799,9 @@ interrupts, Wi-Fi is in modem sleep, and a button, a touch or an event (Link, th
 `on_frame` doesn't run then, unless you have an ongoing activity (once a second) or asked for a time:
 `fig_wake_at(&APP, t)` (fig_now seconds: a timer's end, an alarm's next ring; one per app, a later call replaces it, it's
 used up when on_frame runs at or after it; `apps/timer`, `apps/pomodoro`). `on_lock` still comes first: stop what
-mustn't go on unseen. Link's and the HTTPS client's callbacks still run while it's off. Never poll in a loop of your own.
+mustn't go on unseen. To show something at that time, `fig_screen_wake()` first (the screen on, its timer from now), then
+push the page: for what the user asked to be told at that moment (an alarm, a timer's end), nothing else; a notification
+wakes the screen by itself. Link's and the HTTPS client's callbacks still run while it's off. Never poll in a loop of your own.
 
 **The screen goes off by itself**: after the user's Settings › Display › Screen off after (10 s, 15 s by
 default as on Wear, 30 s, 1 min, 5 min) with no touch or press, dimming to 40 % for its last 3 s (a touch puts it
@@ -799,6 +809,7 @@ back), then locking as two bottom presses do. Not while a finger is down, a butt
 reply plays or the gesture tour shows. When your app needs the screen to stay on, say so every frame with the
 condition: `fig_screen_keep_on(&APP, measuring)`; it counts only while one of your screens is on top, and the OS turns
 the screen off anyway 10 minutes after the last touch or press (logged). The lint fails a constant `true`. The
+OS itself says "Battery low" at 20, 10 and 5 %: an app needn't. The
 reference apps: Level while measuring, Tilt Maze while its game shows, Notes while a note is open, recording or
 dictating, Timer for its last 10 s, Pomodoro for its last 10 s and while it rings, the Controller while its deck shows.
 Scenarios run with the timer off unless they pick a length (`tools/host/scenarios/p4-screen-off.scn`).

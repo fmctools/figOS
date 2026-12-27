@@ -1,0 +1,42 @@
+# Sleep on the face: last night's, toward the goal; none; a night kept without opening the app, still there after it
+# (alone in its row, so the slot is in the middle)
+console watch health 320 500 52 148
+console watch sleep 1394 2:58,3:42,2:120,1:40,2:46,3:36,2:20,0:6,2:38,1:26 1
+set fc.md.l sleep.app
+set fc.bd.m sleep.app
+set fc.cd.c sleep.app
+face md
+face reload
+# (the app looks every 5 minutes)
+wait 301
+console watch sleep 1394 2:58,3:42,2:120,1:40,2:46,3:36,2:20,0:6,2:38,1:26
+face reload
+wait 1
+expect text 7h06
+shot 01-modular
+tap 233 306
+wait 1
+expect screen sleep
+expect text 23:14
+home
+wait 1
+face bd
+wait 1.2
+expect text 7h06
+shot 02-bold
+face cd
+wait 1.2
+shot 03-card
+console watch sleep 1390 2:60,3:90,1:30,2:180 1
+face md
+wait 11
+expect text --
+shot 04-none
+open sleep
+wait 1
+swipe left
+wait 1
+swipe left
+wait 1
+expect text average of 2 nights
+shot 05-kept

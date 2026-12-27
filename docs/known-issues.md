@@ -47,7 +47,8 @@ Tools and setup:
   make it. Tried with an iPhone (iOS 18), not yet with an Android phone.
 - **Linux**: the host harness builds with clang on Ubuntu 24.04 and runs a scenario headless. The simulator's window,
   `make test`, `figos check` and the films are untested on Linux.
-- **Battery**: the low-battery warning is a tint on the battery complication at 15 %. There is no critical level and
+- **Battery**: figOS says "Battery low" at 20, 10 and 5 %, and the battery complication is tinted from 15 %. There is
+  no critical level and
   no automatic power-off; a board with no battery reads 0 %.
 
 ## Performance

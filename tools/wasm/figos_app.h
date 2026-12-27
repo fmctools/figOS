@@ -164,7 +164,8 @@ FIG_IMPORT(setting_set) int fig_setting_set(const char *key, int klen, const cha
 // ----- the watch: heart rate, GPS, health records, the phone, the motor (fig_health.h, fig_gps.h, fig_phone.h) -----
 // FIG_ERR_UNSUPPORTED on a device without them. Heart rate, the records and the GPS are personal data (never log or
 // send them): their start and read calls ask the user the first time, and answer FIG_ERR_DENIED until allowed. Start a
-// sensor in enter() and stop it when leaving: it costs battery.
+// sensor in enter() and stop it when leaving: it costs battery. With the screen off a started one goes on only while the app
+// has a running task (fig_ongoing): a workout.
 #define FIG_ERR_DENIED (-1)
 #define FIG_ERR_OFFLINE (-2)
 #define FIG_ERR_UNSUPPORTED (-10)
@@ -273,6 +274,17 @@ FIG_IMPORT(face_palette) int fig_face_palette(const int *colors, int bytes);
 /// round the middle, and the box (w 0: none), where face_draw() draws nothing. While the rest stands still a frame is
 /// face_moving() alone, some 3 times cheaper.
 FIG_IMPORT(face_ring) void fig_face_ring(float r, float x, float y, float w, float h);
+
+// ----- from here to the helpers: the microphone (figOS of 2026-12-28 on; an older one refuses an app that uses it) -----
+/// Records while its screen is in front (the system stops it otherwise and shows that the mic is on), up to 30 s. The user
+/// is asked the first time: FIG_ERR_DENIED until they allowed it (call it again on the next tap). FIG_ERR_BUSY: taken.
+FIG_IMPORT(mic_start) int fig_mic_start(void);
+/// 1: someone spoke, 0: silence, FIG_ERR_NOT_FOUND: nothing was recording (the system stopped it).
+FIG_IMPORT(mic_stop) int fig_mic_stop(void);
+FIG_IMPORT(mic_level) float fig_mic_level(void);                   // 0…1 while it records; -1: it doesn't
+/// The recording's samples from the at-th on, 16 kHz mono, while it runs (the first second comes late) and for some seconds
+/// after the stop: how many were copied, 0 for none (yet).
+FIG_IMPORT(mic_read) int fig_mic_read(int at, int16_t *out, int bytes);
 
 // ----- helpers (no libc needed) -----
 static inline int fig_strlen(const char *s) { int n = 0; while (s[n]) n++; return n; }

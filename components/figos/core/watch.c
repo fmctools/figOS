@@ -78,7 +78,7 @@ static watch_t *W;                       // PSRAM (statics are internal RAM)
 uint32_t fig__watch_injected(void) { return W ? W->inj.hw : 0; }
 static bool played(uint32_t hw) { return W && (W->inj.hw & hw); }
 
-// ----- a sensor held per app, on while one of them is allowed it and the screen is on -----
+// ----- a sensor held per app, on while one of them is allowed it and the screen is on (or its activity runs) -----
 static int hold_add(hold_t *h, const fig_app_t *app, uint32_t hw, fig_perm_kind_t kind)
 {
     if (!W || !app) return FIG_ERR_ARG;
@@ -104,7 +104,8 @@ static bool held(const hold_t *h, const fig_app_t *app, fig_perm_kind_t kind)
     for (int i = 0; W && app && i < HOLDS; i++) if (h->app[i] == app) return fig_permission(app, kind) == FIG_PERM_ALLOWED;
     return false;
 }
-// whether it should be on now; a hold the user refused (or revoked in Settings) is dropped
+// whether it should be on now: with the screen off only for an app with an ongoing activity (a workout: the chip on the
+// face says it runs); a hold the user refused (or revoked in Settings) is dropped
 static bool hold_want(hold_t *h, fig_perm_kind_t kind)
 {
     bool want = false;
@@ -112,9 +113,13 @@ static bool hold_want(hold_t *h, fig_perm_kind_t kind)
         if (!h->app[i]) continue;
         fig_perm_t p = fig_permission(h->app[i], kind);
         if (p == FIG_PERM_DENIED) h->app[i] = NULL;
-        else if (p == FIG_PERM_ALLOWED) want = true;
+        else if (p == FIG_PERM_ALLOWED && !want) {
+            bool running = !W->screenOff;
+            if (!running) fig_ongoing_progress(h->app[i], &running);
+            want = running;
+        }
     }
-    return want && !W->screenOff;
+    return want;
 }
 
 // ----- heart rate -----
@@ -328,6 +333,8 @@ void fig__watch_frame(double now)
 //   watch weather TEMP CODE CITY | off           watch health KCAL GOAL BPM_LO BPM_HI [STEPS GOAL [MINUTES GOAL STAND GOAL]] | off
 //   watch vibrate on | off                       (fig_vibrate logged instead of buzzing)
 //   watch measure VALUE | fail | off-wrist | off (a measurement's answer; with `watch health`)
+//   watch sleep START_MIN KIND:MIN,KIND:MIN,… [NIGHTS_AGO] | off   (after `watch health`: the last night, fell asleep at that
+//                                                minute of the local day, its stages by fig_sleep_t's kind)
 static void day_fill(fig_health_day_t *d, int kcal, int goal, int lo, int hi, int steps, int steps_goal, int act, int act_goal, int stand, int stand_goal)
 {
     memset(d, 0, sizeof *d);
@@ -351,6 +358,32 @@ static void sleep_fill(fig_sleep_t *s)
     s->valid = true; s->end = now - now % 86400 + 7 * 3600; s->start = s->end - 8 * 3600; s->n = 8;
     for (int i = 0; i < s->n; i++) { s->stage[i].kind = (uint8_t)((i * 3 + 1) % 4); s->stage[i].seconds = 3600; }
 }
+/// "1390 2:25,3:40,0:5 [ago]": the latest such night that is over by now, `ago` nights back; false: can't read it.
+static bool sleep_play(fig_sleep_t *s, const char *a)
+{
+    int start, used = 0, ago = 0, all = 0;
+    memset(s, 0, sizeof *s);
+    if (sscanf(a, " %*s %d %n", &start, &used) != 1 || !used) return false;
+    for (a += used; s->n < FIG_SLEEP_STAGES; a++) {
+        int kind, min, k = 0;
+        if (sscanf(a, "%d:%d%n", &kind, &min, &k) != 2 || min <= 0) return false;
+        s->stage[s->n].kind = (uint8_t)kind; s->stage[s->n++].seconds = (uint32_t)min * 60;
+        all += min * 60;
+        a += k;
+        if (*a != ',') break;
+    }
+    sscanf(a, " %d", &ago);
+    time_t now = time(NULL);
+    struct tm tm;
+    localtime_r(&now, &tm);
+    tm.tm_hour = tm.tm_sec = 0; tm.tm_min = start;
+    s->start = mktime(&tm);
+    while (s->start + all > now) s->start -= 86400;
+    s->start -= (time_t)ago * 86400;
+    s->end = s->start + all;
+    s->valid = true;
+    return true;
+}
 static void weather_fill(fig_weather_t *w, int t, int code, const char *city)
 {
     memset(w, 0, sizeof *w);
@@ -369,7 +402,7 @@ static void cmd_watch(const char *a0, const char *rest0)
 {
     if (!W) { printf("@ERR watch: no memory\n"); return; }
     // the board's console splits off the first word; the host harness hands the whole line: read either the same way
-    char line[160], what[12] = "", arg[24] = "";
+    char line[256], what[12] = "", arg[24] = "";
     snprintf(line, sizeof line, "%s %s", a0 ? a0 : "", rest0 ? rest0 : "");
     int used = 0;
     sscanf(line, " %11s %23s %n", what, arg, &used);
@@ -430,11 +463,16 @@ static void cmd_watch(const char *a0, const char *rest0)
             sleep_fill(&W->inj.sleep);
         } else { printf("@ERR watch health KCAL GOAL BPM_LO BPM_HI [STEPS GOAL [MINUTES GOAL STAND GOAL]] | off\n"); return; }
         W->health_ok = false;
+    } else if (!strcmp(what, "sleep")) {
+        fig_sleep_t s = { 0 };
+        if (!off && !sleep_play(&s, line)) { printf("@ERR watch sleep START_MIN KIND:MIN,KIND:MIN,… [NIGHTS_AGO] | off\n"); return; }
+        W->inj.sleep = s;
+        W->health_ok = false;
     } else if (!strcmp(what, "measure")) {
         W->inj.measure = !strcmp(arg, "off-wrist") ? -2 : !strcmp(arg, "fail") ? -1 : atoi(arg);
     } else if (!strcmp(what, "vibrate")) {
         if (off) W->inj.hw &= ~FIG_HW_VIBRATE; else W->inj.hw |= FIG_HW_VIBRATE;
-    } else { printf("@ERR watch hr|gps|phone|media|weather|health|measure|vibrate …\n"); return; }
+    } else { printf("@ERR watch hr|gps|phone|media|weather|health|sleep|measure|vibrate …\n"); return; }
     printf("@OK watch %s %s\n", what, off ? "off" : "played");
 }
 

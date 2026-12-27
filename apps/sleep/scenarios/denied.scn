@@ -1,0 +1,12 @@
+# Sleep: health data turned off in Settings
+console watch health 320 500 52 148
+perm sleep health off
+open sleep
+wait 1
+expect no-dialog
+expect text Health data is off
+swipe left
+wait 1
+expect screen sleep
+expect text Health data is off
+shot 01-denied

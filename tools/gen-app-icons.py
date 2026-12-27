@@ -44,6 +44,8 @@ OWN = {
     'stress': ('apps/stress/stress_icon.c', 'STRESS_ICON'),
     'oxygen': ('apps/oxygen/oxygen_icon.c', 'OXYGEN_ICON'),
     'player': ('apps/player/player_icon.c', 'PLAYER_ICON'),
+    'sleep': ('apps/sleep/sleep_icon.c', 'SLEEP_ICON'),
+    'workout': ('apps/workout/workout_icon.c', 'WORKOUT_ICON'),
     'weather': ('apps/weather/weather_icon.c', 'WEATHER_ICON'),
     'settings': ('components/figos/sys/settings_icon.c', 'FIG_SETTINGS_ICON'),
     'controller': ('apps/controller/controller_icon.c', 'CONTROLLER_ICON'),
@@ -64,6 +66,8 @@ WASM = {
     'rings': 'wasm-apps/rings/rings.icon',
     'tiles': 'wasm-apps/tiles/tiles.icon',
     'tiltmaze': 'wasm-apps/tiltmaze/tiltmaze.icon',
+    'weather': 'wasm-apps/forecast/forecast.icon',
+    'notes': 'wasm-apps/voicenotes/voicenotes.icon',
 }
 
 

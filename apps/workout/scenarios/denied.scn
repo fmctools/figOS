@@ -1,0 +1,18 @@
+# Workout: health data and the location turned off in Settings: it still times
+console watch hr 120
+console watch gps nofix
+perm workout health off
+perm workout location off
+open workout
+wait 1
+tap 233 210
+wait 1
+expect no-dialog
+expect text Health data is off
+expect text Location is off: no distance
+shot 01-ready
+tap 233 410
+wait 2
+expect text Location is off
+expect text 0:0
+shot 02-live

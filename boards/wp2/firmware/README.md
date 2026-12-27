@@ -99,6 +99,14 @@ repository is Apache-2.0 (NOTICE).
   up to 1 s for input (`host_pace` in boards/wp2 board.c), so a still screen leaves the CPU to the stock (BLE, flash).
   Something that changes with time alone shows up to 1 s late. `FIGOS_LOG=1` builds log the thread's busy share every
   2 s (`cpu busy N% … frames N`).
+- **Alarms in deep sleep.** The watch sleeps deeply with the screen off, and the stock may delete the face's view, figOS
+  with it. So the wake is the stub's (NOR): one entry of the stock's own scheduler for work in deep sleep
+  (cmf-watch-sdk docs/recon.md, "Period tasks"), handed to the image at PRELOAD (`WAKER_MSG`) and registered by
+  `wp2_wake_in` with the time an app asked for (`fig_wake_at`). Due, it takes a full wake lock (`0xF3`) for 10 s: the
+  panel comes on, the stock brings view 16 and figOS back, and the app acts (Timer rings an alarm up to 3 min late).
+  The tick stands still in deep sleep; `wp2_clock_sync` (rtos.c) adds what it missed from the PMU's clock.
+- **Where the battery goes.** The console's `power` and Settings' Diagnostics: the share of the time in deep sleep and
+  with the screen on, and the battery since figOS started. DVFS stays locked (below), so deep sleep is what saves.
 - **Hang.** figOS's thread shows it lives at every `wp2_event` and file call; the UI thread's tick restarts the watch
   when it has been silent for 20 s while the UI ran (a gap in the UI's own ticks counts from then), never during a stock
   OTA. A hung figOS can't be stopped safely mid-call, and a frozen face stayed till the battery ran out. Emulator:

@@ -49,8 +49,9 @@ OS_SRCS = core/gfx.c core/imu.c core/watch.c core/place.c core/shapes.c core/sha
           sys/notify.c sys/power.c sys/launcher.c sys/tour.c sys/face.c sys/settings_icon.c sys/perm.c sys/recovery.c \
           sys/recovery_ui.c sys/store_api.c sys/fig_err.c sys/wasm_apps.c \
           core/recstore.c core/store.c core/logring.c core/hwinfo.c core/cdinfo.c
-# the apps that need nothing the watch lacks (Weather and Controller need the network, Lamp the LEDs)
-APPS = timer level notes flashlight heart activity stress oxygen player
+# the apps that need nothing the watch lacks (Weather, Notes and Controller need the network, Lamp the LEDs:
+# Weather and Notes are store apps here, wasm-apps/forecast and wasm-apps/voicenotes)
+APPS = timer level flashlight heart activity workout sleep stress oxygen player
 APP_DIRS = $(addprefix $(FIGOS)/apps/,$(APPS))
 APP_SRCS = $(foreach d,$(APP_DIRS),$(wildcard $(d)/*.c))
 PLATFORM_SRCS = $(wildcard $(CURDIR)/*.c)

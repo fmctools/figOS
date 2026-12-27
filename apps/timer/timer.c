@@ -8,17 +8,21 @@
 //              fill, Start, 1 to 60 minutes); when it ends: a sound and a notification
 //   Stopwatch  a count-up with hundredths; reset and start/stop
 //   Alarm      one wake alarm on the twin wheels (fig_circular.h; hours left, minutes right, the next value below the
-//              current one); under them the repeat and when it rings ("Mon–Fri · Rings in 9 h 12 min", "Daily ·
-//              Rings Mon 07:30"); a tap there brings the repeat's blind (Off, Once, Mon–Fri, Daily, then Settings: Get
-//              louder, Test the sound) down from the top, TimeText staying centred (its capsule is never shown). It rings at its time (fig_wake_at with the screen off), louder each time until a touch, with a
-//              notification
+//              current one), or one of up to four; under them the repeat and when it rings ("Mon–Fri · Rings in 9 h 12 min", "Daily ·
+//              Rings Mon 07:30"); a tap there brings the repeat's blind (Off, Once, Mon–Fri, Daily, then Alarms: the
+//              others, one more, Delete; then Settings: Get louder, Test the sound) down from the top, TimeText staying
+//              centred (its capsule is never shown)
+// Ringing (an alarm at its time, a timer's end; fig_wake_at with the screen off) turns the screen on with a page of its
+// own, also under Do not disturb: Stop, or Snooze (an alarm: 9 minutes; the top button and back too), one more minute (a
+// timer). Louder each time. An alarm nobody answers in 2 minutes snoozes by itself, three times, then says it was missed.
 // Swipe left for the next page, right for the one before; a swipe right on the Timer page (or from the left edge) is
 // back. The top button starts and pauses what the page shows (and stops a ringing alarm). On the face: timer.left (a
 // countdown) and stopwatch.time (a count-up), an ongoing activity while the timer runs, a tile (the timer). The
 // launcher's ring: the timer's time left, else the stopwatch's minute. Pomodoro is its own app (a dial that drains).
 //
 // Settings keys: tmr.page (the page it opens on: 0 timer, 1 stopwatch, 2 alarm); al.h, al.m (the alarm's time), al.rep
-// (0 off, 1 once, 2 Mon–Fri, 3 daily), al.loud (0/1), as the Alarm app kept them. The old Stopwatch app had none to
+// (0 off, 1 once, 2 Mon–Fri, 3 daily), al.loud (0/1), as the Alarm app kept them; al.more (the other alarms), al.snz (a
+// snooze's end), tmr.run and sw.run (what runs, by the wall clock: a restart doesn't lose it). The old Stopwatch app had none to
 // migrate; its complication id (stopwatch.time) and console word (stopwatch) are kept, so faces and scenarios keep working.
 #include "timer.h"
 
@@ -73,20 +77,29 @@ static void sw_reset(void) { swRunning = false; swElapsed = 0; }
 static const char *const REPEAT[] = { "Off", "Once", "Mon–Fri", "Daily" };
 static int hh = 7, mm = 30, rep = 2;
 static bool louder = true;
-static bool ringing; static int rings; static double nextRing; static int rangKey = -1;
+// all of them; hh, mm, rep are the one on the wheels (cur), copied back by al_save
+#define AL_MAX 4
+static struct { int h, m, rep; } al[AL_MAX] = { { 7, 30, 2 } };
+static int nal = 1, cur;
+static time_t seen;                  // the last minute (since 1970) looked at for an alarm; the last that rang is kept (al.rang)
+#define LATE_MIN 3                   // an alarm whose minute passed while the system restarted still rings, so late at most
 
 static void al_save(void)
 {
-    char b[8];
-    snprintf(b, sizeof b, "%d", hh); fig_settings_set(&TIMER_APP, "al.h", b);
-    snprintf(b, sizeof b, "%d", mm); fig_settings_set(&TIMER_APP, "al.m", b);
-    snprintf(b, sizeof b, "%d", rep); fig_settings_set(&TIMER_APP, "al.rep", b);
+    char b[8], more[48] = "";
+    al[cur].h = hh; al[cur].m = mm; al[cur].rep = rep;
+    if (seen < time(NULL) / 60 - 1) seen = time(NULL) / 60 - 1;      // one set now for a minute just gone isn't late
+    snprintf(b, sizeof b, "%d", al[0].h); fig_settings_set(&TIMER_APP, "al.h", b);
+    snprintf(b, sizeof b, "%d", al[0].m); fig_settings_set(&TIMER_APP, "al.m", b);
+    snprintf(b, sizeof b, "%d", al[0].rep); fig_settings_set(&TIMER_APP, "al.rep", b);
+    for (int i = 1, n = 0; i < nal; i++) n += snprintf(more + n, sizeof more - n, "%d:%d:%d ", al[i].h, al[i].m, al[i].rep);
+    fig_settings_set(&TIMER_APP, "al.more", more);
     fig_settings_set(&TIMER_APP, "al.loud", louder ? "1" : "0");
 }
 // the clock: minutes until it rings (−1: the time isn't known yet, or it's off)
 static bool now_local(struct tm *t) { time_t s = time(NULL); localtime_r(&s, t); return t->tm_year + 1900 >= 2024; }
-static bool day_ok(int wday) { return rep == 1 || rep == 3 || (rep == 2 && wday >= 1 && wday <= 5); }
-static int minutes_to(void)
+static bool day_ok(int r, int wday) { return r == 1 || r == 3 || (r == 2 && wday >= 1 && wday <= 5); }
+static int minutes_to(int hh, int mm, int rep)
 {
     struct tm t;
     if (rep == 0 || !now_local(&t)) return -1;
@@ -94,7 +107,7 @@ static int minutes_to(void)
     for (int d = 0; d < 8; d++) {
         int m = d * 1440 + at - now;
         if (m <= 0 && d == 0) continue;
-        if (day_ok((t.tm_wday + d) % 7)) return m;
+        if (day_ok(rep, (t.tm_wday + d) % 7)) return m;
     }
     return -1;
 }
@@ -102,7 +115,7 @@ static void al_status(char *o, int n)
 {
     if (rep == 0) { snprintf(o, n, "Off"); return; }
     static const char *const DAY[] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
-    int m = minutes_to();
+    int m = minutes_to(hh, mm, rep);
     struct tm t;
     const char *r = REPEAT[rep];                         // the repeat first: "Mon–Fri · Rings in 5 h 16 min"
     if (m < 0) snprintf(o, n, "%s · Rings at %02d:%02d", r, hh, mm);
@@ -110,45 +123,136 @@ static void al_status(char *o, int n)
     else if (now_local(&t)) snprintf(o, n, "%s · Rings %s %02d:%02d", r, DAY[(t.tm_wday + (t.tm_hour * 60 + t.tm_min + m) / 1440) % 7], hh, mm);
     else snprintf(o, n, "%s · Rings at %02d:%02d", r, hh, mm);
 }
-static void stop_ringing(void) { ringing = false; }
-static void open_alarm(void *ctx);
-static void ring_now(void)
+
+// ===== ringing: an alarm at its time, a timer's end =====
+
+#define SNOOZE_S (9 * 60)
+#define RING_S 120.0                 // unanswered so long: an alarm snoozes by itself, a timer stops
+#define SNOOZES 3                    // by itself, then it was missed
+enum { QUIET, RING_ALARM, RING_TIMER };
+static int ringing;                  // which
+static char rangAt[8];               // the alarm's own time, on its page and in the note
+static int rings, alone;             // sounds so far; snoozes nobody asked for
+static double nextRing, ringEnd;
+static time_t snoozeAt;              // when a snoozed alarm rings again (wall clock: it outlives a restart), 0: none
+static const fig_screen_t RING;
+static void open_main(void *ctx);
+
+static void snooze_save(void) { char b[40]; snprintf(b, sizeof b, "%lld %s", (long long)snoozeAt, rangAt); fig_settings_set(&TIMER_APP, "al.snz", snoozeAt ? b : NULL); }
+static void ring_page(void) { if (!fig_nav_showing(&RING)) { fig_dialogs_close_now(); fig_nav_push(&RING, FIG_ENTER_RISE); } }
+static void ring_now(int what)
 {
-    ringing = true; rings = 0; nextRing = fig_now();
-    char s[32]; snprintf(s, sizeof s, "%02d:%02d", hh, mm);
-    fig_notify(&TIMER_APP, "Alarm", s, open_alarm, NULL);
-    ESP_LOGI(TAG, "Alarm ringing: %s", s);
+    ringing = what; rings = 0; nextRing = fig_now(); ringEnd = nextRing + RING_S;
+    if (what == RING_ALARM && snoozeAt) { snoozeAt = 0; snooze_save(); }
+    fig_screen_wake();
+    ring_page();
+    ESP_LOGI(TAG, "%s ringing", what == RING_ALARM ? "Alarm" : "Timer");
 }
-static volatile bool ringAsked, saveAsked;   // the console's `alarm …` (its own task): acted on on the frame loop
+static void ring_over(void)
+{
+    ringing = QUIET;
+    if (fig_nav_top() == &RING) fig_nav_back(); else if (fig_nav_has(&RING)) fig_nav_jump(NULL);
+}
+static void ring_stop(void) { alone = 0; ring_over(); }
+/// Snooze (an alarm), or one more minute (a timer).
+static void ring_again(void)
+{
+    if (ringing == RING_ALARM) { snoozeAt = time(NULL) + SNOOZE_S; snooze_save(); }
+    else if (ringing == RING_TIMER) { left_ = 60; endsAt = fig_now() + 60; running = armed = true; }
+    ring_over();
+}
+static void ring_missed(void)
+{
+    if (ringing == RING_TIMER) { ring_over(); fig_notify(&TIMER_APP, "Timer", "Time's up", open_main, NULL); }
+    else if (alone < SNOOZES) { alone++; ring_again(); }
+    else { alone = 0; ring_over(); fig_notify(&TIMER_APP, "Missed alarm", rangAt, open_main, NULL); }
+}
+
+static int rPressed;                 // 1: the snooze button is down
+#define AGAIN_W 236.0f
+#define AGAIN_Y 242.0f
+static bool on_again(float x, float y) { return fabsf(x - FIG_REF_C) < AGAIN_W / 2 && y >= AGAIN_Y && y < AGAIN_Y + FIG_TARGET_MIN; }
+static void r_draw(const fig_xf_t *f, float a)
+{
+    const fig_theme_t *th = fig_theme();
+    char big[8] = "0:00";
+    struct tm t;
+    bool al_ = ringing != RING_TIMER;
+    if (al_ && now_local(&t)) snprintf(big, sizeof big, "%02d:%02d", t.tm_hour, t.tm_min);
+    else if (al_) snprintf(big, sizeof big, "%s", rangAt);
+    fig_icon(f, al_ ? FIG_ICON_NOTIFICATIONS : FIG_ICON_HOURGLASS, FIG_REF_C, 64, FIG_ICON_SIZE_L, th->primary, a);
+    fig_text_mid(&FIG_TYPE_TITLE_SMALL, al_ ? "Alarm" : "Time's up", f, FIG_REF_C, 110, th->onSurfaceVariant, a);
+    fig_text_mid(&FIG_TYPE_NUMERAL_LARGE, big, f, FIG_REF_C, 180, th->onSurface, a);
+    fig_rrect(f, FIG_REF_C - AGAIN_W / 2, AGAIN_Y, AGAIN_W, FIG_TARGET_MIN, FIG_RADIUS_FULL(FIG_TARGET_MIN), th->surfaceContainerHigh, a);
+    if (rPressed) fig_rrect(f, FIG_REF_C - AGAIN_W / 2, AGAIN_Y, AGAIN_W, FIG_TARGET_MIN, FIG_RADIUS_FULL(FIG_TARGET_MIN), th->onSurface, a * FIG_STATE_PRESSED);
+    fig_text_mid(&FIG_TYPE_LABEL_MEDIUM, al_ ? "Snooze" : "+1 min", f, FIG_REF_C, AGAIN_Y + FIG_TARGET_MIN / 2, th->onSurface, a);
+}
+static void r_press(float x, float y, bool down) { rPressed = down && on_again(x, y); }
+static void r_tap(float x, float y) { if (on_again(x, y)) { fig_sfx(FIG_SFX_CLICK); ring_again(); } }
+static const char *r_edge(int *icon, bool *tonal) { (void)tonal; *icon = -1; return "Stop"; }
+static bool r_top(void) { fig_sfx(FIG_SFX_CLICK); if (ringing == RING_TIMER) ring_stop(); else ring_again(); return true; }
+static const fig_screen_t RING = { .name = "ringing", .app = &TIMER_APP, .draw = r_draw, .press = r_press, .tap = r_tap,
+                                   .top_press = r_top, .edge_action = r_edge, .edge_tap = ring_stop };
+
+static volatile bool ringAsked, saveAsked, skipAsked, lateAsked;   // the console's `alarm …` (its own task): acted on on the frame loop
 /// Each frame: rings at its minute; returns when on_frame must run next with the screen off (0: no need).
 static double al_frame(void)
 {
     double wake = 0;
-    if (ringAsked) { ringAsked = false; ring_now(); }
+    if (ringAsked) { ringAsked = false; snprintf(rangAt, sizeof rangAt, "%02d:%02d", hh, mm); alone = 0; ring_now(RING_ALARM); }
     if (saveAsked) { saveAsked = false; al_save(); }
+    if (lateAsked) { lateAsked = false; al_save(); seen = 0; }
+    if (skipAsked) { skipAsked = false; if (ringing) ringEnd = 0; else if (snoozeAt) snoozeAt = time(NULL) + 2; }
     struct tm t;
-    if (rep != 0 && now_local(&t)) {
-        int key = t.tm_yday * 1440 + t.tm_hour * 60 + t.tm_min;
-        if (t.tm_hour == hh && t.tm_min == mm && day_ok(t.tm_wday) && key != rangKey) {
-            rangKey = key;
-            ring_now();
-            if (rep == 1) { rep = 0; al_save(); }
+    if (now_local(&t)) {
+        time_t min = time(NULL) / 60;
+        int next = -1;
+        if (!seen) {
+            char b[24];
+            if (fig_settings_get(&TIMER_APP, "al.rang", b, sizeof b)) seen = (time_t)strtoll(b, NULL, 10);
         }
-        int m = minutes_to();
-        if (m > 0) wake = fig_now() + (m * 60 - t.tm_sec);       // its next ring
+        if (seen > min) seen = min - 1;                                // (the clock was set back)
+        if (seen < min - LATE_MIN) seen = min - LATE_MIN;
+        while (seen < min) {
+            time_t at = ++seen * 60;
+            struct tm w;
+            localtime_r(&at, &w);
+            for (int i = 0; i < nal; i++) {
+                int h = i == cur ? hh : al[i].h, m = i == cur ? mm : al[i].m, r = i == cur ? rep : al[i].rep;
+                if (!r || w.tm_hour != h || w.tm_min != m || !day_ok(r, w.tm_wday)) continue;
+                char b[24];
+                snprintf(b, sizeof b, "%lld", (long long)seen); fig_settings_set(&TIMER_APP, "al.rang", b);
+                alone = 0;
+                snprintf(rangAt, sizeof rangAt, "%02d:%02d", h, m);
+                if (r == 1) { al[i].rep = 0; if (i == cur) rep = 0; al_save(); }
+                ring_now(RING_ALARM);
+            }
+        }
+        for (int i = 0; i < nal; i++) {
+            int to = i == cur ? minutes_to(hh, mm, rep) : minutes_to(al[i].h, al[i].m, al[i].rep);
+            if (to > 0 && (next < 0 || to < next)) next = to;
+        }
+        if (next > 0) wake = fig_now() + (next * 60 - t.tm_sec);       // the next one's minute
+        if (snoozeAt) {
+            double in = difftime(snoozeAt, time(NULL));
+            if (in <= 0) ring_now(RING_ALARM);
+            else if (wake <= 0 || fig_now() + in < wake) wake = fig_now() + in;
+        }
     }
-    if (ringing && fig_now() >= nextRing) {
-        // louder each time (there is no vibration motor): 0.6 … 2.5 of the usual level, every 6 s, until a touch
-        static const float GAIN[] = { 0.6f, 1.0f, 1.4f, 1.9f, 2.5f, 2.5f, 2.5f, 2.5f };
-        fig_sfx_gain(FIG_SFX_ALARM, louder ? GAIN[rings] : 1.0f);
-        nextRing = fig_now() + 6;
-        if (++rings >= (int)(sizeof GAIN / sizeof GAIN[0])) ringing = false;
+    if (!ringing) return wake;
+    double now = fig_now();
+    if (now >= ringEnd) { ring_missed(); return wake > 0 ? fmin(wake, now + 1) : now + 1; }
+    // its page gone without an answer (back, the bottom button, a palm over the glass): as the top button there
+    if (rings && (!fig_nav_has(&RING) || fig_locked())) { if (ringing == RING_TIMER) ring_stop(); else ring_again(); return now + 1; }
+    if (now >= nextRing) {
+        static const float GAIN[] = { 0.6f, 1.0f, 1.4f, 1.9f, 2.5f };   // louder each time, a sound every 3 s
+        int g = rings < 5 ? rings : 4;
+        fig_sfx_gain(FIG_SFX_ALARM, louder || ringing == RING_TIMER ? GAIN[g] : 1.0f);
+        rings++;
+        nextRing = now + 3;
     }
-    if (ringing) wake = nextRing;
-    return wake;
+    return wake > 0 ? fmin(wake, nextRing) : nextRing;
 }
-
-static void open_main(void *ctx);
 
 // ===== on the watch face (API 1.3) =====
 
@@ -203,14 +307,59 @@ static void face_follow(void)
     }
 }
 
+// what runs, kept by the wall clock (fig_now starts again at each boot): tmr.run "r END TOTAL" or "p LEFT TOTAL", sw.run
+// "r ZERO" or "p SECONDS". Written when it changes, read once the time is known.
+static bool restored;
+static void keep(void)
+{
+    static char wasT[40], wasS[40];
+    char b[40] = "";
+    struct tm t;
+    if (!restored || !now_local(&t)) return;
+    static double tEnds, swZero; static bool tRun, sRun; static time_t tWall, sWall;
+    if (running && (!tRun || endsAt != tEnds)) { tEnds = endsAt; tWall = time(NULL) + (time_t)(endsAt - fig_now() + 0.5); }
+    tRun = running;
+    if (running) snprintf(b, sizeof b, "r %lld %d", (long long)tWall, (int)total);
+    else if (armed && left_ > 0) snprintf(b, sizeof b, "p %d %d", (int)(left_ + 0.5f), (int)total);
+    if (strcmp(b, wasT)) { strcpy(wasT, b); fig_settings_set(&TIMER_APP, "tmr.run", b); }
+    if (swRunning && (!sRun || swStart - swElapsed != swZero)) { swZero = swStart - swElapsed; sWall = time(NULL) - (time_t)(fig_now() - swZero + 0.5); }
+    sRun = swRunning;
+    b[0] = 0;
+    if (swRunning) snprintf(b, sizeof b, "r %lld", (long long)sWall);
+    else if (swElapsed >= 1) snprintf(b, sizeof b, "p %d", (int)swElapsed);
+    if (strcmp(b, wasS)) { strcpy(wasS, b); fig_settings_set(&TIMER_APP, "sw.run", b); }
+}
+static void restore(void)
+{
+    char b[40], k;
+    long long v;
+    int tot;
+    struct tm t;
+    if (restored) { keep(); return; }
+    if (!now_local(&t)) return;
+    restored = true;
+    double now = fig_now(), wall = (double)time(NULL);
+    if (!armed && fig_settings_get(&TIMER_APP, "tmr.run", b, sizeof b) && sscanf(b, "%c %lld %d", &k, &v, &tot) == 3 && tot > 0) {
+        total = (float)tot; armed = true;
+        if (k == 'r') { endsAt = now + (v - wall); left_ = 0; running = v - wall > -60 && v - wall <= tot; }   // (a minute late still rings)
+        else left_ = v > 0 && v <= tot ? (float)v : total;
+        if (k == 'r' && !running) { left_ = total; armed = false; fig_notify(&TIMER_APP, "Timer", "Time's up", open_main, NULL); }
+    }
+    if (!swRunning && swElapsed <= 0 && fig_settings_get(&TIMER_APP, "sw.run", b, sizeof b) && sscanf(b, "%c %lld", &k, &v) == 2) {
+        if (k == 'r' && wall >= v) { swElapsed = wall - v; swStart = now; swRunning = true; }
+        else if (k == 'p' && v > 0) swElapsed = (double)v;
+    }
+    if (fig_settings_get(&TIMER_APP, "al.snz", b, sizeof b) && sscanf(b, "%lld %7s", &v, rangAt) == 2 && wall - v < 600 && v - wall <= SNOOZE_S) snoozeAt = (time_t)v;
+}
+
 static void on_frame(float dt)
 {
     (void)dt;
+    restore();
     face_follow();
     if (running && remaining() <= 0) {
         running = false; left_ = 0;
-        fig_sfx(FIG_SFX_SUCCESS);
-        fig_notify(&TIMER_APP, "Timer", "Time's up", open_main, NULL);
+        ring_now(RING_TIMER);
     }
     // the screen off: on_frame at the timer's end or the alarm's next ring, whichever comes first (API 1.17: one per app)
     double wake = al_frame();
@@ -229,7 +378,7 @@ static int page;                     // 0 timer, 1 stopwatch, 2 alarm (where it 
 static fig_spring_t pg;                  // the page as drawn (0…1)
 static fig_spring_t swPrimaryX;          // the stopwatch's primary button: in the middle until it has a time, then right
 static int pressed;                  // 1 secondary, 2 primary
-static bool dragging, wheelDrag, swallow;
+static bool dragging, wheelDrag;
 static float pgAtDown, downX, downY;
 
 // the buttons: the same places on both pages (a 96 px target round the smaller one)
@@ -326,7 +475,7 @@ static void draw_alarm(const fig_xf_t *f, float a)
     // along the bottom of the glass, above the page dots: a straight line this long is cut by the chord
     fig_curved_style_t st = fig_curved_bottom(&FIG_TYPE_BODY_EXTRA_SMALL);
     st.cx = FIG_X(f, FIG_REF_C); st.cy = FIG_Y(f, FIG_REF_C); st.radius = STATUS_R * f->k; st.px *= f->k; st.max_sweep = 96;
-    fig_curved_draw(&st, alStatus, ringing ? th->primary : th->onSurfaceVariant, a);
+    fig_curved_draw(&st, alStatus, th->onSurfaceVariant, a);
 }
 
 // the alarm page's top bar: the repeat's blind, its capsule kept hidden so TimeText stays centred and whole at the top
@@ -343,9 +492,41 @@ static void set_pick(int i)
     else { fig_sfx(FIG_SFX_ALARM); ESP_LOGI(TAG, "FIG_SFX_ALARM (test)"); }
 }
 static const fig_menu_t AL_SETTINGS = { .app = &TIMER_APP, .title = "Settings", .count = set_count, .item = set_item, .pick = set_pick };
-static int rep_count(void) { return 4; }
-static void rep_item(int i, fig_menu_item_t *o) { o->label = REPEAT[i]; o->checked = i == rep; }
-static void rep_pick(int i) { rep = i; al_save(); }
+// the others: a tap puts one on the wheels
+static void al_show(int i) { cur = i; hh = al[i].h; mm = al[i].m; rep = al[i].rep; al_init(); }
+static int all_count(void) { return nal + (nal < AL_MAX) + (nal > 1); }
+static void all_item(int i, fig_menu_item_t *o)
+{
+    static char at[AL_MAX + 1][16];                      // (the last: Delete's)
+    if (i < nal) {
+        bool c = i == cur;
+        snprintf(at[i], sizeof at[i], "%02d:%02d", c ? hh : al[i].h, c ? mm : al[i].m);
+        o->label = at[i]; o->sub = REPEAT[c ? rep : al[i].rep]; o->checked = c;
+    } else if (i == nal && nal < AL_MAX) { o->label = "Add an alarm"; o->kind = FIG_MENU_ACTION; o->apart = true; }
+    else {
+        snprintf(at[AL_MAX], sizeof at[AL_MAX], "Delete %02d:%02d", hh, mm);
+        o->label = at[AL_MAX]; o->kind = FIG_MENU_ACTION; o->apart = nal == AL_MAX;
+    }
+}
+static void all_pick(int i)
+{
+    if (i == cur) return;
+    al_save();
+    if (i < nal) { al_show(i); return; }
+    if (i == nal && nal < AL_MAX) { al[nal].h = 7; al[nal].m = 0; al[nal].rep = 1; nal++; al_show(nal - 1); }
+    else { nal--; memmove(&al[cur], &al[cur + 1], (size_t)(nal - cur) * sizeof al[0]); al_show(cur < nal ? cur : nal - 1); }
+    al_save();
+}
+static const fig_menu_t ALL_M = { .app = &TIMER_APP, .title = "Alarms", .count = all_count, .item = all_item, .pick = all_pick };
+static int rep_count(void) { return 5; }
+static void rep_item(int i, fig_menu_item_t *o)
+{
+    static char n[16];
+    if (i < 4) { o->label = REPEAT[i]; o->checked = i == rep; return; }
+    if (nal > 1) snprintf(n, sizeof n, "%d alarms", nal); else snprintf(n, sizeof n, "%02d:%02d", hh, mm);
+    o->label = "Alarms"; o->sub = n; o->kind = FIG_MENU_SUBMENU; o->submenu = &ALL_M; o->apart = true;
+}
+static void rep_pick(int i) { if (i < 4) { rep = i; al_save(); } }
 static const fig_menu_t REPEAT_M = { .app = &TIMER_APP, .title = "Repeat", .count = rep_count, .item = rep_item, .pick = rep_pick,
                                      .settings_menu = &AL_SETTINGS };
 static fig_top_bar_t bar;
@@ -404,13 +585,12 @@ static int hit(float x, float y)
 static void m_press(float x, float y, bool down)
 {
     pressed = down ? hit(x, y) : 0;
-    if (down) { downX = x; downY = y; swallow = ringing; stop_ringing(); }   // the touch that stops it does nothing else
+    if (down) { downX = x; downY = y; }
     if (page == 2) fig_wheels_press(&W, x, y, down);
 }
 static void m_tap(float x, float y)
 {
     int h = hit(x, y);
-    if (swallow) { swallow = false; return; }
     if (page == 2) {
         if (y > STATUS_Y - 40 && fabsf(x - FIG_REF_C) < 160) { fig_sfx(FIG_SFX_CLICK); fig_top_bar_open(bar_now(), 0); return; }   // the repeat
         fig_wheels_tap(&W, x, y);
@@ -455,7 +635,6 @@ static bool m_drag(int phase, int axis, float dx, float dy, float v)
 }
 static bool m_top_press(void)
 {
-    if (ringing) { stop_ringing(); fig_sfx(FIG_SFX_CLICK); return true; }
     if (page == 0) start_pause();
     else if (page == 1) { sw_toggle(); fig_sfx(FIG_SFX_CLICK); }
     else return false;                                   // the alarm page: nothing to start (the OS goes to the face)
@@ -483,16 +662,6 @@ static void open_main(void *ctx)
     if (fig_nav_depth() == 1) fig_nav_push(&TIMER_MAIN, FIG_ENTER_PUSH);
     else fig_nav_jump(&TIMER_MAIN);
 }
-static void open_alarm(void *ctx)
-{
-    (void)ctx;
-    stop_ringing();
-    page = 2; fig_spring_snap(&pg, 2);
-    if (fig_nav_top() == &TIMER_MAIN) return;
-    if (fig_nav_depth() == 1) fig_nav_push(&TIMER_MAIN, FIG_ENTER_PUSH);
-    else fig_nav_jump(&TIMER_MAIN);
-}
-
 // ===== the presets: the carousel, each a flat disc with its minutes, Custom
 // last; the middle one (a tap, or Start) sets and starts the timer, and the running dot dial grows out of it =====
 
@@ -656,9 +825,8 @@ static const fig_tile_t TIMER_TILE = { .draw = tile_draw, .tap = tile_tap,
 
 static void t_open(void)
 {
-    // the page it was left on; the stopwatch when only it is running; the alarm while it rings
-    if (ringing) { stop_ringing(); page = 2; }
-    else if (swRunning && !running) page = 1;
+    // the page it was left on; the stopwatch when only it is running
+    if (swRunning && !running) page = 1;
     else if (running) page = 0;
     if (fig_nav_has(&TIMER_MAIN)) fig_nav_jump(NULL);         // already open underneath: start again from the face, not a second copy
     fig_nav_push(&TIMER_MAIN, FIG_ENTER_PUSH);
@@ -694,11 +862,21 @@ static void cmd_sw(const char *a, const char *b)
     swRunning = false; swElapsed = s;
     if (strstr(buf, "run")) sw_toggle();
 }
-// alarm HH:MM [off|once|weekdays|daily] (sets it as the wheels would), alarm ring (rings now, as at its time)
+// alarm HH:MM [off|once|weekdays|daily] (sets it as the wheels would), alarm ring (rings now, as at its time),
+// alarm skip (what it waits for comes now: nobody answered, or the snooze ends in 2 s),
+// alarm late (the one 2 minutes ago as after a restart: it still rings, once)
 static void cmd_alarm(const char *a, const char *b)
 {
     if (!a) return;
     if (!strcmp(a, "ring")) { ringAsked = true; printf("@OK alarm ring\n"); return; }   // figos-lint: allow (the board console's reply)
+    if (!strcmp(a, "skip")) { skipAsked = true; printf("@OK alarm skip\n"); return; }   // figos-lint: allow (the board console's reply)
+    if (!strcmp(a, "late")) {
+        time_t was = time(NULL) - 120;
+        struct tm w;
+        localtime_r(&was, &w);
+        hh = w.tm_hour; mm = w.tm_min; rep = 3; lateAsked = true;
+        printf("@OK alarm late\n"); return;   // figos-lint: allow (the board console's reply)
+    }
     int h, m;
     if (sscanf(a, "%d:%d", &h, &m) == 2 && h >= 0 && h < 24 && m >= 0 && m < 60) { hh = h; mm = m; }
     if (b) {
@@ -717,6 +895,13 @@ static void t_start(void)
     if (hh < 0) hh = 7;
     if (mm < 0) mm = 30;
     if (rep < 0 || rep > 3) rep = 2;
+    al[0].h = hh; al[0].m = mm; al[0].rep = rep;
+    char more[48];
+    if (fig_settings_get(&TIMER_APP, "al.more", more, sizeof more)) {
+        int h, m, r, k;
+        for (const char *p = more; nal < AL_MAX && sscanf(p, "%d:%d:%d %n", &h, &m, &r, &k) == 3; p += k)
+            if (h >= 0 && h < 24 && m >= 0 && m < 60 && r >= 0 && r < 4) { al[nal].h = h; al[nal].m = m; al[nal++].rep = r; }
+    }
     fig_console_add("timer", cmd_timer);
     fig_console_add("stopwatch", cmd_sw);
     fig_console_add("alarm", cmd_alarm);

@@ -10,7 +10,8 @@
 //   step:    fig_hr_t h; if (fig_hr_get(&APP, &h) && h.bpm) … h.bpm …
 //   on_lock / leaving: fig_hr_stop(&APP);             // the sensor's LED costs battery: stop it when unseen
 //
-// The sensor measures while some app has it started and the screen is on (as the IMU: with the screen off it pauses).
+// The sensor measures while some app has it started and the screen is on (with the screen off only
+// while that app has an ongoing activity, fig_ongoing_start: a workout goes on, a page left open doesn't).
 // A reading comes about once a second; bpm 0 means none yet (it takes a few seconds) or the watch is off the wrist.
 // Scenarios and the board's console play it: `console watch hr 72`, `console watch hr off-wrist`, `console watch hr off`.
 #pragma once
@@ -55,9 +56,11 @@ typedef struct {
 } fig_health_day_t;
 
 #define FIG_SLEEP_STAGES 50
-/// The last night's sleep: from start to end (UTC), as stages in order. A stage's `kind` is the system's own, 0…3,
-/// one row each as its sleep chart draws them (top to bottom); which is awake, REM, light and deep isn't known yet
-/// (cmf-watch-sdk docs/recon.md, "Watch 3 Pro faces"), so don't name them.
+/// The last night's sleep: from start to end (UTC), as stages in order. A stage's `kind`: 0 awake, 1 REM, 2 light,
+/// 3 deep (top to bottom, one row each, as the system's sleep chart draws them); any other is a gap between two parts of
+/// the night, out of bed (the system counts it as awake). On the Watch Pro 2 the stock's own records are 1 deep, 2 light,
+/// 3 REM, 4 awake, by the names it logs their sums under (0x100C9A2C; 0x100CAF18), and its getter turns them round with
+/// the table FF 3 2 1 0 (0x10226905, read at 0x100E2BE6). It stays until the next night is recorded: check `end`.
 typedef struct {
     bool valid;                          // false: no sleep recorded
     time_t start, end;

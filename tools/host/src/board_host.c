@@ -243,15 +243,13 @@ extern double fig_now(void);
 void audio_init(void) {}
 void audio_volume(int pct) { (void)pct; }
 void audio_rec_start(bool chime) { if (chime) host_sfx(FIG_SFX_START); recording = true; rec_t0 = fig_now(); }
-const int16_t *audio_rec_stop(size_t *n)
+static size_t clipN;                                    // the last recording's samples
+static size_t rec_fill(void)                            // the clip as far as it's recorded now
 {
-    *n = 0;
-    if (!recording) return clip;
-    recording = false;
     size_t k = (size_t)((fig_now() - rec_t0) * 16000);
     if (k > 16000 * 30) k = 16000 * 30;
     if (!clip) clip = malloc(16000 * 30 * sizeof *clip);
-    if (!clip) return NULL;
+    if (!clip) return 0;
     // FIGOS_SIM_MIC_WAV=clip.wav (16 kHz mono 16-bit PCM): what the microphone hears instead, whatever the length held
     const char *mw = getenv("FIGOS_SIM_MIC_WAV");
     FILE *wf = mw && *mw ? fopen(mw, "rb") : NULL;
@@ -259,13 +257,25 @@ const int16_t *audio_rec_stop(size_t *n)
         fseek(wf, 44, SEEK_SET);
         size_t got = fread(clip, sizeof *clip, 16000 * 30, wf);
         fclose(wf);
-        *n = got;
-        return clip;
+        return recording && got > k ? k : got;           // (live: as if it were being said)
     }
     // words a quarter second long with near-silence between (voice activity hears speech); `voice 0`: the room alone
     float amp = host_level > 0 ? host_level * 8000 : host_level == 0 ? 20 : 2000;
     for (size_t i = 0; i < k; i++) clip[i] = (int16_t)(amp * ((i / 36) % 2 ? 1 : -1) * ((i / 4000) % 2 ? 1.0f : 0.05f));
-    *n = k;
+    return k;
+}
+const int16_t *audio_rec_stop(size_t *n)
+{
+    *n = 0;
+    if (!recording) return clip;
+    recording = false;
+    *n = clipN = rec_fill();
+    return clip;
+}
+const int16_t *audio_rec_peek(size_t *n)
+{
+    if (recording) clipN = rec_fill();
+    *n = clip ? clipN : 0;
     return clip;
 }
 bool audio_recording(void) { return recording; }

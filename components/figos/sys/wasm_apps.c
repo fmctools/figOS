@@ -26,6 +26,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_rom_crc.h"
+#include "audio.h"
 #include "esp_timer.h"
 #include "fig_os.h"
 #include "fig_clock.h"
@@ -617,6 +618,7 @@ static int h_imu_start(wasm_exec_env_t e, int hz)
     if (!s->imu) s->imu = fig_imu_start(&s->app, hz < 1 ? 1 : hz > 60 ? 60 : hz, 4) + 1;   // (a handle + 1; -1: no sensor)
     return s->imu ? FIG_OK : FIG_ERR_UNSUPPORTED;
 }
+static slot_t *micOf;                                // whose recording the samples are (the last to start one)
 static void imu_off(slot_t *s) { if (s->imu) { fig_imu_stop(s->imu - 1); s->imu = 0; } }
 static void h_imu_stop(wasm_exec_env_t e) { slot_t *s = slot_of(e); if (s) imu_off(s); }
 static int h_imu_get(wasm_exec_env_t e, float *out, int cap)
@@ -629,6 +631,42 @@ static int h_imu_get(wasm_exec_env_t e, float *out, int cap)
     return 1;
 }
 static void h_vibrate(wasm_exec_env_t e, int ms, float strength) { if (!late(e) && strength == strength) fig_vibrate(ms, strength); }
+// ----- imports: the microphone, through the permission service (fig_perm.h) -----
+static int h_mic_start(wasm_exec_env_t e)
+{
+    slot_t *s = slot_of(e);
+    if (!s) return FIG_ERR_ARG;
+    if (!fig_has(FIG_HW_MIC)) return FIG_ERR_UNSUPPORTED;
+    fig_perm_t p = fig_permission(&s->app, FIG_PERM_MIC);
+    if (p == FIG_PERM_ASK) fig_permission_request(&s->app, FIG_PERM_MIC, NULL, NULL);
+    if (p != FIG_PERM_ALLOWED) return FIG_ERR_DENIED;
+    if (!fig_mic_start(&s->app)) return FIG_ERR_BUSY;
+    micOf = s;
+    return FIG_OK;
+}
+// 1: speech in it, 0: none, FIG_ERR_NOT_FOUND: it wasn't recording (never started, or the system stopped it)
+static int h_mic_stop(wasm_exec_env_t e)
+{
+    slot_t *s = slot_of(e);
+    size_t n;
+    if (!s || micOf != s) return FIG_ERR_NOT_FOUND;
+    if (!fig_mic_stop(&s->app, &n)) { micOf = NULL; return FIG_ERR_NOT_FOUND; }
+    return fig_mic_speech();
+}
+// (the board says -1 till its first samples: 0 to the app, whose -1 means that it doesn't record)
+static float h_mic_level(wasm_exec_env_t e) { slot_t *s = slot_of(e); return s && micOf == s && fig_mic_live() ? fmaxf(fig_mic_level(), 0) : -1; }
+static int h_mic_read(wasm_exec_env_t e, int at, int16_t *out, int cap)
+{
+    slot_t *s = slot_of(e);
+    size_t n;
+    if (!s || micOf != s || at < 0 || cap < 0) return FIG_ERR_ARG;
+    const int16_t *pcm = audio_rec_peek(&n);
+    if (!pcm || (size_t)at >= n) return 0;
+    size_t k = n - (size_t)at;
+    if (k > (size_t)cap / 2) k = (size_t)cap / 2;
+    memcpy(out, pcm + at, k * 2);
+    return (int)k;
+}
 // ----- imports: its data -----
 static bool key_from(char k[FSTORE_KEY], const char *s, int n)
 {
@@ -751,6 +789,10 @@ static const NativeSymbol NATIVES[] = {
     { "top_bar", (void *)h_top_bar, "(*~ii)", NULL },
     { "menu_row", (void *)h_menu_row, "(*~*~i)", NULL },
     { "imu_stop", (void *)h_imu_stop, "()", NULL },
+    { "mic_start", (void *)h_mic_start, "()i", NULL },
+    { "mic_stop", (void *)h_mic_stop, "()i", NULL },
+    { "mic_level", (void *)h_mic_level, "()f", NULL },
+    { "mic_read", (void *)h_mic_read, "(i*~)i", NULL },
     { "imu_get", (void *)h_imu_get, "(*~)i", NULL },
 };
 #define NNATIVES ((int)(sizeof NATIVES / sizeof NATIVES[0]))
@@ -1229,7 +1271,7 @@ static uint8_t *module_read(const manifest_t *m, bool *nomem)
 static void unload(slot_t *s)
 {
     if (s->env) wasm_runtime_destroy_exec_env(s->env);
-    fig_hr_stop(&s->app); fig_gps_stop(&s->app); imu_off(s); ongoing_off(s);
+    fig_hr_stop(&s->app); fig_gps_stop(&s->app); if (micOf == s) { size_t n; fig_mic_stop(&s->app, &n); micOf = NULL; } imu_off(s); ongoing_off(s);
     heap_caps_free(s->list); s->list = NULL;
     if (rpc && rpc->to == s) { rpc->to = NULL; rpc->n = 0; }   // (its holds go with it: the slot is reused)
     if (s->inst) wasm_runtime_deinstantiate(s->inst);

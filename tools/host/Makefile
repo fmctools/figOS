@@ -248,7 +248,8 @@ endif
 # 13.5 KB (13,857 bytes) on 2026-12-20: emoji in text (16), the watch's sensors and permissions, installed apps' glue.
 # The ESP32 boards' tooling is gone (the wp2 build has no internal RAM of the kind), so the budget only guards growth
 # 14.3 KB on 2026-12-21: 48 apps (16 built in and 32 installed: os.c's per-app arrays, the launcher's and Settings' rows)
-OS_STATIC_KB ?= 15
+# 16.1 KB on 2026-12-28 (the wp2's Wear drawing and face slots; that board keeps statics in the same PSRAM as its heap)
+OS_STATIC_KB ?= 17
 # The timing budgets (smooth, no stalls) depend on this computer's speed and load, so `make test` prints them as
 # warnings. FIGOS_HOST_TIMING=strict fails on them and on the OS's motion.
 FIGOS_HOST_TIMING ?= warn

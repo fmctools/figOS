@@ -8,8 +8,8 @@
 //   step:    fig_gps_t g; if (fig_gps_get(&APP, &g) && g.fix) … g.lat, g.lon …
 //   on_lock / leaving: fig_gps_stop(&APP);            // the receiver costs battery
 //
-// The receiver is on while some app has it started and the screen is on. A first fix takes from seconds to minutes
-// under open sky; a new one comes about once a second. Speed and course: from successive fixes.
+// The receiver is on while some app has it started and the screen is on (off: as the heart rate, only while that app has
+// an ongoing activity). A first fix takes from seconds to minutes under open sky; a new one comes about once a second. Speed and course: from successive fixes.
 // Scenarios and the board's console play it: `console watch gps LAT LON [ALT]`, `console watch gps nofix`, `… gps off`.
 #pragma once
 #include <stdbool.h>

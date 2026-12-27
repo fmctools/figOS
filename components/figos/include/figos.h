@@ -184,6 +184,10 @@ void fig_wake_at(const struct fig_app *app, double t);
 /// with the condition (Level while measuring, a game while it's played, a timer's last 10 s and while it rings), never
 /// with a constant true (the lint fails it). The OS turns the screen off anyway 10 minutes after the last touch or press.
 void fig_screen_keep_on(const struct fig_app *app, bool on);
+/// The screen on now, on the watch face: from an on_frame that runs with it off, for what the user asked to be called
+/// for (an alarm, a timer's end), then fig_nav_push the page that says so. Not for a notification: fig_notify is quiet
+/// with the screen off, and under Do not disturb. Nothing when it's on already.
+void fig_screen_wake(void);
 /// The panel at full brightness, whatever the user's setting, while `on` and one of the app's screens is on top (a
 /// flashlight); the user's brightness comes back when it isn't. Called every frame with the condition, as keep_on.
 void fig_screen_full_brightness(const struct fig_app *app, bool on);

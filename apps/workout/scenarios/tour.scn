@@ -1,0 +1,194 @@
+# Workout: a run outside (ready, live, a kilometre, the screen off, pause, a restart, the end), its summary, delete
+# (the position moves 60.4 m every 10 s: 6 m/s)
+console workout selftest
+console watch vibrate on
+console watch hr 0
+console watch gps nofix
+open workout
+wait 1
+expect screen workout
+expect text Run
+expect no-text History
+shot 01-kinds
+tap 233 30
+wait 1
+expect text No workouts yet
+shot 02-blind-empty
+tap 233 440
+wait 1
+tap 233 210
+wait 1
+expect screen workout live
+expect dialog
+shot 03-location
+tap 305 357
+wait 1.5
+expect no-dialog
+expect text Finding GPS
+expect text Measuring
+shot 04-finding
+console watch hr 96
+console watch gps 50.000000 14 200
+wait 2
+expect text GPS is ready
+expect text 96
+shot 05-ready
+tap 233 410
+wait 2
+expect text Pause
+expect text 0.00
+shot 06-started
+console watch hr 142
+wait 10
+console watch gps 50.000544 14 200
+wait 10
+console watch gps 50.001086 14 200
+wait 10
+console watch gps 50.001630 14 200
+wait 10
+console watch gps 50.002172 14 200
+wait 10
+console watch gps 50.002716 14 200
+wait 2
+expect text 0.30
+expect text Zone 3
+shot 07-live
+knob +1
+film 08-page 12
+wait 1
+expect text Pace
+expect text 2:4
+shot 09-more
+swipe down
+wait 1
+expect text Zone 3
+# a jump of 2 km and back is a bad fix
+console watch gps 50.020822 14 200
+wait 3
+console watch gps 50.002716 14 200
+wait 2
+expect text 0.30
+console watch gps nofix
+wait 12
+expect text 0.30
+shot 10-gps-lost
+console watch gps 50.003260 14 200
+wait 2
+# the screen off: it goes on
+console lock
+wait 1
+console watch hr 171
+wait 10
+console watch gps 50.003802 14 200
+wait 10
+console watch gps 50.004346 14 200
+wait 10
+console watch gps 50.004888 14 200
+wait 10
+console watch gps 50.005432 14 200
+wait 10
+console watch gps 50.005976 14 200
+wait 10
+console watch gps 50.006518 14 200
+wait 10
+console watch gps 50.007062 14 200
+wait 10
+console watch gps 50.007604 14 200
+wait 10
+console watch gps 50.008148 14 200
+wait 10
+console watch gps 50.008691 14 200
+wait 2
+tap 233 233
+wait 1
+expect screen face
+shot 11-face
+tap 233 428
+wait 1
+expect screen workout live
+expect text 0.96
+expect text Zone 5
+wait 6
+console watch gps 50.009234 14 200
+wait 2
+expect text for km 1
+shot 12-lap
+wait 16
+expect text 1.02
+shot 13-hard
+# pause: the time stands still, a walk doesn't count
+tap 233 410
+wait 1
+expect text Resume
+shot 14-paused
+console watch gps 50.010139 14 200
+wait 5
+expect text 1.02
+# back to the list while it's paused: the row back to it
+swipe back
+wait 1
+expect screen face
+open workout
+wait 1
+expect screen workout live
+# a restart: only the store is left; paused, as it was
+console workout restart
+wait 1
+expect text Resume
+expect text 1.02
+tap 233 410
+wait 2
+expect text Pause
+wait 10
+console watch gps 50.010683 14 200
+wait 10
+console watch gps 50.011226 14 200
+wait 2
+expect text 1.14
+tap 233 410
+wait 1
+tap 233 284
+wait 1
+expect dialog
+expect text End workout?
+shot 15-end
+tap 305 357
+wait 1.5
+expect no-dialog
+expect screen workout summary
+expect text Distance
+expect text 1.14
+shot 16-summary
+drag 233 340 233 100 0.2
+wait 1.5
+shot 17-summary-zones
+drag 233 340 233 60 0.15
+wait 0.5
+drag 233 340 233 60 0.15
+wait 1.5
+expect target Delete
+shot 18-summary-end
+swipe back
+wait 1
+expect screen workout
+drag 233 340 233 60 0.15
+wait 0.5
+drag 233 340 233 60 0.15
+wait 1.5
+expect text History
+expect text 1.14 km
+shot 19-history
+drag 233 60 233 400 0.1
+wait 0.5
+drag 233 60 233 400 0.1
+wait 1.5
+tap 233 30
+wait 1
+expect text 1 workout
+shot 20-week
+swipe back
+wait 1
+home
+wait 1
+expect screen face
+expect no-text Workout

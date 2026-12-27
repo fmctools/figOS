@@ -11,6 +11,8 @@ void audio_volume(int pct);
 void audio_rec_start(bool chime);
 /// Stops; the samples (PSRAM, valid until the next start) and how many.
 const int16_t *audio_rec_stop(size_t *n);
+/// What is recorded so far (or was, after the stop: as long as its samples are valid), without stopping. n 0: nothing yet.
+const int16_t *audio_rec_peek(size_t *n);
 bool audio_recording(void);
 /// Playing: samples go out as they're given (blocking while the codec takes them); audio_level follows them.
 void audio_play(const int16_t *s, size_t n);
