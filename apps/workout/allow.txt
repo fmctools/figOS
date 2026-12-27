@@ -1,0 +1,3 @@
+# What figos check finds in Workout that is a design call: check | screen | label  # why
+smooth | workout | *  # the toolkit's list (kinds, history) scrolls at 14.9-19.8 fps (cost model only, cmf-watch-pro-2: about 20 frames of the tour over two refreshes), as Notes' does
+smooth | workout summary | *  # the same list: 19.8 fps while it scrolls (cost model only)

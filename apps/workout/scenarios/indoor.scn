@@ -1,0 +1,131 @@
+# Workout: a workout inside (no GPS), past an hour, off the wrist; the settings; the complication; End and Delete
+console watch hr 118
+set fc.md.l workout.time
+open workout
+wait 1
+drag 233 340 233 60 0.15
+wait 1.5
+shot 00-list
+tap 233 340
+wait 1
+expect screen workout live
+expect text Strength
+expect no-text GPS
+expect text 118
+shot 01-ready
+tap 233 410
+wait 3
+expect text kcal
+expect text Zone 2
+shot 02-live
+knob +1
+wait 1
+expect text Highest
+shot 03-more
+console workout add 4300
+wait 2
+swipe down
+wait 1
+expect text 1:11:4
+expect text 418
+shot 04-hour
+console watch hr off-wrist
+wait 2
+expect text Not on your wrist
+shot 05-off-wrist
+# on the face: the time in its slot, no chip beside it
+home
+wait 1.5
+expect text 1h11
+shot 06-face
+# back to it from the list too: a swipe back from its screen, opened from there
+open workout
+wait 1
+expect screen workout live
+tap 233 410
+wait 1
+expect text Resume
+tap 233 284
+wait 1
+expect text goes to your history
+swipe right
+wait 1
+expect no-dialog
+expect text Resume
+tap 233 284
+wait 1
+tap 305 357
+wait 1.5
+expect screen workout summary
+expect no-text Distance
+shot 07-summary
+drag 233 340 233 60 0.15
+wait 0.5
+drag 233 340 233 60 0.15
+wait 0.5
+drag 233 340 233 60 0.15
+wait 1.5
+tap 233 410
+wait 1
+expect text Delete workout?
+shot 08-delete
+tap 305 357
+wait 1.5
+expect screen workout
+expect no-text History
+# the settings: weight, the highest heart rate, miles, the buzz
+tap 233 30
+wait 1
+tap 233 233
+wait 1
+expect text 70 kg
+expect text 190 bpm
+shot 09-settings
+tap 233 170
+wait 1
+shot 10-weight
+swipe right
+wait 1
+expect text 190 bpm
+tap 233 260
+wait 1
+shot 11-highest
+tap 233 260
+wait 1
+drag 233 330 233 200 0.3
+wait 1
+shot 12-switches
+# in miles: a ride (its speed), a lap by the mile
+tap 233 315
+wait 1
+console watch hr 150
+console watch gps 50 14 200
+home
+wait 1
+open workout
+wait 1
+tap 233 400
+wait 1
+tap 305 357
+wait 1.5
+expect text Cycle
+tap 233 410
+wait 10
+console watch gps 50.001800 14 200
+wait 1
+expect text 0.12
+expect text mi
+swipe up
+wait 1
+expect text mph
+expect text Speed
+shot 13-miles
+swipe back
+wait 1
+expect screen workout
+expect text Cycle
+expect no-text Treadmill
+shot 14-list-running
+tap 233 200
+wait 1
+expect screen workout live
