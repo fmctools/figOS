@@ -2,6 +2,7 @@
 #include "fig_os.h"
 #include "shapes.h"
 #include "curved_text.h"
+#include "text.h"
 #include "esp_timer.h"
 
 #include <math.h>
@@ -9,63 +10,23 @@
 #include <stdlib.h>
 #include <string.h>
 
-#ifdef ESP_PLATFORM
-#include "esp_heap_caps.h"
-#define CT_ALLOC(n) heap_caps_calloc(1, (n), MALLOC_CAP_SPIRAM)
-#define CT_FREE(p) heap_caps_free(p)
-#else
-#define CT_ALLOC(n) calloc(1, (n))
-#define CT_FREE(p) free(p)
-#endif
-
 // declarations only: stb_truetype's implementation is compiled once, in gfx.c
 #include "third_party/stb_truetype.h"
 
 #define PI 3.14159265f
 #define TAU 6.2831853f
 #define ANGLES 1024                      // angle buckets a turn
-#define SLOTS 512                        // glyphs kept
 
-// the fonts text.c knows (Google Sans Flex instances per type role), opened here on first use
-static stbtt_fontinfo *fonts;                 // [TF_COUNT], PSRAM (4.7 KB of internal RAM was the network's)
-static bool opened[TF_COUNT];
 static bool ready;
 static uint8_t gamma_lut[256];                // the same coverage gamma as text.c (TEXT_GAMMA 1.6), so arcs match
 
-static stbtt_fontinfo *font(int id)
-{
-    if (!fonts) fonts = CT_ALLOC(TF_COUNT * sizeof *fonts);
-    if (!opened[id]) { stbtt_InitFont(&fonts[id], text_fonts[id].data, stbtt_GetFontOffsetForIndex(text_fonts[id].data, 0)); opened[id] = true; }
-    return &fonts[id];
-}
-
-typedef struct {
-    uint64_t key;                        // 0: empty
-    uint32_t used;                       // when it was last drawn (for eviction)
-    int16_t x0, y0, w, h;                // the bitmap's offset from the glyph's origin pixel, and size
-    uint8_t *bm;
-} cglyph_t;
-
-static cglyph_t *slots;
-static uint32_t clock_;
-static int hits, misses, kept;
-int ct__alloc_fail;                      // (tests) the next N glyph pictures get no memory
+static stbtt_fontinfo *font(int id) { return text__font(id); }
 
 static void init(void)
 {
     if (ready) return;
     for (int i = 0; i < 256; i++) gamma_lut[i] = (uint8_t)lroundf(powf(i / 255.0f, 1 / 1.6f) * 255);
-    slots = CT_ALLOC(SLOTS * sizeof(cglyph_t));
     ready = true;
-}
-
-void ct_stats(int *h, int *m, int *k) { if (h) *h = hits; if (m) *m = misses; if (k) *k = kept; }
-
-void ct_flush(void)
-{
-    if (!slots) return;
-    for (int i = 0; i < SLOTS; i++) { CT_FREE(slots[i].bm); slots[i] = (cglyph_t){ 0 }; }
-    kept = 0;
 }
 
 static uint32_t utf8(const char **s)
@@ -90,16 +51,16 @@ static void turn(stbtt_vertex_type *x, stbtt_vertex_type *y, float c, float s, f
 }
 
 /// The glyph's outline turned by the bucket's angle (in font units, y up), rasterised at size4/4 px, offset by a
-/// quarter-pixel position.
-static void rasterise(cglyph_t *g, int f, int size4, uint32_t cp, int ab, int sx, int sy)
+/// quarter-pixel position. Kept with text.c's glyphs (text.h, text__pic): blocks of the heap were 120 KB of it after a
+/// minute's use, and a label's letters went missing when it had none. NULL: nothing to draw.
+static const text__pic_t *rasterise(uint64_t key, int f, int size4, uint32_t cp, int ab, int sx, int sy)
 {
     stbtt_fontinfo *fi = font(f);
     float sc = stbtt_ScaleForMappingEmToPixels(fi, size4 / 4.0f);
     stbtt_vertex *v = NULL;
     text__scratch_reset();
     int n = stbtt_GetCodepointShape(fi, (int)cp, &v);
-    g->w = g->h = 0; g->bm = NULL;
-    if (n <= 0 || !v) { if (v) stbtt_FreeShape(fi, v); return; }
+    if (n <= 0 || !v) { if (v) stbtt_FreeShape(fi, v); return NULL; }
     // screen rotation φ (y down) maps the glyph's x axis to (cos φ, sin φ); in font units (y up) that's
     // u' = u cos φ + v sin φ, v' = v cos φ − u sin φ
     float phi = ab * (TAU / ANGLES), c = cosf(phi), s = sinf(phi);
@@ -114,9 +75,9 @@ static void rasterise(cglyph_t *g, int f, int size4, uint32_t cp, int ab, int sx
     int ix0 = (int)floorf(lx * sc + fx) - 1, iy0 = (int)floorf(-hy * sc + fy) - 1;
     int ix1 = (int)ceilf(hx * sc + fx) + 1, iy1 = (int)ceilf(-ly * sc + fy) + 1;
     int w = ix1 - ix0, h = iy1 - iy0;
-    if (w <= 0 || h <= 0 || w > 400 || h > 400) { stbtt_FreeShape(fi, v); return; }
-    g->bm = ct__alloc_fail > 0 ? (ct__alloc_fail--, NULL) : CT_ALLOC((size_t)w * h);
-    if (!g->bm) { stbtt_FreeShape(fi, v); return; }
+    if (w <= 0 || h <= 0 || w > 400 || h > 400) { stbtt_FreeShape(fi, v); return NULL; }
+    const text__pic_t *g = text__pic_new(key, w, h, ix0, iy0);
+    if (!g) { stbtt_FreeShape(fi, v); return NULL; }
     stbtt__bitmap gbm = { w, h, w, g->bm };
     extern volatile int64_t text_raster_us; extern volatile int text_raster_n;
     int64_t tr0 = esp_timer_get_time();
@@ -124,46 +85,21 @@ static void rasterise(cglyph_t *g, int f, int size4, uint32_t cp, int ab, int sx
     text_raster_us += esp_timer_get_time() - tr0; text_raster_n++;
     stbtt_FreeShape(fi, v);
     for (int i = 0; i < w * h; i++) g->bm[i] = gamma_lut[g->bm[i]];
-    g->x0 = ix0; g->y0 = iy0; g->w = w; g->h = h;
+    return g;
 }
 
-static cglyph_t *glyph(int f, int size4, uint32_t cp, int ab, int sx, int sy)
+static const text__pic_t *glyph(int f, int size4, uint32_t cp, int ab, int sx, int sy)
 {
-    uint64_t key = 1ull | ((uint64_t)(cp & 0x1FFFFF) << 1) | ((uint64_t)(size4 & 0x3FF) << 22) |
-                   ((uint64_t)(ab & (ANGLES - 1)) << 32) | ((uint64_t)(sx & 3) << 42) | ((uint64_t)(sy & 3) << 44) | ((uint64_t)(f & 0x3F) << 46);
-    uint32_t hsh = (uint32_t)((key * 0x9E3779B97F4A7C15ull) >> 40) % SLOTS;
-    cglyph_t *victim = NULL;
-    clock_++;
-    for (int i = 0; i < 8; i++) {
-        cglyph_t *g = &slots[(hsh + i) % SLOTS];
-        if (g->key == key) { g->used = clock_; hits++; return g; }
-        if (!g->key) { if (!victim || victim->key) victim = g; }
-        else if (!victim || (victim->key && g->used < victim->used)) victim = g;
-    }
-    // not kept: into an empty slot of the eight, or over the one drawn longest ago
-    if (victim->key) { CT_FREE(victim->bm); kept--; }
-    rasterise(victim, f, size4, cp, ab, sx, sy);
-    misses++;
-    // no picture of a glyph that has an outline: the heap had no block (the watch's is shared with the installed apps).
-    // The other glyphs go and it is tried again; still none, and it isn't kept, so the next frame tries again. Kept
-    // blank, a label stood with letters missing until the glyph was evicted
-    if (!victim->bm && !stbtt_IsGlyphEmpty(font(f), stbtt_FindGlyphIndex(font(f), (int)cp))) {
-        ct_flush();
-        rasterise(victim, f, size4, cp, ab, sx, sy);
-        if (!victim->bm) { victim->key = 0; return victim; }
-    }
-    victim->key = key; victim->used = clock_;
-    kept++;
-    return victim;
+    const uint64_t key = TEXT_PIC_CURVED | (uint64_t)(cp & 0x1FFFFF) | (uint64_t)(size4 & 0x3FF) << 21 | (uint64_t)(ab & (ANGLES - 1)) << 31 |
+                         (uint64_t)(sx & 3) << 41 | (uint64_t)(sy & 3) << 43 | (uint64_t)(f & 0x3F) << 45;
+    const text__pic_t *g = text__pic(key);
+    return g ? g : rasterise(key, f, size4, cp, ab, sx, sy);
 }
 
-/// (tests) Whether the glyph has its picture.
-bool ct__glyph(int f, int size4, uint32_t cp) { init(); return glyph(f, size4, cp, 0, 0, 0)->bm != NULL; }
-
-static void blit(const cglyph_t *g, int ox, int oy, int cr, int cg, int cb, int a256)
+static void blit(const text__pic_t *g, int ox, int oy, int cr, int cg, int cb, int a256)
 {
-    if (!g->bm) return;
-    int x0 = ox + g->x0, y0 = oy + g->y0, x1 = x0 + g->w, y1 = y0 + g->h;
+    if (!g) return;
+    int x0 = ox + g->ox, y0 = oy + g->oy, x1 = x0 + g->w, y1 = y0 + g->h;
     int i0 = x0 < 0 ? -x0 : 0, j0 = y0 < 0 ? -y0 : 0;
     int i1 = x1 > FIG_W ? g->w - (x1 - FIG_W) : g->w, j1 = y1 > FIG_H ? g->h - (y1 - FIG_H) : g->h;
     int fx0, fy0, fx1, fy1;
@@ -271,7 +207,7 @@ static const char *fit(const fig_curved_style_t *st, const metrics_t *m, const c
 void fig_curved_draw(const fig_curved_style_t *st, const char *text, fig_color_t c, float a)
 {
     init();
-    if (!slots || !text || !*text || a <= 0) return;
+    if (!text || !*text || a <= 0) return;
     const float v[13] = { st->font, st->px, st->side, st->cx, st->cy, st->radius, st->angle, st->max_sweep, st->spacing, c.r, c.g, c.b, a };
 #if GFX_SCALED
     // reference px → the panel: every length of the style at its scale (the angles stay)

@@ -129,9 +129,9 @@ Two things keep this from being a frame's speed-up as it stands:
 - **Not the engine's: the top bar's label blinking with letters missing** (a person's report on the watch, 2026-12-23;
   the simulator's label is the same in every frame). Curved text rasterises each glyph with stb_truetype on text.c's
   88 KB scratch, and nothing reset the scratch for it: once full, every outline and edge list came from the heap, which
-  the watch shares with the installed apps, and a glyph that got no memory was kept blank (code). Now the scratch is
-  emptied before each glyph, and a glyph without a picture is tried again after the other glyphs go, and not kept
-  (`ui/curved_text.c`; `sys-test`). Not confirmed on a watch.
+  the watch shares with the installed apps, and a glyph that got no memory was kept blank (code). The icons did the same
+  (`ui/icons.c`), and a still screen kept the hole. Now curved glyphs and icons live in text.c's glyph cache and are
+  made on its scratch, both taken once at start, so a full heap can't blank them (`sys-test`). Not confirmed on a watch.
 - **Its guard.** It is on at boot without having been measured in real frames. The setting `de.try` counts the boots
   that used the engine and did not stay up 5 minutes; after two it stays off until the console's `de on`. Off in safe
   mode. What the guard doesn't catch: text drawn wrong without a crash.
@@ -288,7 +288,9 @@ Nothing here was measured apart from the first line; the console's `mem` gives t
   The stock then had 1,598 KB free, 1,089 at its lowest since boot (`diag`, watch). At 0 the watch resets.
 - The largest users, by the code: two whole RGB888 frames, 651 KB each (core/gfx.c, `fbs`); a screen's picture for
   transitions drawn in software, 651 KB, allocated at the first one; the text layers' cache, up to 256 KB (`TEXT_LAYER_BUDGET`); an
-  installed app's memory, up to 256 KB each; the glyph cache (its size wasn't looked up).
+  installed app's memory, up to 256 KB each; the glyph cache, 384 KB of pictures, a 48 KB
+  table and an 88 KB scratch, for text, curved text and icons (core/text.c). Until 2026-12-27 the last two were blocks
+  of their own on the heap, up to 120 KB and 60 KB in the host's scenarios, and the table had a spare of 48 KB.
 - The first thing to check: the stock's surface has two buffers of its own. If figOS draws into its own frames and
   copies, one or both of them (0.65 to 1.3 MB) could go.
 - Smaller: free the transition's picture after the transition (an allocation of 651 KB a transition); smaller text
