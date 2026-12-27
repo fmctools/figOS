@@ -1,0 +1,1 @@
+{ "id": "sleep", "name": "Sleep", "symbol": "SLEEP_APP", "seed": "0x8858F8", "needs": ["health"] }

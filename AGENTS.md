@@ -647,7 +647,7 @@ fig_vibrate(40, 0.5f);                    // one buzz (≤ 2 s); a pattern is th
   user saying so. Settings › Apps › the app shows each answer with its switch; a revoked one stops the sensor.
 - A reading comes about once a second; bpm 0 is "none yet or off the wrist". Each read is cheap (cached a second).
 - Weather `code`s are the phone app's own (1…26), not mapped yet: an icon of your own or nothing, never as text. Sleep
-  stages are `kind` 0…3, not yet named. Steps, their goal,
+  stages are `kind` 0 awake, 1 REM, 2 light, 3 deep; a higher one is a gap between two parts of the night. Steps, their goal,
   metres, minutes of exercise and stand hours with their goals, and each by hour are there too (`d.steps`, `d.steps_h[h]`,
   `d.active_min`, `d.stand`, `d.stand_goal`), not yet for installed apps.
 - Installed apps, from figOS of 2026-12-28 on, record too: `mic_start`, `mic_stop` (was there speech), `mic_level` and
@@ -659,6 +659,8 @@ fig_vibrate(40, 0.5f);                    // one buzz (≤ 2 s); a pattern is th
 - Scenarios, the simulator and a board on a desk play them with the console's `watch` (`console watch …` in a
   scenario): `watch hr 72|off-wrist|off`, `watch gps LAT LON [ALT]|nofix|off`, `watch health KCAL GOAL LO HI [STEPS GOAL [MINUTES GOAL STAND GOAL]]|off`,
   `watch measure VALUE|fail|off-wrist|off` (with `watch health`: a measurement's answer, 3 s after it starts),
+  `watch sleep START_MIN KIND:MIN,KIND:MIN,… [NIGHTS_AGO]|off` (after `watch health`: the last night, asleep from that minute
+  of the local day, its stages by kind: `watch sleep 1395 2:30,3:45,1:20,0:5`),
   `watch phone on|off`, `watch media playing|paused TITLE|ARTIST|off`, `watch weather TEMP CODE CITY|off`,
   `watch vibrate on|off`. Played, a part exists for `fig_has` on any profile; `bin/figos sim --profile
   cmf-watch-pro-2` is the watch itself. An installed app's permission dialog comes on
