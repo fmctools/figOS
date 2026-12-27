@@ -15,9 +15,13 @@ expect no-text 17% left
 console lock
 wait 1
 battery 9
-wait 58
+wait 62
+# (the screen is on again: with it off this swipe would only wake it)
+swipe right
+wait 1
 expect text 9% left
-wait 8
+home
+wait 1
 battery 4 charging
 wait 300
 expect no-text 4% left
