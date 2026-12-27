@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+<!-- figOS player, flat, every panel: a beamed pair of notes -->
+<circle id="disc" cx="96" cy="96" r="96" fill="#17452F"/>
+<path fill="#A6E8BF" d="M 66 58 Q 66 51 73 49.5 L 133 38 Q 143 36 143 46 L 143 122 L 127 122 L 127 73 L 82 82 L 82 138 L 66 138 Z"/>
+<ellipse fill="#A6E8BF" cx="61" cy="137" rx="21" ry="18"/>
+<ellipse fill="#A6E8BF" cx="122" cy="122" rx="21" ry="18"/>
+</svg>

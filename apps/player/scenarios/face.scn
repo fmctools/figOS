@@ -1,0 +1,16 @@
+# Player in the launcher and as an app shortcut on the face
+console watch media playing Song Two|The Artist
+set fc.md.l player.app
+face md
+face reload
+wait 1
+shot 01-shortcut
+press bottom
+wait 1.5
+shot 02-launcher
+home
+wait 1
+tap 233 306
+wait 1
+expect screen player
+expect text Song Two
