@@ -78,7 +78,7 @@ static watch_t *W;                       // PSRAM (statics are internal RAM)
 uint32_t fig__watch_injected(void) { return W ? W->inj.hw : 0; }
 static bool played(uint32_t hw) { return W && (W->inj.hw & hw); }
 
-// ----- a sensor held per app, on while one of them is allowed it and the screen is on -----
+// ----- a sensor held per app, on while one of them is allowed it and the screen is on (or its activity runs) -----
 static int hold_add(hold_t *h, const fig_app_t *app, uint32_t hw, fig_perm_kind_t kind)
 {
     if (!W || !app) return FIG_ERR_ARG;
@@ -104,7 +104,8 @@ static bool held(const hold_t *h, const fig_app_t *app, fig_perm_kind_t kind)
     for (int i = 0; W && app && i < HOLDS; i++) if (h->app[i] == app) return fig_permission(app, kind) == FIG_PERM_ALLOWED;
     return false;
 }
-// whether it should be on now; a hold the user refused (or revoked in Settings) is dropped
+// whether it should be on now: with the screen off only for an app with an ongoing activity (a workout: the chip on the
+// face says it runs); a hold the user refused (or revoked in Settings) is dropped
 static bool hold_want(hold_t *h, fig_perm_kind_t kind)
 {
     bool want = false;
@@ -112,9 +113,13 @@ static bool hold_want(hold_t *h, fig_perm_kind_t kind)
         if (!h->app[i]) continue;
         fig_perm_t p = fig_permission(h->app[i], kind);
         if (p == FIG_PERM_DENIED) h->app[i] = NULL;
-        else if (p == FIG_PERM_ALLOWED) want = true;
+        else if (p == FIG_PERM_ALLOWED && !want) {
+            bool running = !W->screenOff;
+            if (!running) fig_ongoing_progress(h->app[i], &running);
+            want = running;
+        }
     }
-    return want && !W->screenOff;
+    return want;
 }
 
 // ----- heart rate -----

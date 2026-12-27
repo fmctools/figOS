@@ -10,7 +10,8 @@
 //   step:    fig_hr_t h; if (fig_hr_get(&APP, &h) && h.bpm) … h.bpm …
 //   on_lock / leaving: fig_hr_stop(&APP);             // the sensor's LED costs battery: stop it when unseen
 //
-// The sensor measures while some app has it started and the screen is on (as the IMU: with the screen off it pauses).
+// The sensor measures while some app has it started and the screen is on (with the screen off only
+// while that app has an ongoing activity, fig_ongoing_start: a workout goes on, a page left open doesn't).
 // A reading comes about once a second; bpm 0 means none yet (it takes a few seconds) or the watch is off the wrist.
 // Scenarios and the board's console play it: `console watch hr 72`, `console watch hr off-wrist`, `console watch hr off`.
 #pragma once

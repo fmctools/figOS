@@ -1594,6 +1594,13 @@ const int16_t *audio_rec_stop(size_t *n)
     *n = recN;
     return rec;
 }
+const int16_t *audio_rec_peek(size_t *n)
+{
+    if (rec && !recOn) recEnd = wp2_millis();        // still read: kept REC_KEEP_MS from here
+    // (whether it's one channel or two is known after a second: until then the samples may still be halved)
+    *n = !rec || (recOn && recStereo < 0) ? 0 : recN;
+    return rec;
+}
 bool audio_recording(void) { return recOn; }
 void audio_play(const int16_t *s, size_t n)
 {

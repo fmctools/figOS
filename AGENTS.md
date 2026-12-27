@@ -620,7 +620,7 @@ FIG_HW_PHONE | FIG_HW_VIBRATE)` and leave out what isn't there. One OS file serv
 board reads them (`board_hr_*`, `board_gps_*`, `board_health`, `board_media*`, `board_weather`, `board_vibrate`).
 
 ```c
-// heart rate: held per app, on while the screen is on (as the IMU); an installed app is asked for FIG_PERM_HEALTH the first time
+// heart rate: held per app, on while the screen is on (off: only while the app has an ongoing activity, a workout); an installed app is asked for FIG_PERM_HEALTH the first time
 fig_hr_start(&APP);                       // in enter; FIG_OK: on, or asking the user (it starts once allowed)
 fig_hr_t h; if (fig_hr_get(&APP, &h) && h.bpm) … h.bpm, h.worn …
 fig_hr_stop(&APP);                        // leaving, on_lock: the sensor's LED costs battery
@@ -648,6 +648,8 @@ fig_vibrate(40, 0.5f);                    // one buzz (≤ 2 s); a pattern is th
   stages are `kind` 0…3, not yet named. Steps, their goal,
   metres, minutes of exercise and stand hours with their goals, and each by hour are there too (`d.steps`, `d.steps_h[h]`,
   `d.active_min`, `d.stand`, `d.stand_goal`), not yet for installed apps.
+- Installed apps, from figOS of 2026-12-28 on, record too: `mic_start`, `mic_stop` (was there speech), `mic_level` and
+  `mic_read` (the samples, 16 kHz mono, while it runs or just after): `tools/wasm/figos_app.h`.
 - Installed apps: the same as imports (`hr_start`, `hr_bpm`, `gps_get`, `health_today`, `media_*`, `weather_*`,
   `vibrate`: `tools/wasm/figos_app.h`), and, from figOS of 2026-12-22 on, its menu in the top bar (`top_bar`, `menu_row`), the
   crown (`rotary()`), sounds and the alarm, notifications, a value and a chip on the faces, left-to-right swipes and the
