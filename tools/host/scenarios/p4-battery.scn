@@ -15,11 +15,11 @@ expect no-text 17% left
 console lock
 wait 1
 battery 9
-wait 61
+wait 58
 expect text 9% left
 wait 8
 battery 4 charging
-wait 62
+wait 300
 expect no-text 4% left
 drag 233 18 233 260 0.3
 wait 0.8

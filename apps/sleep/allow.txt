@@ -1,0 +1,2 @@
+# What figos check finds in Sleep that is a design call: check | screen | label  # why
+smooth | sleep | *  # paging draws two pages in one frame, 14.9 fps over 8 frames, 18 of 443 frames slow (cost model only, cmf-watch-pro-2), as Activity's pages do
