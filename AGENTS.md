@@ -186,7 +186,9 @@ Reference apps:
   on the Timer page. Custom, the last circle, is the dot dial. The user lets go on a length, and the timer runs for that length.
   The Alarm page sets the alarm on the twin wheels, with its repeat in the status line. A tap on that line opens the top
   bar's blind from a hidden capsule, so TimeText stays centred. The app sets `fig_wake_at` for whichever comes first,
-  and has two complication providers and a tile.
+  and has two complication providers and a tile. An alarm (up to four, the blind's Alarms) and a timer's end turn the
+  screen on with `fig_screen_wake()`, also under Do not disturb, and ring on a page of their own: Stop, and Snooze or
+  +1 min. What runs is kept by the wall clock, so it outlives a restart.
 - The template, `tools/figos/template/__name__.c`, has two screens, a list, dialogs, springs and a notification.
 - The apps in this table:
 
@@ -791,7 +793,9 @@ interrupts, Wi-Fi is in modem sleep, and a button, a touch or an event (Link, th
 `on_frame` doesn't run then, unless you have an ongoing activity (once a second) or asked for a time:
 `fig_wake_at(&APP, t)` (fig_now seconds: a timer's end, an alarm's next ring; one per app, a later call replaces it, it's
 used up when on_frame runs at or after it; `apps/timer`, `apps/pomodoro`). `on_lock` still comes first: stop what
-mustn't go on unseen. Link's and the HTTPS client's callbacks still run while it's off. Never poll in a loop of your own.
+mustn't go on unseen. To show something at that time, `fig_screen_wake()` first (the screen on, its timer from now), then
+push the page: for what the user asked to be told at that moment (an alarm, a timer's end), nothing else; a notification
+wakes the screen by itself. Link's and the HTTPS client's callbacks still run while it's off. Never poll in a loop of your own.
 
 **The screen goes off by itself**: after the user's Settings › Display › Screen off after (10 s, 15 s by
 default as on Wear, 30 s, 1 min, 5 min) with no touch or press, dimming to 40 % for its last 3 s (a touch puts it
@@ -799,6 +803,7 @@ back), then locking as two bottom presses do. Not while a finger is down, a butt
 reply plays or the gesture tour shows. When your app needs the screen to stay on, say so every frame with the
 condition: `fig_screen_keep_on(&APP, measuring)`; it counts only while one of your screens is on top, and the OS turns
 the screen off anyway 10 minutes after the last touch or press (logged). The lint fails a constant `true`. The
+OS itself says "Battery low" at 20, 10 and 5 %: an app needn't. The
 reference apps: Level while measuring, Tilt Maze while its game shows, Notes while a note is open, recording or
 dictating, Timer for its last 10 s, Pomodoro for its last 10 s and while it rings, the Controller while its deck shows.
 Scenarios run with the timer off unless they pick a length (`tools/host/scenarios/p4-screen-off.scn`).

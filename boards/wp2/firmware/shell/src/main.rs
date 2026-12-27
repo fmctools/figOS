@@ -45,6 +45,8 @@ const KEY: u32 = 0xD;
 const SUSPEND: u32 = 0x82;
 const WAKE: u32 = 0x83;
 const REFUSE: i32 = -2;
+// the stub's own: data is its entry for the stock's deep-sleep scheduler (stub/src/main.rs, WAKER)
+const WAKER_MSG: u32 = 0xF160;
 // a key this soon after WAKE is the one that woke the panel
 const WAKE_KEY_MS: u32 = 1500;
 // a shell-only event kind (wp2_core::events has 1…13): a palm covered the glass, figOS locks
@@ -107,6 +109,8 @@ static MOVE_QUEUED: AtomicBool = AtomicBool::new(false);
 static TOUCH_NO: AtomicU32 = AtomicU32::new(0);
 static KEEP_ON: AtomicBool = AtomicBool::new(false);
 static WAKE_HELD: AtomicBool = AtomicBool::new(false);
+// the stub's scheduler entry (WAKER_MSG), 0: a stub without one
+static WAKER: AtomicU32 = AtomicU32::new(0);
 // UI thread: figOS was started (or failed to: once)
 static STARTED: AtomicBool = AtomicBool::new(false);
 static RUNNING: AtomicBool = AtomicBool::new(false);
@@ -209,6 +213,10 @@ pub extern "C" fn figos_view(view_id: u32, msg: u32, data: *mut c_void) -> i32 {
         surface::FRAME_READY_MSG => {
             pause_tick();
             surface::on_message();
+            0
+        }
+        WAKER_MSG => {
+            WAKER.store(data as u32, Ordering::Relaxed);
             0
         }
         DELETE => {
@@ -564,6 +572,30 @@ extern "C" fn wp2_millis() -> u32 {
     millis()
 }
 
+// The stock's PMU clock, ms in 125 ms steps: it runs in deep sleep (0x100E5B58, cmf-watch-sdk docs/recon.md, "Period
+// tasks"). It keeps its sum in RAM without a lock, and the stock's scheduler calls it too: no interrupt in between
+#[unsafe(no_mangle)]
+extern "C" fn wp2_clock() -> u64 {
+    let primask: u32;
+    unsafe { core::arch::asm!("mrs {}, PRIMASK", "cpsid i", out(reg) primask) };
+    let ms = stock!(0x100E_5B59, fn() -> u64)();
+    unsafe { core::arch::asm!("msr PRIMASK, {}", in(reg) primask) };
+    ms
+}
+
+// The watch awake with its panel lit in ms, through deep sleep and figOS's own end (the stub's WAKER); 0: not any more,
+// and what a wake lit is let go
+#[unsafe(no_mangle)]
+extern "C" fn wp2_wake_in(ms: u32) {
+    let ops = WAKER.load(Ordering::Relaxed);
+    if ops == 0 {
+        return;
+    }
+    let at = if ms == 0 { 0 } else { ((wp2_clock() as u32).wrapping_add(ms) & !1).max(2) };
+    stock!(0x101B_9F09, fn(u32, u32, u32) -> i32)(ops, at, 0);
+    stock!(WAKE_UNLOCK, fn(u32))(0xF3);
+}
+
 // figOS's thread asleep for ms (the stock's threads run meanwhile); from any context of figOS's, its scheduler's too
 #[unsafe(no_mangle)]
 extern "C" fn wp2_sleep(ms: u32) {
@@ -598,7 +630,9 @@ extern "C" fn wp2_event(timeout_ms: u32, out: &mut Event) -> bool {
         if spent >= timeout_ms {
             return false;
         }
-        sleep((timeout_ms - spent).min(5)); // (5 ms for 1 asked made every frame's wait longer)
+        // (5 ms for 1 asked made every frame's wait longer). Paused, nothing but the RESUME is waited for: fewer wake-ups
+        // with the screen off. ponytail: the panel's first frame up to 15 ms later; a k_wakeup from pause_tick has none
+        sleep((timeout_ms - spent).min(if event_paused() { 20 } else { 5 }));
     }
 }
 

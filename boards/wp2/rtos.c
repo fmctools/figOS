@@ -67,6 +67,18 @@ static void task_start(void)
     vTaskDelete(NULL);
 }
 
+// The stock's tick stands still in deep sleep (cmf-watch-sdk docs/recon.md, "Why only with heart rate"); its PMU's clock
+// (8 Hz) goes on. What the tick missed is added here, so a timer that ran through the night is over in the morning.
+int64_t wp2_slept_ms;
+void wp2_clock_sync(void)
+{
+    static bool started;
+    static int64_t base;                                            // the clock ahead of the tick
+    int64_t d = (int64_t)(wp2_clock() - (uint64_t)wp2_millis());
+    if (!started || d < base) { started = true; base = d; }         // (the tick a little fast: no time to add)
+    else if (d - base > 400) { wp2_slept_ms += d - base; base = d; }
+}
+
 int64_t esp_timer_get_time(void)
 {
     // ponytail: wp2_millis wraps after 49 days; figOS's times are deltas, a wrap is one odd frame
@@ -75,7 +87,7 @@ int64_t esp_timer_get_time(void)
     uint32_t now = wp2_millis();
     if (now < prev) hi += 1LL << 32;
     prev = now;
-    return (hi + now) * 1000;
+    return (hi + now + wp2_slept_ms) * 1000;
 }
 
 TickType_t xTaskGetTickCount(void) { return (TickType_t)(esp_timer_get_time() / 1000); }

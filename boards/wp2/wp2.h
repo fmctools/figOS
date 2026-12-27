@@ -12,6 +12,12 @@ enum { WP2_TOUCH_DOWN = 1, WP2_TOUCH_UP = 2, WP2_CROWN = 3, WP2_BUTTON = 4, WP2_
 struct wp2_event { uint8_t kind, pad; int16_t x, y, delta; };
 
 uint32_t wp2_millis(void);
+// ms on the stock's PMU clock, 125 ms steps: it runs in deep sleep, where wp2_millis stands still
+uint64_t wp2_clock(void);
+void wp2_clock_sync(void);           // rtos.c: what deep sleep took from the tick, given back to esp_timer_get_time
+// the watch awake and its panel lit in ms from now, out of deep sleep too (0: not any more). The stub keeps it: figOS's
+// view may be gone by then, it starts again with the panel
+void wp2_wake_in(uint32_t ms);
 // figOS's thread asleep for ms, the stock's threads running (console output waiting for the BLE outbox)
 void wp2_sleep(uint32_t ms);
 // waits up to timeout_ms for the next input event; false on a timeout

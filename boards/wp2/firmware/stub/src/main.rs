@@ -153,6 +153,49 @@ extern "C" fn refuse(_view_id: u32, msg: u32, _data: *mut c_void) -> i32 {
     REFUSE
 }
 
+// ----- the watch awake at a time figOS asks for (an alarm), out of deep sleep too: one entry of the stock's own scheduler
+// for work in deep sleep (cmf-watch-sdk docs/recon.md, "Period tasks", stub 45), whose hardware alarm it sets. Here and
+// not in the image: the stock may delete the face's view while the watch sleeps, and the image with it; the panel's
+// wake then brings the view, and figOS, back. The image gets the table at PRELOAD (WAKER_MSG) and registers it with the
+// time in the entry's first word (ms on the stock's clock, bit 0 clear; 0: none): the stub has no writable statics.
+// Due: the panel's full wake lock for LIGHT_MS (the time then has bit 0 set), or until figOS lets it go.
+const WAKER_MSG: u32 = 0xF160;
+const LIGHT_LOCK: u32 = 0xF3; // free: the stock's locks are view ids and 0x113, 0x11F…; the App Loader isn't here
+const LIGHT_MS: u32 = 10_000;
+const WAKE_LOCK: usize = 0x101B_59A8;
+const WAKE_UNLOCK: usize = 0x100C_1858;
+
+#[repr(C)]
+struct Waker {
+    process: extern "C" fn(u32, u32, *mut u32),
+    check: extern "C" fn(u32, u32, *mut u32) -> bool,
+    timeout: extern "C" fn(u32, u32, *mut u32) -> i32,
+}
+static WAKER: Waker = Waker { process: waker_run, check: waker_due, timeout: waker_next };
+
+extern "C" fn waker_due(now: u32, _: u32, at: *mut u32) -> bool {
+    let at = unsafe { at.read_volatile() };
+    at != 0 && now.wrapping_sub(at) as i32 >= 0
+}
+
+extern "C" fn waker_next(now: u32, _: u32, at: *mut u32) -> i32 {
+    match unsafe { at.read_volatile() } {
+        0 => -1,
+        at => (at.wrapping_sub(now) as i32).max(0),
+    }
+}
+
+// the stock's work queue; it also runs right after the registration
+extern "C" fn waker_run(now: u32, hi: u32, at: *mut u32) {
+    if !waker_due(now, hi, at) {
+        return;
+    }
+    let on = unsafe { at.read_volatile() } & 1 == 0;
+    unsafe { at.write_volatile(if on { now.wrapping_add(LIGHT_MS) | 1 } else { 0 }) };
+    let f: extern "C" fn(u32) = unsafe { core::mem::transmute((if on { WAKE_LOCK } else { WAKE_UNLOCK }) | 1) };
+    f(LIGHT_LOCK);
+}
+
 fn lock(on: bool) {
     let f: extern "C" fn() = unsafe { core::mem::transmute((if on { GESTURE_LOCK } else { GESTURE_UNLOCK }) | 1) };
     f();
@@ -273,6 +316,9 @@ extern "C" fn face(view_id: u32, msg: u32, data: *mut c_void) -> i32 {
         release(ram);
         ram.loader_state = 3;
         return stock_clock(view_id, data);
+    }
+    if msg == PRELOAD {
+        shell(ram)(view_id, WAKER_MSG, &raw const WAKER as *mut c_void);
     }
     if msg == DELETE {
         release(ram);

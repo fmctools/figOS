@@ -143,9 +143,11 @@ tap 233 200
 wait 1.2
 console alarm ring
 wait 0.5
+expect screen ringing
 shot 27-alarm-ringing
-tap 233 233
-wait 0.6
+tap 233 420
+wait 1.0
+expect screen timer
 shot 28-alarm-stopped
 drag 80 240 380 240 0.25
 wait 1.0

@@ -441,7 +441,7 @@ static const char *const AB[][2] = {
     { "Diagnostics", "" },
 };
 static char appsLine[16], screenLine[48], *diagLine;
-#define DIAG_MAX 400
+#define DIAG_MAX 520
 __attribute__((weak)) bool board_diag(char *out, int n) { (void)out; (void)n; return false; }
 /// Row i's value (the board's own: board.h)
 static const char *about_value(int i)

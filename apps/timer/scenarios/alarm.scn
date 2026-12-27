@@ -1,0 +1,103 @@
+# Ringing: with the screen off and under Do not disturb the screen comes on with the page that says so; Snooze rings
+# again 9 minutes later, a timer's end offers one more minute; nobody answering: three snoozes, then a missed alarm.
+# Up to four alarms from the repeat's blind.
+drag 233 18 233 260 0.3
+wait 0.8
+tap 361 272
+wait 0.6
+expect setting dnd 1
+press top
+wait 0.8
+frames 2
+console alarm 07:30 off
+frames 3
+# the timer's end with the screen off
+console timer 5 run
+frames 2
+console lock
+wait 1
+wait 5.5
+expect screen ringing
+expect text Time's up
+shot 01-timer-over
+# one more minute (the ring round the timer: 60 s)
+tap 233 302
+wait 1
+expect no-text +1 min
+console timer 3 run
+frames 2
+console lock
+wait 4
+expect screen ringing
+tap 233 420
+wait 1
+expect no-text Time's up
+# an alarm; the snooze from its button, then the top button, with the screen off each time
+console alarm ring
+wait 0.5
+expect screen ringing
+expect text Alarm
+shot 02-alarm
+tap 233 302
+wait 0.5
+console alarm skip
+frames 2
+console lock
+wait 3
+expect screen ringing
+press top
+wait 1
+expect no-text Snooze
+console alarm skip
+wait 3
+expect screen ringing
+# nobody there: it snoozes by itself three times, then it's missed
+console alarm skip
+wait 1
+expect no-text Snooze
+console alarm skip
+wait 3
+expect screen ringing
+console alarm skip
+wait 1
+console alarm skip
+wait 3
+expect screen ringing
+console alarm skip
+wait 1
+console alarm skip
+wait 3
+expect screen ringing
+console alarm skip
+wait 1
+expect no-text Snooze
+home
+wait 1
+swipe right
+wait 1
+expect text Missed alarm
+shot 03-missed
+home
+wait 1
+# its minute passed while the watch restarted: it rings two minutes late, and only once
+console alarm late
+wait 0.5
+expect screen ringing
+tap 233 420
+wait 1
+console alarm late
+wait 0.5
+expect no-text Snooze
+console alarm 07:30 off
+frames 3
+# more alarms from the repeat's blind: one added, the first one shown again, deleted
+open timer
+wait 1.2
+console timer page 2
+wait 0.5
+tap 233 420
+wait 1
+swipe up
+wait 1
+shot 04-blind
+expect target Alarms
