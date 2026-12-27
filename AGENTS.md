@@ -205,6 +205,8 @@ Reference apps:
 | `apps/orbit` | a game for a dial and a tap: a paddle turned round the rim by the knob (`.rotary`, `fig_rotary_raw`); without a knob and with an IMU the board is the dial (the paddle fixed at the bottom, the playfield turned by gravity's angle and the gyro); else a finger dragged round the rim, a tap to slow time, the balls as the screen's moving part (`.draw_moving`: only their boxes sent), an attract mode that plays itself before a round, the paddle on the LEDs as an arc of light (`fig_leds_arc`), a gem's pulse and a lost ball's red one (`fig_leds_flash`) |
 | `apps/heart` | the live heart rate (`fig_hr_*`), held only while its screen shows; the day's range by hour; health data turned off in Settings as a state; the last reading as a complication (`hr_last`, the sensor off) in its app shortcut's place (`heart.app`) |
 | `apps/activity` | the day's records (`fig_health_today`): the rings (calories, exercise, stand, as the stock's) and a page each for Steps, Calories, Exercise and Stand, its goal's gauge round the rim and the day by hour; the knob pages; steps, distance and calories as complications, each opening its page |
+| `apps/sleep` | the last night's record (`fig_health_sleep`): the time asleep toward its goal, the stages as a chart and as bars, the last seven nights kept in the store (the system keeps one); a scenario plays a night (`watch sleep`); as a complication |
+| `apps/workout` | a workout with `fig_hr_*` and `fig_gps_*` held through an ongoing activity, so it goes on with the screen off; time by the wall clock; a checkpoint a minute in the store, so a restart brings it back paused; End only while paused, and it asks; a history; heart rate zones |
 | `apps/stress`, `apps/oxygen` | a measurement the user starts (`fig_measure_*`): an EdgeButton that is Measure or Stop, the loading indicator while it runs, off the wrist and no answer as their own words, stopped when the screen goes; the last value and the day by hour (`stress_last`, `spo2_last`), and as a complication |
 | `apps/weather` | the HTTPS client and the place: a JSON API, refresh and backoff, stale data shown as "--" (`valid_until`), a scenario that plays the network (`http reply`), a tile, a complication; one reading and a forecast row (calm, no ring); the top bar: the place as its one button, no clock; its blind: the places, then Settings (a switch, an action, a fact) |
 
@@ -655,7 +657,7 @@ fig_vibrate(40, 0.5f);                    // one buzz (≤ 2 s); a pattern is th
 - Installed apps: the same as imports (`hr_start`, `hr_bpm`, `gps_get`, `health_today`, `media_*`, `weather_*`,
   `vibrate`: `tools/wasm/figos_app.h`), and, from figOS of 2026-12-22 on, its menu in the top bar (`top_bar`, `menu_row`), the
   crown (`rotary()`), sounds and the alarm, notifications, a value and a chip on the faces, left-to-right swipes and the
-  tilt. `wasm-apps/` has 2048, Orbit, Tilt Maze, Pomodoro and Calendar (`agenda`), the watch's store apps, written with them (`util.h`).
+  tilt. `wasm-apps/` has 2048, Orbit, Tilt Maze, Pomodoro, Calendar (`agenda`), Weather (`forecast`) and Notes (`voicenotes`), the watch's store apps, written with them (`util.h`).
 - Scenarios, the simulator and a board on a desk play them with the console's `watch` (`console watch …` in a
   scenario): `watch hr 72|off-wrist|off`, `watch gps LAT LON [ALT]|nofix|off`, `watch health KCAL GOAL LO HI [STEPS GOAL [MINUTES GOAL STAND GOAL]]|off`,
   `watch measure VALUE|fail|off-wrist|off` (with `watch health`: a measurement's answer, 3 s after it starts),
