@@ -34,12 +34,14 @@ shot idle-15s-off
 tap 233 233
 wait 0.6
 shot woke-on-face
-# the Timer keeps it on for its last 10 s: 12 s left, nothing touched; 16 s later (past the 15) it's still on, and
-# 15 s after the timer ended it goes off
+# the Timer keeps it on for its last 10 s: 12 s left, nothing touched; 16 s later (past the 15) it's still on and
+# rings; 15 s after Stop it goes off
 open timer
 wait 0.8
 console timer 20 12 run
 wait 16.0
+expect screen ringing
 shot timer-kept-on
-wait 12.0
+tap 233 420
+wait 16.0
 shot timer-then-off
