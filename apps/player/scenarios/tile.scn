@@ -1,0 +1,45 @@
+# Player's tile, in the standard layout: no phone; a track; next and previous, pause and play on its button; long names;
+# a hold lists the apps; a tap beside the buttons opens the app
+console watch phone off
+wait 1.5
+swipe left
+wait 1
+expect text No phone
+shot 01-no-phone
+console watch phone on
+wait 1.5
+expect text Nothing playing
+console watch media playing Song Two|The Artist
+wait 1.5
+expect text Song Two
+expect target EdgeButton
+expect text The Artist
+shot 02-playing
+tap 299 285
+frames 2
+shot 03-next
+wait 0.5
+tap 167 285
+wait 0.5
+tap 233 410
+wait 1.5
+expect screen face
+shot 04-paused
+tap 233 410
+wait 1.5
+console watch media playing Симфония № 5 до минор, соч. 67: I. Allegro con brio|Людвиг ван Бетховен, Берлинский филармонический оркестр
+wait 1.5
+shot 05-long
+hold 233 160 0.8
+wait 1
+expect screen tile app
+expect text Player
+shot 06-pick
+tap 233 200
+wait 1.5
+expect screen face
+expect setting tile.0 player
+tap 233 160
+wait 1.2
+expect screen player
+shot 07-opened

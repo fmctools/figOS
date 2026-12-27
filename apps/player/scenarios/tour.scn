@@ -1,0 +1,61 @@
+# Player: no phone; nothing playing; a track; play, pause, skip, the volume (buttons and crown); long and missing names;
+# the phone goes
+console watch phone off
+open player
+wait 1
+expect screen player
+expect text No phone
+shot 01-no-phone
+console watch phone on
+wait 1.5
+expect text Nothing playing
+tap 233 240
+shot 02-nothing
+console watch media playing Song Two|The Artist
+wait 1.5
+expect text Song Two
+expect text The Artist
+shot 03-playing
+down 233 240
+wait 0.2
+shot 04-held
+up
+film pause 10
+wait 0.6
+shot 05-paused
+# the phone's answer: paused, until it's told to play
+console watch media paused Song Two|The Artist
+tap 233 240
+wait 1.5
+expect text Song Two
+shot 06-playing-again
+tap 95 240
+wait 0.3
+tap 371 240
+wait 0.3
+tap 181 362
+wait 0.3
+tap 285 362
+wait 0.3
+knob +1
+frames 2
+shot 07-crown
+knob -3 0.5
+wait 1.5
+expect still
+console watch media playing Симфония № 5 до минор, соч. 67: I. Allegro con brio|Людвиг ван Бетховен, Берлинский филармонический оркестр
+wait 1.5
+shot 08-long
+console watch media paused |
+wait 1.5
+expect text Paused
+shot 09-no-names
+console watch media off
+wait 1.5
+expect text Nothing playing
+console watch phone off
+wait 1.5
+expect text No phone
+swipe back
+wait 1
+expect screen face

@@ -1,0 +1,1 @@
+{ "id": "player", "name": "Player", "symbol": "PLAYER_APP", "seed": "0x8AD7A7", "needs": ["phone"] }

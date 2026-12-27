@@ -43,6 +43,7 @@ OWN = {
     'activity': ('apps/activity/activity_icon.c', 'ACTIVITY_ICON'),
     'stress': ('apps/stress/stress_icon.c', 'STRESS_ICON'),
     'oxygen': ('apps/oxygen/oxygen_icon.c', 'OXYGEN_ICON'),
+    'player': ('apps/player/player_icon.c', 'PLAYER_ICON'),
     'weather': ('apps/weather/weather_icon.c', 'WEATHER_ICON'),
     'settings': ('components/figos/sys/settings_icon.c', 'FIG_SETTINGS_ICON'),
     'controller': ('apps/controller/controller_icon.c', 'CONTROLLER_ICON'),
