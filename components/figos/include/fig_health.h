@@ -56,9 +56,11 @@ typedef struct {
 } fig_health_day_t;
 
 #define FIG_SLEEP_STAGES 50
-/// The last night's sleep: from start to end (UTC), as stages in order. A stage's `kind` is the system's own, 0…3,
-/// one row each as its sleep chart draws them (top to bottom); which is awake, REM, light and deep isn't known yet
-/// (cmf-watch-sdk docs/recon.md, "Watch 3 Pro faces"), so don't name them.
+/// The last night's sleep: from start to end (UTC), as stages in order. A stage's `kind`: 0 awake, 1 REM, 2 light,
+/// 3 deep (top to bottom, one row each, as the system's sleep chart draws them); any other is a gap between two parts of
+/// the night, out of bed (the system counts it as awake). On the Watch Pro 2 the stock's own records are 1 deep, 2 light,
+/// 3 REM, 4 awake, by the names it logs their sums under (0x100C9A2C; 0x100CAF18), and its getter turns them round with
+/// the table FF 3 2 1 0 (0x10226905, read at 0x100E2BE6). It stays until the next night is recorded: check `end`.
 typedef struct {
     bool valid;                          // false: no sleep recorded
     time_t start, end;
