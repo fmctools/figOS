@@ -69,12 +69,19 @@ static void scratch_free(void *p)
     if (p && !(scratch && (uint8_t *)p >= scratch && (uint8_t *)p < scratch + SCRATCH_BYTES)) heap_caps_free(p);
 }
 
+static void init(void);
+static void glyphs_init(void);
+static bool layers_init(void);
+
 // curved_text.c rasterises with the same stb_truetype: its glyphs start on an empty scratch too. Without this they
 // filled it (nothing of theirs reset it) and then took every outline and edge list from the heap
 void text__scratch_reset(void) { scratch_used = 0; }
+void *text__scratch(size_t n)
+{
+    init();
+    return scratch && scratch_used + n + 7 <= SCRATCH_BYTES ? scratch_alloc(n) : NULL;
+}
 
-static void glyphs_init(void);
-static bool layers_init(void);
 
 static bool ready;
 
@@ -123,6 +130,7 @@ static inline bool invisible(uint32_t cp)
     return cp == 0x200D || (cp >= 0xFE00 && cp <= 0xFE0F) || (cp >= 0x1F3FB && cp <= 0x1F3FF) || (cp >= 0xE0000 && cp <= 0xE007F);
 }
 
+void *text__font(int id) { init(); return &fonts[id].info; }
 static inline font_t *font_of(int id) { return (unsigned)id < TF_COUNT && fonts && fonts[id].ok ? &fonts[id] : NULL; }
 
 static int glyph_index(font_t *f, uint32_t cp)
@@ -183,18 +191,15 @@ static inline const char *end_of(const char *s, int n) { return n < 0 ? s + strl
 // The old cache packed (codepoint, font, size) into 32 bits with 2 bits for the font, so a fifth font aliased the
 // first; glyph indices (not codepoints) also keep the tabular figures and the fallback font apart.
 
-typedef struct {
-    uint64_t key;
-    uint8_t *bm;
-    int16_t w, h, ox, oy;
-    uint8_t half;
-} gslot_t;
+// Curved text and the icons keep their pictures here too (text.h, text__pic): bit 61 or 60 of the key.
+
+typedef text__pic_t gslot_t;
 
 #define GSLOTS 2048                   // a power of two; rebuilt (as a flip) past 3/4 full
 #define GPROBE 32
 #define ARENA_HALF (192 * 1024)
 
-static gslot_t *gtab, *gtab2;         // the table, and a spare for rebuilding it
+static gslot_t *gtab;                 // the table
 static uint8_t *arena[2];
 static size_t arena_used;             // in the newer half
 static int newer, gcount;
@@ -204,10 +209,9 @@ volatile int64_t text_raster_us; volatile int text_raster_n;   // rasterising gl
 static void glyphs_init(void)
 {
     gtab = heap_caps_calloc(GSLOTS, sizeof(gslot_t), PSRAM);
-    gtab2 = heap_caps_calloc(GSLOTS, sizeof(gslot_t), PSRAM);
     arena[0] = heap_caps_malloc(ARENA_HALF, PSRAM);
     arena[1] = heap_caps_malloc(ARENA_HALF, PSRAM);
-    if (!gtab || !gtab2 || !arena[0] || !arena[1]) ESP_LOGE(TAG, "no memory for the glyph cache");
+    if (!gtab || !arena[0] || !arena[1]) ESP_LOGE(TAG, "no memory for the glyph cache");
 }
 
 static inline uint32_t mix(uint64_t k)
@@ -229,16 +233,20 @@ static gslot_t *slot_for(gslot_t *tab, uint64_t key)
 /// Drop the older half: rebuild the table with the newer half's glyphs only, and start filling the older half.
 static void flip(void)
 {
-    memset(gtab2, 0, GSLOTS * sizeof(gslot_t));
-    int n = 0;
-    for (int i = 0; i < GSLOTS; i++) {
-        gslot_t *s = &gtab[i];
-        if (!s->key || s->half != newer) continue;
-        gslot_t *d = slot_for(gtab2, s->key);
-        if (d) { *d = *s; n++; }
+    // the newer half's, set aside in the scratch (past what a glyph being made holds there) and put back into an empty table
+    const size_t was = scratch_used;
+    int n = 0, kept = 0;
+    for (int i = 0; i < GSLOTS; i++) n += gtab[i].key && gtab[i].half == newer;
+    gslot_t *keep = scratch_alloc((size_t)n * sizeof(gslot_t));      // (NULL: no room, and they are all made again)
+    for (int i = 0, k = 0; keep && i < GSLOTS; i++) if (gtab[i].key && gtab[i].half == newer) keep[k++] = gtab[i];
+    memset(gtab, 0, GSLOTS * sizeof(gslot_t));
+    for (int i = 0; keep && i < n; i++) {
+        gslot_t *d = slot_for(gtab, keep[i].key);
+        if (d) { *d = keep[i]; kept++; }
     }
-    gslot_t *t = gtab; gtab = gtab2; gtab2 = t;
-    gcount = n;
+    scratch_free(keep);
+    scratch_used = was;
+    gcount = kept;
     newer ^= 1;
     arena_used = 0;
     st_counts.glyph_flips++;
@@ -257,41 +265,56 @@ static uint8_t *arena_alloc(size_t n, bool may_flip)
     return p;
 }
 
+const text__pic_t *text__pic(uint64_t key)
+{
+    init();
+    if (!gtab || !arena[0] || !arena[1]) return NULL;
+    key |= 1ULL << 63;
+    gslot_t *s = slot_for(gtab, key);
+    if (!s || s->key != key) { st_counts.glyph_misses++; return NULL; }
+    st_counts.glyph_hits++;
+    if (s->half != newer && s->w > 0) {       // in use again: into the newer half, if there's room without a flip
+        size_t n = (size_t)s->w * s->h * (key >> 62 & 1 ? 4 : 1);
+        uint8_t *p = arena_alloc(n, false);
+        if (p) { memcpy(p, s->bm, n); s->bm = p; s->half = newer; }
+    }
+    return s;
+}
+
+const text__pic_t *text__pic_new(uint64_t key, int w, int h, int ox, int oy)
+{
+    init();
+    if (!gtab || !arena[0] || !arena[1]) return NULL;
+    key |= 1ULL << 63;
+    if (gcount >= GSLOTS * 3 / 4) flip();           // the table's getting full: drop the older half's
+    uint8_t *bm = NULL;
+    if (w > 0 && h > 0 && !(bm = arena_alloc((size_t)w * h, true))) return NULL;   // (may flip: the slot is looked up after)
+    gslot_t *s = slot_for(gtab, key);
+    if (!s) { flip(); s = slot_for(gtab, key); }    // a long probe run: rebuild (bm, if any, stays until the next)
+    if (!s) return NULL;
+    if (!s->key) gcount++;
+    int half = bm ? (bm >= arena[1] && bm < arena[1] + ARENA_HALF) : newer;   // the half its bitmap is in
+    *s = (gslot_t){ key, bm, (int16_t)w, (int16_t)h, (int16_t)ox, (int16_t)oy, (uint8_t)half };
+    return s;
+}
+
 /// A glyph's bitmap at this size and quarter-pixel position (w or h 0: nothing to draw). Good until the next call.
 static const gslot_t *glyph(int fid, int gi, int q, int phase)
 {
     static gslot_t none;
     font_t *f = font_of(fid);
     if (!f || !gtab || !arena[0] || !arena[1]) return &none;
-    uint64_t key = 1ULL << 63 | (uint64_t)fid << 32 | (uint64_t)q << 20 | (uint64_t)phase << 16 | (uint32_t)gi;
-    gslot_t *s = slot_for(gtab, key);
-    if (s && s->key == key) {
-        st_counts.glyph_hits++;
-        if (s->half != newer && s->w > 0) {   // in use again: into the newer half, if there's room without a flip
-            size_t n = (size_t)s->w * s->h * (s->key >> 62 & 1 ? 4 : 1);
-            uint8_t *p = arena_alloc(n, false);
-            if (p) { memcpy(p, s->bm, n); s->bm = p; s->half = newer; }
-        }
-        return s;
-    }
-    st_counts.glyph_misses++;
+    uint64_t key = (uint64_t)fid << 32 | (uint64_t)q << 20 | (uint64_t)phase << 16 | (uint32_t)gi;
+    const gslot_t *s = text__pic(key);
+    if (s) return s;
     float sc = em_scale(f, q), sx = phase / 4.0f;
     int x0, y0, x1, y1;
     stbtt_GetGlyphBitmapBoxSubpixel(&f->info, gi, sc, sc, sx, 0, &x0, &y0, &x1, &y1);
     int w = x1 - x0, h = y1 - y0;
-    if (w < 0 || h < 0 || w > 1024 || h > 1024) w = h = 0;
-    if (gcount >= GSLOTS * 3 / 4) flip();           // the table's getting full: drop the older half's glyphs
-    uint8_t *bm = NULL;
-    if (w > 0 && h > 0) {
-        bm = arena_alloc((size_t)w * h, true);        // (may flip: the table is rebuilt, so look the slot up after)
-        if (!bm) w = h = 0;
-    }
-    s = slot_for(gtab, key);
-    if (!s) {
-        flip();                                       // a long probe run: rebuild (bm, if any, stays until the next)
-        s = slot_for(gtab, key);
-        if (!s) return &none;
-    }
+    if (w <= 0 || h <= 0 || (size_t)w * h > ARENA_HALF) w = h = 0;
+    s = text__pic_new(key, w, h, x0, y0);
+    if (!s) return &none;
+    uint8_t *bm = s->bm;
     if (bm) {
         scratch_used = 0;
         int64_t tr0 = esp_timer_get_time();
@@ -305,9 +328,6 @@ static const gslot_t *glyph(int fid, int gi, int q, int phase)
         { extern void host_sem_time(bool); host_sem_time(false); }
 #endif
     }
-    if (!s->key) gcount++;
-    int half = bm ? (bm >= arena[1] && bm < arena[1] + ARENA_HALF) : newer;   // the half its bitmap is in
-    *s = (gslot_t){ key, bm, (int16_t)w, (int16_t)h, (int16_t)x0, (int16_t)y0, (uint8_t)half };
     return s;
 }
 
@@ -317,17 +337,8 @@ static const gslot_t *emoji_glyph(uint32_t cp, int q)
     static gslot_t none;
     if (!emo || !gtab || !arena[0] || !arena[1]) return &none;
     uint64_t key = 1ULL << 63 | 1ULL << 62 | (uint64_t)q << 32 | cp;
-    gslot_t *s = slot_for(gtab, key);
-    if (s && s->key == key) {
-        st_counts.glyph_hits++;
-        if (s->half != newer && s->w > 0) {
-            size_t n = (size_t)s->w * s->h * 4;
-            uint8_t *p = arena_alloc(n, false);
-            if (p) { memcpy(p, s->bm, n); s->bm = p; s->half = newer; }
-        }
-        return s;
-    }
-    st_counts.glyph_misses++;
+    const gslot_t *was = text__pic(key);
+    if (was) return was;
     int S = emo->side, D = emoji_side(q);
     if (S <= 0 || S > 128 || D > 256) return &none;
     scratch_used = 0;
@@ -336,7 +347,7 @@ static const gslot_t *emoji_glyph(uint32_t cp, int q)
     bool got = emo->pixels(cp, src);
     if (gcount >= GSLOTS * 3 / 4) flip();
     uint8_t *bm = got ? arena_alloc((size_t)D * D * 4, true) : NULL;
-    s = slot_for(gtab, key);
+    gslot_t *s = slot_for(gtab, key);
     if (!s) { flip(); s = slot_for(gtab, key); }
     if (!s) { scratch_free(src); return &none; }
     if (bm) {

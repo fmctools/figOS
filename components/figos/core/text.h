@@ -16,8 +16,22 @@ typedef struct {
 void text_stats(text_stats_t *out);
 /// Drops every cached glyph and layer.
 void text_flush(void);
-/// The rasteriser's scratch, emptied: before each glyph rasterised outside text.c (curved_text.c).
+/// A font of text_fonts.h, open: its stbtt_fontinfo.
+void *text__font(int id);
+/// The rasteriser's scratch, emptied: before each glyph rasterised outside text.c (curved_text.c, icons.c).
 void text__scratch_reset(void);
+/// Memory from it until the next reset (never freed); NULL: more than it has left.
+void *text__scratch(size_t n);
+
+/// The glyph cache's memory, taken once at the start, for the other pictures drawn from coverage (curved_text.c, icons.c):
+/// with blocks of their own from the heap they went missing when it was short (the watch's is shared with the apps).
+typedef struct { uint64_t key; uint8_t *bm; int16_t w, h, ox, oy; uint8_t half; } text__pic_t;
+#define TEXT_PIC_CURVED (1ULL << 61)   // a key: one of these and up to 60 bits of the caller's
+#define TEXT_PIC_ICON (1ULL << 60)
+/// The picture kept under key, or NULL. Good until the next call of anything here or of text.
+const text__pic_t *text__pic(uint64_t key);
+/// Room for one that isn't kept: the caller fills bm (w × h bytes, not cleared). NULL: bigger than the cache holds.
+const text__pic_t *text__pic_new(uint64_t key, int w, int h, int ox, int oy);
 /// A layer that isn't a cached text layer, known by a number for the frame's hash in place of all its bytes: the caller
 /// says so before each draw of it, and the number must change whenever its pixels do (an icon: its id and size).
 void text__layer_known(const fig_text_layer_t *l, uint32_t id);

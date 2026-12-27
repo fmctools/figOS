@@ -6,30 +6,28 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "esp_heap_caps.h"
 #include "text.h"
-
-#define SLOTS 24
-
-typedef struct { int16_t id, size; uint32_t tick; fig_text_layer_t l; uint8_t *cov; } slot_t;
-static slot_t *slots;           // PSRAM
-static uint32_t tick;
 
 typedef struct { float x, y0, y1, dxdy; int dir; } edge_t;
 
 static int cmp_f(const void *a, const void *b) { float d = ((const float *)a)[0] - ((const float *)b)[0]; return d < 0 ? -1 : d > 0; }
 
-/// Non-zero coverage of the icon at size px into cov (size × size): 4 sub-rows a row, crossings sorted with their
-/// winding, each span added at quarter-pixel resolution. Once per icon and size, so floats are fine here.
-static void raster(const icon_path_t *ip, int size, uint8_t *cov)
+/// Non-zero coverage of the icon at size px into the glyph cache (size × size): 4 sub-rows a row, crossings sorted with
+/// their winding, each span added at quarter-pixel resolution. Once per icon and size, so floats are fine here. Nothing of
+/// it comes from the heap, which may be full (the watch's): the working memory is the text rasteriser's (22 KB of its 88 for
+/// the icon of the most edges).
+static const text__pic_t *raster(uint64_t key, const icon_path_t *ip, int size)
 {
     const float k = size / (24.0f * 64);
     int ne = 0;
     for (int c = 0; c < ip->n; c++) ne += ip->s[c + 1] - ip->s[c];
-    edge_t *e = malloc(sizeof(edge_t) * (ne + 1));
-    uint16_t *acc = calloc((size_t)size * 4, sizeof(uint16_t));
-    float (*xs)[2] = malloc(sizeof(float[2]) * (ne + 1));
-    if (!e || !acc || !xs) { free(e); free(acc); free(xs); return; }
+    text__scratch_reset();
+    edge_t *e = text__scratch(sizeof(edge_t) * (ne + 1));
+    uint16_t *acc = text__scratch((size_t)size * 4 * sizeof(uint16_t));
+    float (*xs)[2] = text__scratch(sizeof(float[2]) * (ne + 1));
+    const text__pic_t *pic = e && acc && xs ? text__pic_new(key, size, size, 0, 0) : NULL;
+    if (!pic) return NULL;
+    uint8_t *cov = pic->bm;
     int m = 0;
     for (int c = 0; c < ip->n; c++) {
         int a = ip->s[c], b = ip->s[c + 1];
@@ -66,39 +64,25 @@ static void raster(const icon_path_t *ip, int size, uint8_t *cov)
             cov[y * size + x] = (uint8_t)(v >= 16 ? 255 : v * 16);
         }
     }
-    free(e); free(acc); free(xs);
+    return pic;
 }
 
-static const fig_text_layer_t *layer(int id, int size)
-{
-    if (!slots) { slots = heap_caps_calloc(SLOTS, sizeof(slot_t), MALLOC_CAP_SPIRAM); if (!slots) return NULL; }
-    slot_t *old = &slots[0];
-    for (int i = 0; i < SLOTS; i++) {
-        slot_t *s = &slots[i];
-        if (s->cov && s->id == id && s->size == size) { s->tick = ++tick; return &s->l; }
-        if (!s->cov || s->tick < old->tick) old = s;
-        if (!s->cov) { old = s; break; }
-    }
-    if (old->cov) heap_caps_free(old->cov);
-    old->cov = heap_caps_calloc((size_t)size * size, 1, MALLOC_CAP_SPIRAM);
-    if (!old->cov) return NULL;
-    raster(&FIG_ICON_PATHS[id - 1], size, old->cov);
-    old->id = (int16_t)id; old->size = (int16_t)size; old->tick = ++tick;
-    old->l = (fig_text_layer_t){ (int16_t)size, (int16_t)size, 0, 0, (float)size, (float)size, 1, false, old->cov };
-    return &old->l;
-}
-
-/// The icon's layer, known to the frame's hash by its id and size (text.h).
+/// The icon's layer, known to the frame's hash by its id and size (text.h). Good until the next one.
 static const fig_text_layer_t *layer_known(int id, int size)
 {
-    const fig_text_layer_t *l = layer(id, size);
-    if (l) text__layer_known(l, 0x1C000000u | (uint32_t)id << 12 | (uint32_t)size);
-    return l;
+    static fig_text_layer_t l;
+    const uint64_t key = TEXT_PIC_ICON | (uint64_t)id << 16 | (uint32_t)size;
+    const text__pic_t *p = text__pic(key);
+    if (!p && !(p = raster(key, &FIG_ICON_PATHS[id - 1], size))) return NULL;
+    l = (fig_text_layer_t){ (int16_t)size, (int16_t)size, 0, 0, (float)size, (float)size, 1, false, p->bm };
+    text__layer_known(&l, 0x1C000000u | (uint32_t)id << 12 | (uint32_t)size);
+    return &l;
 }
 
 void icon_draw(int id, float cx, float cy, float size, float k, fig_color_t c, float a)
 {
     if (id <= 0 || id >= FIG_ICON_COUNT || size < 2 || a <= 0.004f) return;
+    if (size > 256) { k *= size / 256; size = 256; }     // (a bigger picture would push most glyphs out of the cache)
 #if GFX_SCALED
     {   // rasterised at the panel's size (reference px × FIG_REF_K), placed in panel px
         int sp = (int)(size * FIG_REF_K + 0.5f);

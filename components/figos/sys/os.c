@@ -160,6 +160,7 @@ static void setup_on_core1(void *done)
     ESP_LOGI(TAG, "setting up the board on core %d", xPortGetCoreID());
     board_init();
     gfx_init();
+    { extern void fig__app_icon_init(void); fig__app_icon_init(); }
     xSemaphoreGive((SemaphoreHandle_t)done);
     vTaskDelete(NULL);
 }

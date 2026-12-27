@@ -28,7 +28,8 @@ typedef struct { const fig_mask_t *m; const uint8_t *px, *ext; float ox, oy, k; 
 // A mask's columns for frame pixels x0…x0 + n − 1: per pixel its source column and weight (sx < 0: outside).
 typedef struct { int16_t sx[256]; uint8_t wx[256]; int a, b; } cols_t;
 
-// The drawing's working buffers, in PSRAM (allocated at the first draw): as statics they were 4.6 KB of .bss, which on
+// The drawing's working buffers, in PSRAM (allocated at boot: at the first draw the watch's heap could be full, and the
+// icons were bare discs): as statics they were 4.6 KB of .bss, which on
 // the board is internal RAM, the network's. Read through the data cache they draw as fast (launcher scroll frames:
 // 24.6 ms against 24.4 with them internal, within the run-to-run spread): a few KB, hot, read in order (the columns,
 // the coverage rows) or 1 KB (the dimmed palette).
@@ -46,6 +47,7 @@ static bool scratch(void)
     if (!S && (S = EXT_CALLOC(sizeof *S)) != NULL) S->lastD = -1;
     return S != NULL;
 }
+void fig__app_icon_init(void) { scratch(); }
 
 // Each mask row's first and last non-zero column, worked out once per mask (PSRAM on the board), so a row's sampling
 // skips the transparent ends (most of a glyph's box): ext[2·y], ext[2·y + 1]; an empty row has first > last.
