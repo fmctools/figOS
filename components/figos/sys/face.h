@@ -24,6 +24,9 @@ void fig__face_picker(void);
 void fig__face_leave(void);
 /// The picker from anywhere (Settings › Face, the power menu): home, then the picker, also when an app is the face.
 void fig__face_change(void);
+/// The tile of an app without one of its own that gives the faces a value (fig_app_t.complications): the first, large, in
+/// a ring when it has a range. In the app's theme, inside a tile's main slot.
+void fig__comp_tile(const fig_app_t *app, const fig_xf_t *f, float a);
 /// The face's name (the app's when an app is the face).
 const char *fig__face_name(void);
 /// The screen woke: the wake motion.

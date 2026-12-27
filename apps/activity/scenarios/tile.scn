@@ -1,0 +1,20 @@
+# Activity as a tile, right of the face
+console watch health 320 500 52 148 8432 10000 24 30 9 12
+wait 1
+swipe left
+wait 1.2
+expect text 320
+expect text 24
+expect text 9
+expect still
+shot 01-tile
+tap 233 225
+wait 1.2
+expect screen activity
+home
+wait 1
+perm activity health off
+swipe left
+wait 1.2
+expect text Health data is off
+shot 02-denied

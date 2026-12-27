@@ -1,0 +1,21 @@
+# Stress (Measure opens the app, measuring) as a tile, right of the face
+console watch health 320 500 52 148 8432 10000 24 30 9 12
+wait 1
+swipe left
+wait 1.2
+expect text today
+expect still
+shot 01-tile
+tap 233 410
+wait 1.5
+expect screen stress
+expect text Keep your wrist still
+shot 02-measuring
+home
+wait 1
+perm stress health off
+swipe left
+wait 1.2
+expect text Health data is off
+expect no-text Measure
+shot 03-denied
