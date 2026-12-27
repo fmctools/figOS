@@ -51,6 +51,7 @@ static const char *TAG = "apps";
 #define BUDGET_OPS 1500000                 // figos_app.h FIG_BUDGET_OPS
 #define MEM_PAGES_MAX 4                    // its linear memory, at most (64 KB pages): 256 KB
 #define IDLE_UNLOAD_S 30.0                 // an app with no frame() export is unloaded this long after its screen went
+#define FACE_UNLOAD_S 1.0                  // a face the picker no longer draws: only the ones that show stay loaded
 
 // ----- the app's exports (ABI 1) -----
 enum { X_ENTER, X_STEP, X_DRAW, X_TAP, X_PRESS, X_DRAG, X_TOP_PRESS, X_FRAME, X_EDGE_TAP, X_START,
@@ -101,6 +102,8 @@ typedef struct {
     char tileEdge[32];                     // the tile's button, as the last tile_draw() gave it ("": none)
     int tileIcon;
     double retryAt;                        // its face or tile found no memory: the next try
+    double drewAt;                         // when its face was last drawn (0: never)
+    uint8_t room;                          // its face found no memory: 1 make_room asked of the frame loop, 2 made (one more try)
     double goneAt;                         // when its screen left the stack (unload after IDLE_UNLOAD_S)
     char edge[32];
     int edgeIcon;
@@ -963,8 +966,15 @@ static void t_draw(slot_t *s, const fig_xf_t *f, float a)
 static bool t_face_draw(slot_t *s, int x, const fig_xf_t *f, float a)
 {
     if (s->badFace || s->trapped) return false;
-    if (!s->inst && !s->damaged && fig_now() >= s->retryAt && !load(s)) { s->retryAt = fig_now() + 30; s->loadReq = s->noMem; }   // (with room made: t_frame)
+    s->drewAt = fig_now();
+    if (!s->inst && !s->damaged && s->room != 1 && fig_now() >= s->retryAt && !load(s)) {
+        // no memory: the faces the picker has scrolled past and the text cache go (t_frame: never inside a draw), and it
+        // tries once more; still none: in 30 s
+        if (s->noMem && !s->room) s->room = 1;
+        else { s->room = 0; s->retryAt = fig_now() + 30; }
+    }
     if (!s->inst || s->trapped) return false;
+    s->room = 0;
     s->goneAt = -1;
     const fig_xf_t *was = curF; const float wasA = curA;
     curF = f; curA = a;
@@ -1084,8 +1094,10 @@ static bool t_comp(slot_t *s, fig_comp_data_t *d)
     return true;
 }
 static void t_open(slot_t *s) { fig_nav_push(&s->scr, FIG_ENTER_PUSH); }
+static void make_room(void);
 static void t_frame(slot_t *s, float dt)
 {
+    if (s->room == 1) { make_room(); s->room = 2; }
     if (s->trapped || s->closeReq) {                 // close it here, on the frame loop (never inside a draw)
         if (fig_nav_moving()) return;                 // (a transition: nav takes no back now; the next frame)
         bool trapped = s->trapped;
@@ -1104,7 +1116,7 @@ static void t_frame(slot_t *s, float dt)
         return;
     }
     if (s->imu && (fig_app_foreground() != &s->app || fig_locked())) imu_off(s);
-    if (!s->inst) {                                  // an updated app with background work: loaded once its old screen went; a face that found no memory
+    if (!s->inst) {                                  // an updated app with background work: loaded once its old screen went; a tile that found no memory
         if (s->loadReq && !fig_nav_on_stack(&s->scr)) { s->loadReq = false; load_room(s); }
         return;
     }
@@ -1112,7 +1124,8 @@ static void t_frame(slot_t *s, float dt)
     // nothing to run in the background: unloaded a while after its screen went (PSRAM back), loaded again on open
     if (fig_nav_on_stack(&s->scr) || fig_face_app() == &s->app) s->goneAt = -1;
     else if (s->goneAt < 0) s->goneAt = fig_now();
-    else if (fig_now() - s->goneAt > IDLE_UNLOAD_S) unload(s);
+    // (goneAt right after its last drawing as a face: the picker scrolled past it, or closed on another)
+    else if (fig_now() - s->goneAt > (s->drewAt && s->goneAt - s->drewAt < 0.5 ? FACE_UNLOAD_S : IDLE_UNLOAD_S)) unload(s);
 }
 
 #define T(k) \
@@ -1356,7 +1369,7 @@ bool fig__wasm_face_load(const fig_app_t *a, bool chosen)
 {
     slot_t *s = slot_app(a);
     if (!s) return true;
-    if (chosen) { s->badFace = false; s->retryAt = 0; }
+    if (chosen) { s->badFace = false; s->retryAt = 0; s->room = 0; }
     return !s->badFace && !s->trapped && load_room(s) && !s->trapped;
 }
 void fig__wasm_face_rest(const fig_app_t *a) { slot_t *s = slot_app(a); if (s) rest(s); }
