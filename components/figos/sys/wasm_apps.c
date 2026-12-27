@@ -629,7 +629,8 @@ static int h_mic_stop(wasm_exec_env_t e)
     if (!fig_mic_stop(&s->app, &n)) { micOf = NULL; return FIG_ERR_NOT_FOUND; }
     return fig_mic_speech();
 }
-static float h_mic_level(wasm_exec_env_t e) { slot_t *s = slot_of(e); return s && micOf == s && fig_mic_live() ? fig_mic_level() : -1; }
+// (the board says -1 till its first samples: 0 to the app, whose -1 means that it doesn't record)
+static float h_mic_level(wasm_exec_env_t e) { slot_t *s = slot_of(e); return s && micOf == s && fig_mic_live() ? fmaxf(fig_mic_level(), 0) : -1; }
 static int h_mic_read(wasm_exec_env_t e, int at, int16_t *out, int cap)
 {
     slot_t *s = slot_of(e);

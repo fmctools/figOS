@@ -1,0 +1,397 @@
+# Notes as an installed app (wasm-apps/voicenotes): dictation through FMC Companion's audio.transcribe, its replies
+# played as the watch gets them (`console app phone HEX`: "R1A" id status index total record, docs: miniapp-rpc.md).
+# The microphone's permission, a note said, sent and opened, words that wait for the phone, every refusal, the settings,
+# the copies in the phone's folder, deleting. The ids count up: a request more or less moves all the answers after it.
+console watch phone
+console app file ../../wasm-apps/voicenotes/voicenotes.wasm
+frames 3
+open voicenotes
+wait 1
+expect screen voicenotes
+expect text No notes yet
+expect target New note
+shot 01-empty
+# the switch on the phone: never set
+console app phone 52314101000000
+frames 3
+# the first time the microphone asks
+tap 233 425
+wait 1
+expect dialog
+tap 305 357
+wait 1
+expect no-dialog
+expect text Microphone
+shot 02-microphone
+tap 233 425
+wait 2.6
+expect text New note
+shot 03-listening
+# the phone takes it while it's said
+console app phone 52314102000001101112131415161718191a1b1c1d1e1f
+wait 0.5
+tap 354 188
+wait 0.4
+expect text Transcribing
+shot 04-transcribing
+# not ready yet, then the words, out of order
+console app phone 5231410300000100
+wait 1
+console app phone 523141040002036f6e20746865206672696467652e
+console app phone 5231410400000301
+console app phone 5231410400010343616c6c2074686520706c756d6265722061626f757420746865206b69746368656e207461702e204865206973207468657265206265747765656e206e696e6520616e6420656c6576656e20746f6d6f72726f772c20616e642074686520636f646520666f72207468652066726f6e7420646f6f7220697320
+wait 0.5
+wait 1
+expect text about the kitchen
+expect text fridge.
+shot 05-note
+# a swipe right goes back to the list
+swipe right
+wait 1
+expect text Call the plumber
+shot 06-one
+tap 233 100
+wait 2.5
+console app phone 52314105000001101112131415161718191a1b1c1d1e1f
+wait 0.5
+tap 354 188
+wait 0.4
+console app phone 5231410600000201
+console app phone 523141060001024d696c6b2c20656767732c2062726561642c2074686520676f6f6420636f66666565
+wait 0.5
+wait 1
+swipe right
+wait 1
+shot 07-two
+# opened by a tap, more said to it, a long one: it scrolls
+tap 233 230
+wait 1
+expect text the good coffee
+tap 180 30
+wait 1
+expect target Add by voice
+expect target Delete note
+shot 08-note-menu
+tap 233 150
+wait 2.5
+expect text Add to the note
+console app phone 52314107000001101112131415161718191a1b1c1d1e1f
+wait 0.5
+press top
+wait 0.4
+console app phone 5231410800000701
+console app phone 5231410800010754686520686f757365206f6e20456c6d20537472656574206e656564732061206e657720626f696c6572206265666f7265207468652077696e7465722e20546865206f6c64206f6e652069732066726f6d206e696e657465656e206e696e6574792073697820616e6420746865206d616e2077686f206c6f6f
+console app phone 523141080002076b656420617420697420736179732069742077696c6c206e6f74206c6173742e2048652067617665207468726565207072696365732e205468652066697273742069732061206c696b6520666f72206c696b6520737761702c2074776f2064617973206f6620776f726b2c20616e64206e6f7468696e672065
+console app phone 523141080003076c7365206368616e6765732e20546865207365636f6e64206d6f76657320697420746f207468652067617261676520616e642066726565732074686520637570626f61726420696e207468652068616c6c2e20546865207468697264206973206120686561742070756d702c20776869636820636f73747320
+console app phone 523141080004077477696365206173206d756368206275742074686572652069732061206772616e7420666f722068616c66206f662069742c20616e642074686520666f726d2068617320746f20626520696e2062792074686520656e64206f6620746865206d6f6e74682e2041736b20416e6e612077686174207368652074
+console app phone 5231410800050768696e6b732c20616e642066696e6420746865206c617374207468726565206761732062696c6c7320736f2077652063616e20636f6d706172652e20416c736f206d656173757265207468652077616c6c20626568696e6420746865206761726167653a206974206e656564732074776f206d657472657320
+console app phone 5231410800060766726565206f6e206561636820736964652e20446f6e617564616d7066736368696666666168727473676573656c6c736368616674736b6170697461656e206973206120776f7264207468617420646f6573206e6f74206669742e205468656e2063616c6c2068696d206261636b206f6e204672696461792e
+wait 0.5
+wait 1
+expect text The house on Elm
+shot 09-long
+swipe up
+wait 2
+shot 10-long-scrolled
+swipe up
+wait 0.6
+swipe up
+wait 0.6
+swipe up
+wait 0.6
+swipe up
+wait 0.6
+swipe up
+wait 0.6
+swipe up
+wait 0.6
+swipe up
+wait 0.6
+wait 2
+expect text Add by voice
+shot 11-long-end
+swipe right
+wait 1
+expect text New note
+# nobody spoke: nothing kept, and it says so
+voice 0
+tap 233 100
+wait 2
+console app phone 52314109000001101112131415161718191a1b1c1d1e1f
+tap 354 188
+wait 0.3
+expect text hear any words
+shot 12-silence
+voice 0.6
+wait 5
+expect text Milk
+# dropped with the cross, and the phone's list of records empty
+tap 233 100
+wait 1.5
+shot 13-loud
+tap 112 188
+wait 1
+expect text New note
+tap 233 100
+wait 2
+console app phone 5231410c000001101112131415161718191a1b1c1d1e1f
+tap 354 188
+wait 0.4
+console app phone 5231410d00000102
+wait 0.3
+expect text hear any words
+wait 5
+# the phone asks its user first; the recording waits, and goes by itself after 10 s
+tap 233 100
+wait 2
+console app phone 5231410f040000
+wait 0.5
+tap 354 188
+wait 1
+console app phone 52314110040000
+wait 1
+expect text Allow speech
+expect text kept while
+shot 14-ask
+wait 9.5
+console app phone 52314111000001101112131415161718191a1b1c1d1e1f
+wait 1
+expect text Transcribing
+# refused, not there, too old, not whole: each says what to do; Try again sends it all once more
+console app phone 52314112020000
+wait 1
+expect text No access
+shot 15-denied
+tap 233 425
+frames 3
+console app phone 52314113030000
+wait 1
+expect text No words yet
+shot 16-unavailable
+tap 233 425
+frames 3
+console app phone 52314114010000
+wait 1
+expect text No speech yet
+shot 17-old
+tap 233 425
+frames 3
+console app phone 52314115000001101112131415161718191a1b1c1d1e1f
+wait 1
+console app phone 52314116010000
+wait 1
+expect text t arrive
+shot 18-lost
+# back to the list: it stays there, and another can't push it out
+swipe right
+wait 1
+expect text Not text yet
+shot 19-held
+tap 233 100
+wait 1
+expect text t arrive
+# no phone at all
+console watch phone off
+tap 233 425
+wait 1
+expect text No answer
+shot 20-no-phone
+console watch phone
+# the phone is back
+tap 233 425
+frames 3
+console app phone 52314118000001101112131415161718191a1b1c1d1e1f
+wait 1
+console app phone 5231411900000201
+console app phone 523141190001024272696e67207468652070617263656c20746f2074686520706f7374206f66666963652e204974206973206f70656e20756e74696c207369782e
+wait 0.5
+wait 1
+expect text post office
+swipe right
+wait 1
+expect no-text Not text yet
+swipe up
+wait 2
+expect text about the kitchen
+shot 21-three
+# the settings: the switch, what there is, the language, deleting it all
+tap 180 30
+wait 1
+expect target Settings
+shot 22-menu
+tap 233 265
+wait 1
+expect target Copy to phone
+expect text 3 notes of 50
+shot 23-settings
+# copies on: the phone is told of the switch, then asks its user, has no folder yet, and takes them
+tap 233 190
+frames 4
+console app phone 5231411a000000
+frames 4
+console app phone 5231411b040000
+wait 0.5
+shot 24-copy-ask
+swipe up
+wait 1.2
+shot 25-settings-end
+tap 233 455
+wait 1
+expect screen voicenotes
+expect text Allow it in FMC
+shot 26-waiting
+wait 3.5
+console app phone 5231411c030000
+wait 0.5
+swipe up
+swipe up
+wait 2
+expect text Choose a folder
+shot 27-no-folder
+wait 6
+console app phone 5231411d000001000101010101010101010101010101010101000000076e6f74652e6d64
+frames 4
+console app phone 5231411e000001000101010101010101010101010101010102000000076e6f74652e6d64
+frames 4
+console app phone 5231411f000001000202020202020202020202020202020201000000076e6f74652e6d64
+frames 4
+console app phone 52314120000001000202020202020202020202020202020202000000076e6f74652e6d64
+frames 4
+console app phone 52314121000001000303030303030303030303030303030301000000076e6f74652e6d64
+frames 4
+console app phone 52314122000001000303030303030303030303030303030302000000076e6f74652e6d64
+frames 4
+wait 1
+expect no-text Choose a folder
+shot 28-copied
+# a note's own menu says where its copy is; more said to it goes to the same file; one changed on the phone is left alone
+tap 233 330
+wait 1
+expect text kitchen
+tap 180 30
+wait 1
+expect text On your phone
+shot 29-note-menu
+tap 233 150
+wait 2.5
+console app phone 52314123000001101112131415161718191a1b1c1d1e1f
+wait 0.5
+tap 354 188
+wait 0.4
+console app phone 5231412400000201
+console app phone 5231412400010248652074616b65732063617368206f6e6c792e
+wait 0.5
+wait 0.5
+console app phone 52314125060000
+wait 1.2
+console app phone 52314126000001000404040404040404040404040404040401000000076e6f74652e6d64
+frames 4
+console app phone 52314127000001000404040404040404040404040404040402000000076e6f74652e6d64
+frames 4
+tap 180 30
+wait 1
+expect text On your phone
+swipe up
+wait 1
+# deleted here, and its file there: asked first
+tap 180 30
+wait 1
+tap 233 340
+wait 1
+expect text come back
+shot 30-delete
+tap 233 290
+wait 0.8
+expect text Deleted
+shot 31-deleted
+wait 0.5
+console app phone 52314128030000
+wait 6
+expect no-text kitchen
+console app phone 52314129000001000404040404040404040404040404040402000000076e6f74652e6d64
+frames 4
+# the switch turned off on the phone's page: the watch is told, and reads it
+console app phone 523143766f6963656e6f746573
+frames 4
+console app phone 5231412a0000020100
+console app phone 5231412a00010230
+frames 4
+tap 180 30
+wait 1
+tap 233 265
+wait 1
+expect text 2 notes of 50
+shot 32-off
+swipe up
+wait 1.2
+tap 233 340
+wait 1
+expect text 2 notes
+shot 33-delete-all
+tap 233 290
+wait 1.2
+expect text All deleted
+wait 5
+expect text No notes yet
+# 30 s after it's left the OS unloads it: opened again it reads its store
+tap 233 425
+wait 2
+console app phone 5231412b000001101112131415161718191a1b1c1d1e1f
+tap 354 188
+wait 0.4
+console app phone 5231412c00000201
+console app phone 5231412c000102546865207370617265206b65792069732077697468204d617274612e
+wait 0.5
+wait 1
+home
+wait 40
+open voicenotes
+wait 1
+console app phone 52314101000000
+expect text The spare key
+tap 233 230
+wait 1
+expect text Marta
+shot 34-again
+# the screen locked while it listens: what was said by then goes when it's opened again
+swipe right
+wait 1
+tap 233 100
+wait 1
+console app phone 52314102000001101112131415161718191a1b1c1d1e1f
+wait 1.5
+console lock
+wait 3
+press top
+wait 1
+open voicenotes
+wait 0.5
+expect text Sending
+shot 35-after-lock
+console app phone 52314104000001101112131415161718191a1b1c1d1e1f
+wait 1.2
+console app phone 5231410500000201
+console app phone 5231410500010257617465722074686520706c616e74732e
+wait 0.5
+wait 1
+expect text Water
+# the phone goes in the middle of it, and 30 s are the most: it goes on by itself
+swipe right
+wait 1
+tap 233 100
+wait 1
+console watch phone off
+wait 24
+shot 36-long-one
+wait 7
+expect text No answer
+expect text 0:30 kept
+shot 37-half-minute
+tap 180 30
+wait 1
+tap 233 265
+wait 1
+expect text New note
+expect no-text Not text yet
+console watch phone off
+console app remove voicenotes
