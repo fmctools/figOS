@@ -19,6 +19,7 @@ Confidence: **watch** = run on a watch, **code** = read in the firmware or the v
 | Where a scroll's time goes | A third in the dither's pass over the frame; the rest is the whole glass drawn again each frame, no part over a fifth | host |
 | What would make a scroll several times faster | Not drawing again what only moved. The lists' look prevents it today: a decision, below | code |
 | In figOS now | Cached text layers of an even width, 3,000 px or more, go through it, on at boot behind a guard | code, host |
+| Screen transitions through it | In figOS since 2026-12-27: a frame at every vsync of the panel (18 ms), figOS draws one picture a transition | emulator |
 | The engine in real frames (while the composer sends one) | Not measured | — |
 
 ## The hardware
@@ -128,9 +129,9 @@ Two things keep this from being a frame's speed-up as it stands:
 - **Not the engine's: the top bar's label blinking with letters missing** (a person's report on the watch, 2026-12-23;
   the simulator's label is the same in every frame). Curved text rasterises each glyph with stb_truetype on text.c's
   88 KB scratch, and nothing reset the scratch for it: once full, every outline and edge list came from the heap, which
-  the watch shares with the installed apps, and a glyph that got no memory was kept blank (code). Now the scratch is
-  emptied before each glyph, and a glyph without a picture is tried again after the other glyphs go, and not kept
-  (`ui/curved_text.c`; `sys-test`). Not confirmed on a watch.
+  the watch shares with the installed apps, and a glyph that got no memory was kept blank (code). The icons did the same
+  (`ui/icons.c`), and a still screen kept the hole. Now curved glyphs and icons live in text.c's glyph cache and are
+  made on its scratch, both taken once at start, so a full heap can't blank them (`sys-test`). Not confirmed on a watch.
 - **Its guard.** It is on at boot without having been measured in real frames. The setting `de.try` counts the boots
   that used the engine and did not stay up 5 minutes; after two it stays off until the console's `de on`. Off in safe
   mode. What the guard doesn't catch: text drawn wrong without a crash.
@@ -151,6 +152,8 @@ The watch's console, for this work:
 | `de`, `de on`, `de off` | the layers, pixels and refusals since the last `de`; the switch |
 | `spans on`, a motion, `spans` | the time in the fill, blend, mask and image loops by span length (≤ 8, ≤ 32, ≤ 128, ≤ 300, more), against the frame loop's work. Temporary, `-DFIG_SPAN_PROF` in boards/wp2/Makefile; turns the core's cycle counter on |
 | `fps` twice | the frames sent between the two, the loop rounds at 60, `@SEND` (the composer's times), `@WORK` (ms of figOS's work a frame sent) |
+| `fps`, `@MOVE` | the transitions the composer ran since the last `fps`: frames a second, the longest gap |
+| `drag X0 Y0 X1 Y1 MS` | a finger's drag, for a measurement with nobody at the watch |
 | `awake S` | the panel kept on for S seconds (900 at most), for a measurement with nobody at the watch |
 | `diag` | how the last run ended, the CPU's clock, the stock's free memory |
 
@@ -172,7 +175,6 @@ The watch's console, for this work:
 
 ## Not measured
 
-- The engine while the composer sends a frame: every timing above is with the screen still.
 - `spans` on real motion: where a scroll's or a transition's frame goes. The firmware has it; the watch was out of
   reach when it was built.
 - What the text layers' route saves in a real frame, and whether text looks right through it.
@@ -180,6 +182,65 @@ The watch's console, for this work:
   105` is the first (its mask rows are the same, so a wrong pitch shows as rows that differ from the first).
 - One `fps` window over eight app opens and closes read 312 frames in 46.8 s and 119 ms of work a frame sent. The
   window includes the pauses between commands, and what the 119 ms holds was not taken apart: no conclusion from it.
+
+## Transitions: the composer moves two pictures
+
+The technique is ember's (cmf-watch-sdk docs/recon.md, "Transitions on the composer"). figOS draws the screen a transition
+goes to once, at rest, into its spare frame; the panel's last frame is the other picture. Until the transition ends figOS
+draws nothing: each pass of its loop says how far the top picture is out and how fast it goes (`board_move`, core/board.h),
+from the same springs and gestures as ever (sys/nav.c, "a transition the board shows").
+
+- **The stub's hooks** (firmware/stub/src/fx.rs), both on the stock's display threads: the view manager's only call of
+  `display_composer_post` (`0x1018D0BE`) puts our layers in place of the stock's and asks for the next vsync; the driver's
+  compose (its word at `0x101F6DC0`) scales a layer. They foresee the position up to 60 ms from the last word and its speed,
+  so a late pass of figOS's loop doesn't show.
+- **The look** (firmware/motion.rs): a page slides from the right, a sheet from the top, the launcher from the bottom, over
+  the other screen, dimmed; an app opening or closing and home are a zoom through the dark, since the engine scales one
+  layer a frame. The top picture's edge is straight, not the glass's circle.
+- **The end**: figOS sends the picture that stays as a frame of its own; the last position is held until that frame is the
+  stock's layer, so nothing stale shows between them.
+- **Not through it**: dialogs, notification cards, a blind, the face's pages, lists. A dialog or a card that comes over a
+  transition ends it at once.
+- **Checked in the emulator** (2026-12-27; its engine model extended with RGB888 input, scaling and output): every transition 55
+  frames a second, the longest gap 18 ms, where the software's frames came every 36 ms or more. Its first frame comes
+  55 to 73 ms after figOS starts it: the destination is drawn then. Never used of the stacks
+  after them: displayworkq 408 bytes, lvglworkq 472. The emulator has no memory bandwidth and no composer time:
+  **the watch decides**. Its console's `fps` twice, transitions between them: `@MOVE` (frames a second, the longest gap).
+- **The simulator** plays the board's part with `figos-host run … --moves` (software, tools/host/src/board_host.c);
+  `make test` checks that each scenario ends on the same picture as without it.
+
+## Lists: each frame at the next vsync, its rows as pictures
+
+What a moving list (and the launcher's grid) does differently from a frame at rest, all of it only while it moves:
+
+- **Its frames go past the stock's surface.** Posted as the stock posts, a frame stays with the composer 31 to 37 ms and
+  the next waits for it: 27 frames a second at most, however fast they are drawn. The stub's hook (`LIVE`,
+  firmware/motion.rs) shows figOS's frame itself at the next vsync, and the one before it is free then: two buffers are
+  enough (`board_live_frame`, core/gfx.c "frames one after another"). When the list stops, the frame goes out once
+  more as an ordinary one.
+- **No dither**: its pass cost 8 ms a frame. The first frame at rest has it.
+- **Rows and icons are pictures** (`gfx_sprite`, core/gfx.c), as in the stock's own lists. Wear's transform makes a row
+  only smaller and fainter near the edge, so each is drawn once a motion, and then the engine scales and fades it
+  (`wp2_de_picture`). A row's text stands still while the list moves; the scroll indicator, TimeText, a badge and an
+  EdgeButton are drawn as ever. The pictures take up to 1 MB of the arena and go when nothing moves; a row there is no
+  memory for is drawn.
+
+| a picture, RGB888 unless said (watch, 2026-12-27) | us |
+| --- | --- |
+| 414 × 104 to 330 × 82 | 1,833 |
+| the same, 565 | 1,533 |
+| 414 × 104 at its size, 565 | 1,200 |
+| 96 × 96 to 76 × 76, 565 | 433 |
+
+The same with a frame going out meanwhile: the engine does both. 565 is a little faster, but fading a grey cut to 565
+tints it.
+
+- **Tried and taken out: the composer shifts the last frame** between two of figOS's (as it moves a transition). 55 frames
+  a second by the counter, and it juddered on the wrist: the rows' size and fade jumped at each new frame.
+- **The glide after a flick** was lost on the watch: a sample a frame, 40 to 60 ms apart, read as a finger that had
+  stopped. The samples now carry the time of the touch itself (`board_touch_age`), and a gap is no stop.
+- `#ifdef HOST` is true on the watch too: the simulator's check of a list's end ran there in every frame drawn.
+- **To measure with nobody at the watch**: `awake 300`, `open` or `home`, `fps`, `drag 233 380 233 120 150`, `fps`: `@MOVE`.
 
 ## Where a scroll's time goes, and the decision it leaves
 
@@ -212,15 +273,12 @@ needs a watch.
 
 ## Not tried, in the order worth trying
 
-1. **Transitions as one engine call.** The renderer already keeps a screen's picture and draws it scaled and faded
-   (`gfx_snap_blit`), in software. The engine scales and composes layers. A transition's frame would be a call, not a
-   redraw.
-2. **A list's scroll as a blit.** Move what is drawn and draw only the strip that came in. With the lists' look as it
+1. **A list's scroll as a blit.** Move what is drawn and draw only the strip that came in. With the lists' look as it
    is almost no row keeps its shape (the section above): it needs the decision there.
-3. **Translucent shapes**: merge equal spans of following rows into a rectangle and blend it once. Worth it only where
+2. **Translucent shapes**: merge equal spans of following rows into a rectangle and blend it once. Worth it only where
    the picture under them isn't black; `spans` says how often that is.
-4. **Scaled text**: its rows into a mask, then one blend.
-5. **VG-Lite.** The largest piece of work: the stock's library is another version than the vendor's.
+3. **Scaled text**: its rows into a mask, then one blend.
+4. **VG-Lite.** The largest piece of work: the stock's library is another version than the vendor's.
 
 ## Memory, as far as it was looked at
 
@@ -229,9 +287,11 @@ Nothing here was measured apart from the first line; the console's `mem` gives t
 - figOS takes one arena of 2,560 to 2,944 KB from the heap it shares with the stock (`take_arena`, shell/src/main.rs).
   The stock then had 1,598 KB free, 1,089 at its lowest since boot (`diag`, watch). At 0 the watch resets.
 - The largest users, by the code: two whole RGB888 frames, 651 KB each (core/gfx.c, `fbs`); a screen's picture for
-  transitions, 434 KB, allocated at the first one; the text layers' cache, up to 256 KB (`TEXT_LAYER_BUDGET`); an
-  installed app's memory, up to 256 KB each; the glyph cache (its size wasn't looked up).
+  transitions drawn in software, 651 KB, allocated at the first one; the text layers' cache, up to 256 KB (`TEXT_LAYER_BUDGET`); an
+  installed app's memory, up to 256 KB each; the glyph cache, 384 KB of pictures, a 48 KB
+  table and an 88 KB scratch, for text, curved text and icons (core/text.c). Until 2026-12-27 the last two were blocks
+  of their own on the heap, up to 120 KB and 60 KB in the host's scenarios, and the table had a spare of 48 KB.
 - The first thing to check: the stock's surface has two buffers of its own. If figOS draws into its own frames and
   copies, one or both of them (0.65 to 1.3 MB) could go.
-- Smaller: free the transition's picture after the transition (an allocation of 434 KB a transition); smaller text
+- Smaller: free the transition's picture after the transition (an allocation of 651 KB a transition); smaller text
   caches (text rasterised again more often).

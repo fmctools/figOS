@@ -120,6 +120,11 @@ An app that exports `face_draw` is a watch face too, offered in the face picker 
 `face_draw` and no `draw` is a face only: it has no `on_open`, so the launcher leaves it out (Settings › Apps has it).
 Its `face_aod` export draws the always-on display, once a minute (face-model.md §9); a figOS without it ignores the export.
 
+An app that exports `tile_draw` has a tile, a page right of the face, drawn in the OS's tile layout (added 2026-12-27; an older
+figOS ignores the export). `fig_edge_button` called in it is the tile's button, `tile_tap` its tap. The manifest keeps it as
+a bit beside the background flag, so an older figOS still reads the record. A trap in either closes the app as any other does,
+and the page says so until an update or a restart. Neither may start a sensor, ask for a permission or ask the phone.
+
 Its imports (module `figos`) are a subset of the `fig_` API: drawing (`fill_rrect`, `fill_circle`, `arc`, `line`, `text`
 in a type role and alignment, `text_width`, `icon`, the EdgeButton), colours as theme roles (`FIG_RGB` for a colour that's the user's content: a calendar's), the screen
 (`display_size`, `keep_on`, `close`), time (`now`, `clock`, `wake_at`), `log`, the store (`store_get`, `store_put`,
@@ -127,6 +132,11 @@ in a type role and alignment, `text_width`, `icon`, the EdgeButton), colours as 
 `setting_set`) and the lights round the edge (`leds_count`, `leds_angle`, `leds_begin`, `leds_point`, `leds_arc`,
 `leds_release`: design/os/leds.md; added 2026-11-10, still ABI 1, as a module that doesn't import them is unchanged; so
 everything figos_app.h marks 2026-12-22: the top bar's menu, the crown, sounds, notifications, the faces, the tilt; and its last group: a list (`list`), wrapped text (`text_box`), the phone's services). An install is refused when the module imports anything else, or something by the wrong signature.
+
+`health_today` returns the day's health records after the user allows health access. The original buffer contains heart
+rate, SpO2 and stress by hour. A buffer sized to `FIG_HEALTH_INTS` also contains steps, distance, exercise minutes and
+stand hours, their goals, and each activity measure by hour. These activity fields were appended, so apps built with
+the earlier shorter buffer continue to receive the original records.
 
 The phone's services (`phone_send`, `phone_recv`) are FMC Companion's mini-app RPC (its docs/miniapp-rpc.md: the calendar,
 reminders, web requests …), answered by the phone app, which asks the user per app. The OS passes on what starts with
@@ -228,8 +238,7 @@ never a damaged one, and no chunks left in the store.
 - On the board still: a real power cut during an install's flash writes (a hand on the cable), the bench app's frame.
 - Signing (a key per developer, checked at install), then permissions asked at install (the network, the microphone,
   Link), then install over Link from the Mac.
-- More of the API: lists and the toolkit's controls, the top bar, dialogs, notifications, HTTPS, complications and
-  tiles; several screens per app.
+- More of the API: lists and the toolkit's controls, the top bar, dialogs, notifications, HTTPS, several screens per app.
 - AOT once modules are signed (signed by figOS's own build service, compiled there): find the crash, measure the speed.
 - fast-interp's handler table out of internal RAM (1 KB: a `const` table, a patch to WAMR).
 - A wall-clock budget inside long computations (now checked at host calls; the instruction count bounds the rest).

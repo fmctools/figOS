@@ -40,6 +40,29 @@ void gfx_begin(void);
 void gfx_touch(int x0, int y0, int x1, int y1);
 /// Send what changed to the panel.
 void gfx_end(void);
+/// A transition the board shows (board.h board_move). gfx_move_next, then a frame drawn as ever: the destination at rest,
+/// kept back by gfx_end. Until gfx_move_end nothing else is drawn (a gfx_begin ends it): gfx_move says where the two
+/// pictures are, `fresh_top`: the kept one is on top, not the panel's. gfx_move_end sends the kept frame (landed), or the
+/// one before it again.
+void gfx_move_next(void);
+bool gfx_moving(void);
+void gfx_move(int how, bool fresh_top, float out, float speed);
+void gfx_move_end(bool landed);
+/// While a list moves on a board that takes frames one after another (board.h board_live_frame): the frame gfx_end sends
+/// next is one of those, whole and without its dither; the first after them is drawn whole (gfx_invalidate). gfx_live_end:
+/// the last one again, as any frame.
+void gfx_live_next(bool on);
+bool gfx_live(void);
+void gfx_live_end(void);
+/// A part of such a frame that only moves, shrinks and fades (a list's row, an icon): draw puts it once, sw × sh px at
+/// (x, y) of the frame, on black, and from then on its picture is scaled to w × h at (x, y) by the board (board.h
+/// board_picture), cut at the rows [y0, y1). Opaque: it blackens its box's corners. of, id: whose, which. false: draw it
+/// (another frame, a board without, no memory). The clips (shapes.h) are reset. gfx_sprites_drop: they are as good as
+/// gone (nothing moves, or their look changed).
+bool gfx_sprite(const void *of, uint32_t id, int sw, int sh, void (*draw)(void *ctx, int x, int y), void *ctx,
+                float x, float y, float w, float h, int y0, int y1, float a);
+void gfx_sprites_drop(void);
+bool gfx_blank(void);                    // nothing drawn in this pass yet: black
 /// The whole frame again on the next gfx_end (after the screen woke).
 void gfx_invalidate(void);
 /// The panel's timing split and present-interval stats since the last call, to the log.

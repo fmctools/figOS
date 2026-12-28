@@ -1,7 +1,8 @@
 #!/bin/sh
 # The host tests: every scenario's shots against its golden, an extension's contact sheet (when the build has one)
 # against its golden, the damage invariants in every run (--check), and each scenario damage-limited against the same
-# scenario fully re-rendered every frame (--fresh), frame by frame, both as sent to a panel and as whole buffers (--whole).
+# scenario fully re-rendered every frame (--fresh), frame by frame, both as sent to a panel and as whole buffers (--whole),
+# and that a board which moves the transitions itself (--moves) ends each scenario on the same picture.
 #   test.sh [BUILD_DIR] [--update | --no-goldens]   (--no-goldens: a size with no goldens yet; the checks only)
 #   SCENARIOS, GOLDEN: the folders of .scn files and of goldens (default: tools/host/scenarios, tools/host/golden)
 # The OS's motion (screen transitions, dialogs, blinds, the system's screens): with SCN/../os-motion.txt (figOS's:
@@ -85,6 +86,14 @@ for scn in "$SCN"/*.scn; do
   $H run "$scn" --out "$OUT/$name.whole" --whole --hashes "$OUT/$name.whole.txt" > "$OUT/$name.whole.log" 2>&1 || fail=1
   if grep "outside the area sent" "$OUT/$name.whole.log"; then say "FAIL $name: the lines above"; fail=1; fi
   against_fresh "$name" whole --whole
+done
+say "== transitions the board shows itself (--moves: the watch): each scenario ends on the same picture"
+for scn in "$SCN"/*.scn; do
+  name=$(basename "$scn" .scn)
+  $H run "$scn" --out "$OUT/$name.moves" --moves --hashes "$OUT/$name.moves.txt" > "$OUT/$name.moves.log" 2>&1 || fail=1
+  if grep "outside the area sent\|a transition the board showed" "$OUT/$name.moves.log"; then say "FAIL $name: the lines above"; fail=1; fi
+  a=$(grep "^last picture" "$OUT/$name.whole.log"); b=$(grep "^last picture" "$OUT/$name.moves.log")
+  if [ "$a" = "$b" ]; then say "ok   $name"; else say "FAIL $name: ends on another picture ($OUT/$name.moves, $OUT/$name.whole)"; fail=1; fi
 done
 
 # mistakes/*.scn: each plants one mistake the harness must catch; the run must fail with the exit code and the words

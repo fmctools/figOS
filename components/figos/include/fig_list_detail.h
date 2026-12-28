@@ -97,6 +97,7 @@ void sl_init(scaling_list_t *l, int count, sl_height_fn height, void *ctx, float
 void sl_touch_down(scaling_list_t *l, float y, double t);
 void sl_touch_move(scaling_list_t *l, float y, double t);
 void sl_touch_up(scaling_list_t *l, double t);
+extern float fig__drag_v;               // px/s, the finger's as a drag ends (nav.c, menu.c → fig_list_drag)
 /// A side button: scroll by items (+1 down the list, -1 up), animated.
 void sl_step_items(scaling_list_t *l, int items);
 /// Moves the content by dy px (positive: content moves down). Returns what it took; the rest is past an end.

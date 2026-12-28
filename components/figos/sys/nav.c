@@ -62,6 +62,7 @@ const char *fig__nav_transition(void)
     static const char *const N[] = { "", "push", "pop", "sheet in", "sheet out", "rise in", "rise out", "open", "close", "home" };
     return N[T.k];
 }
+float fig__drag_v;
 bool fig_nav_showing(const fig_screen_t *s) { return T.k == T_NONE && depth && fig_nav_top() == s; }
 bool fig_nav_on_stack(const fig_screen_t *s) { for (int i = 0; i < depth; i++) if (stack[i].s == s) return true; return false; }
 
@@ -88,7 +89,8 @@ static void enter(const fig_screen_t *s, fig_enter_t how)
 }
 
 static const fig_screen_t *snapS;
-static void finish(void) { T.k = T_NONE; T.interactive = false; snapS = NULL; gfx_snap_release(); }
+static unsigned moveNo;               // which transition this is
+static void finish(void) { T.k = T_NONE; moveNo++; T.interactive = false; snapS = NULL; gfx_snap_release(); }
 static void touch_drop(void);         // (gestures, below) a finger's gesture ends where it is: the stack is changing
 
 // ----- screens change only on the frame loop -----
@@ -642,7 +644,7 @@ static void finger_up(double t)
         if (!G.moved && b) { const fig_screen_t *was = cur_screen; cur_screen = s; const void *wasB = fig__blame_push(s->app); fig_top_bar_open(b, k); fig__blame_pop(wasB); cur_screen = was; }
         return;
     }
-    if (G.owned) { CALL(s, drag, FIG_DRAG_END, G.axis, G.x - G.x0, G.y - G.y0, vtrack_velocity(G.axis ? &G.vy : &G.vx)); return; }
+    if (G.owned) { fig__drag_v = vtrack_velocity(G.axis ? &G.vy : &G.vx); CALL(s, drag, FIG_DRAG_END, G.axis, G.x - G.x0, G.y - G.y0, fig__drag_v); return; }
     if (G.moved || G.wasEdge) return;                                // (its press ended at the slop)
     CALL(s, press, G.x, G.y, false);
     CALL(s, tap, G.x0, G.y0);
@@ -659,7 +661,7 @@ void fig_nav_touch_cancel(void)
     if (G.raw) { G.rawCancel = true; CALL(s, raw, false, G.x, G.y, G.t0); G.raw = false; return; }   // fig_nav_raw_cancel(): no tap
     if (G.edgeBtn) { G.edgeBtn = false; return; }
     if (G.barSlot >= 0) { G.barSlot = -1; barPressed = -1; return; }
-    if (G.owned) { CALL(s, drag, FIG_DRAG_END, G.axis, G.x - G.x0, G.y - G.y0, 0); return; }
+    if (G.owned) { fig__drag_v = 0; CALL(s, drag, FIG_DRAG_END, G.axis, G.x - G.x0, G.y - G.y0, 0); return; }
     if (!G.moved && !G.wasEdge) CALL(s, press, G.x, G.y, false);
 }
 
@@ -757,7 +759,7 @@ static void step_transition(float dt)
     }
     default:
         if (T.interactive) return;
-        if (T.tween) { T.tt += dt; T.p.value = clamp01(T.tt / 0.3f); if (T.tt >= 0.3f) { T.p.value = 1; T.p.resting = true; } }
+        if (T.tween) { T.tt += T.tt > 0 ? dt : fminf(dt, 1 / 30.0f); T.p.value = clamp01(T.tt / 0.3f); if (T.tt >= 0.3f) { T.p.value = 1; T.p.resting = true; } }
         else fig_spring_step(&T.p, dt);
         if (T.tween ? T.tt >= 0.3f : !fig_spring_moving(&T.p)) {
             bool out = is_out(T.k);
@@ -974,6 +976,70 @@ static void sa_step(float dt)
     SA.first = false;
 }
 
+// ----- a transition the board shows (board.h board_move) -----
+//
+// The springs and the fingers above stay what they are; what differs is what's drawn: the destination once, at rest, and
+// then only where the two pictures are. Its screens don't step meanwhile (they would move unseen), and it ends once it is
+// under a pixel from its end. Over a page or a sheet the look is nav_draw's; an app opening, closing and home are a zoom
+// through the dark (the board scales one picture at a time).
+static struct { unsigned no, tried; int depth, rd; const fig_screen_t *s; board_move_t how; bool freshTop, fresh; tkind k; float last, dt; } M = { .tried = ~0u };
+
+static float move_out(void)
+{
+    float p = clamp01(T.p.value);
+    if (T.k == T_PUSH) return clamp01(T.bx.value / (W / 2));
+    if (T.k == T_SHEET_IN || T.k == T_RISE_IN) return 1 - p;
+    if (T.tween) { float q = 1 - p; return 1 - q * q * q; }                  // the button's back: eased out
+    return p;
+}
+static board_move_t move_how(void)
+{
+    switch (T.k) {
+    case T_SHEET_IN: return BOARD_MOVE_UP;
+    case T_RISE_IN: return BOARD_MOVE_DOWN;
+    case T_SHEET_OUT: return gk == FIG_GRAB_BACK && T.interactive ? BOARD_MOVE_RIGHT : BOARD_MOVE_UP;
+    case T_RISE_OUT: return gk == FIG_GRAB_BACK && T.interactive ? BOARD_MOVE_RIGHT : BOARD_MOVE_DOWN;
+    case T_OPEN_IN: return BOARD_MOVE_ZOOM_IN;
+    case T_HOME: return BOARD_MOVE_ZOOM_OUT;
+    case T_OPEN_OUT: return T.interactive ? BOARD_MOVE_RIGHT : BOARD_MOVE_ZOOM_OUT;
+    default: return BOARD_MOVE_RIGHT;
+    }
+}
+void fig__nav_rest(bool on)
+{
+    bool out = is_out(on ? T.k : M.k);
+    if (on) {
+        M.k = T.k; M.rd = depth;
+        if (out) depth--;
+        T.k = T_NONE; M.depth = depth; M.s = fig_nav_top();
+        SA.first = true; sa_step(0);                                     // TimeText as it stands there
+    } else { T.k = M.k; depth = M.rd; SA.first = true; sa_step(0); }
+}
+int fig__nav_move(bool alone)
+{
+    if (gfx_moving() && !alone && T.k != T_NONE && M.no == moveNo) { touch_drop(); settle(); }   // a card or a dialog comes over it: it lands
+    if (gfx_moving() && (T.k == T_NONE || M.no != moveNo)) gfx_move_end(depth == M.depth && fig_nav_top() == M.s);
+    if (T.k == T_NONE || !board_moves()) return 0;
+    if (!gfx_moving()) {
+        if (M.tried == moveNo) return 0;                                 // (drawn from its start, or it can't be kept back)
+        M.tried = moveNo;
+        if (!alone || (is_out(T.k) && (depth < 2 || stack[depth - 2].s != T.b))) return 0;
+        M.no = moveNo; M.how = move_how(); M.freshTop = !is_out(T.k) && T.k != T_OPEN_IN;
+        M.fresh = true; M.last = move_out();
+        return 1;
+    }
+    float out = move_out();
+    // (a finger is followed, not foreseen)
+    gfx_move(M.how, M.freshTop, out, T.interactive || M.dt <= 0 ? 0 : (out - M.last) / M.dt);
+    M.last = out;
+    return 2;
+}
+static bool move_there(void)
+{
+    if (!gfx_moving() || T.interactive || T.tween || T.k == T_NONE) return false;
+    return fabsf(T.k == T_PUSH ? T.bx.value / (W / 2) : T.p.value - T.p.target) < 1.0f / W;
+}
+
 /// A screen's ScrollAway alpha, from its offset alone (screens in a transition).
 static float sa_alpha_of(const fig_screen_t *s)
 {
@@ -1014,8 +1080,13 @@ static float time_of(const fig_screen_t *s)
 
 void nav_step(float dt)
 {
-    step_transition(dt);
-    // each visible screen steps
+    if (gfx_moving()) {
+        if (M.fresh) { M.fresh = false; dt = fminf(dt, 1 / 60.0f); }     // (drawing the destination took its time: not the motion's)
+        M.dt = dt;
+        step_transition(dt);
+        if (move_there()) settle();
+        if (T.k != T_NONE) return;                                       // two still pictures: nothing steps under them
+    } else step_transition(dt);
     // each visible screen steps, but one sliding away is frozen: what it shows doesn't change while it leaves (the
     // pushed-over screen, and the top one going back or being put away)
     if (T.k == T_NONE) CALL(fig_nav_top(), step, dt);

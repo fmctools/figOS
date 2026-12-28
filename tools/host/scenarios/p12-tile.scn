@@ -1,0 +1,82 @@
+# Installed apps' tiles: Tally's own (tile_draw, its button by tile_tap), a page as it's installed; Pomodoro, picked for
+# a page by the value it gives the faces; a tile that breaks closes only itself, and its app still opens.
+console app file ../../wasm-apps/tally/tally.wasm
+frames 3
+console app file ../../wasm-apps/pomodoro/pomodoro.wasm
+frames 3
+wait 1
+# the fixture Timer's tile, then Tally's
+swipe left
+wait 1.2
+expect text Timer
+swipe left
+wait 1.2
+expect text Tally
+expect text 0
+expect text Add
+shot 01-own
+tap 233 420
+wait 0.5
+tap 233 420
+wait 0.5
+expect screen face
+expect text 2
+expect still
+shot 02-counted
+# unloaded and loaded again: the count is in its store
+press top
+wait 1
+press top
+wait 33
+swipe left
+wait 1.2
+swipe left
+wait 1.2
+expect text 2
+# a tap beside the button opens the app
+tap 233 225
+wait 1.2
+expect screen tally
+expect text 2
+home
+wait 1
+# held: the apps with something for a tile (not the fixture Stopwatch); Pomodoro takes the first page, Timer moves on
+swipe left
+wait 1.2
+hold 233 233 0.8
+wait 1.0
+expect screen tile app
+expect no-text Stopwatch
+shot 03-apps
+drag 233 380 233 60 0.3
+wait 1.2
+shot 04-apps-end
+tap 233 300
+wait 1.0
+expect setting tile.0 pomodoro
+expect text 25:00
+shot 05-value
+swipe left
+wait 1.2
+expect text Timer
+# removed: its page goes, and what it was chosen for is the page's own again
+console app remove pomodoro
+wait 1
+swipe right
+wait 1.2
+expect text Timer
+# a tile that breaks as it's drawn
+console app file ../../tools/wasm/test/badtile.wasm
+frames 3
+swipe left
+wait 1.2
+swipe left
+wait 1.2
+expect text Bad tile stopped
+wait 7
+expect text This tile stopped working.
+shot 06-broke
+tap 233 225
+wait 1.2
+expect screen badtile
+expect text Still opens

@@ -584,7 +584,7 @@ bool fig__menu_touch(bool on, float x, float y, double t)
         return true;
     }
     if (D.backLevel) { D.backLevel = false; if (x - D.x0 > 60 || D.vx > 600) { fig_sfx(FIG_SFX_CLICK); level_to(NULL); } return true; }
-    if (D.dragOwn) { if (SL) fig_list_drag(SL, FIG_DRAG_END, 1, y - D.y0); return true; }   // the list flings on
+    if (D.dragOwn) { if (SL) { fig__drag_v = D.vy; fig_list_drag(SL, FIG_DRAG_END, 1, y - D.y0); } return true; }   // the list flings on
     if (!in_sheet(x, y)) { fig_sfx(FIG_SFX_CLICK); fig_menu_close(); return true; }   // the strip below: closed
     if (tool_of(D.m)) {                                                 // a tool blind: a tap is its tool's (or the handle's)
         const fig_blind_tool_t *t = tool_of(D.m);

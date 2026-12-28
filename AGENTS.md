@@ -208,6 +208,7 @@ Reference apps:
 | `apps/sleep` | the last night's record (`fig_health_sleep`): the time asleep toward its goal, the stages as a chart and as bars, the last seven nights kept in the store (the system keeps one); a scenario plays a night (`watch sleep`); as a complication |
 | `apps/workout` | a workout with `fig_hr_*` and `fig_gps_*` held through an ongoing activity, so it goes on with the screen off; time by the wall clock; a checkpoint a minute in the store, so a restart brings it back paused; End only while paused, and it asks; a history; heart rate zones |
 | `apps/stress`, `apps/oxygen` | a measurement the user starts (`fig_measure_*`): an EdgeButton that is Measure or Stop, the loading indicator while it runs, off the wrist and no answer as their own words, stopped when the screen goes; the last value and the day by hour (`stress_last`, `spo2_last`), and as a complication |
+| `apps/player` | the phone's music (`fig_media_*`): the title and the artist, previous, play or pause, next, the phone's volume by two buttons or the crown (`.rotary`); play or pause shown at once and corrected by the phone's answer; no phone and nothing playing as their own screens; a tile (the track, previous and next, Play or Pause on its EdgeButton) |
 | `apps/weather` | the HTTPS client and the place: a JSON API, refresh and backoff, stale data shown as "--" (`valid_until`), a scenario that plays the network (`http reply`), a tile, a complication; one reading and a forecast row (calm, no ring); the top bar: the place as its one button, no clock; its blind: the places, then Settings (a switch, an action, a fact) |
 
 ## The API
@@ -466,8 +467,9 @@ footer of its content), as the blind of its top bar's button: `static const fig_
 ### Tiles (`fig_tile_t`)
 
 A swipe left on the face pages through the tiles (one per app that has one, in the order apps register). A tile held
-0.5 s (not on its button) lists the apps the launcher lists, and the one picked takes that page (setting `tile.N`, N
-from 0, the first 8 pages): its tile, or, with none, its icon, which a tap opens. The OS draws
+0.5 s (not on its button) lists the apps that have something to show there, and the one picked takes that page (setting `tile.N`, N
+from 0, the first 8 pages): its tile, or, with none, the first value it gives
+the faces (`.complications`), large, in a ring when it has a range; an app with neither isn't listed. The OS draws
 Wear's primary tile layout around yours: the title slot (your icon and the title, under TimeText) and the bottom
 EdgeButton (Small); you draw the main slot (y 110…340) in your colours.
 
@@ -651,7 +653,7 @@ fig_vibrate(40, 0.5f);                    // one buzz (≤ 2 s); a pattern is th
 - Weather `code`s are the phone app's own (1…26), not mapped yet: an icon of your own or nothing, never as text. Sleep
   stages are `kind` 0 awake, 1 REM, 2 light, 3 deep; a higher one is a gap between two parts of the night. Steps, their goal,
   metres, minutes of exercise and stand hours with their goals, and each by hour are there too (`d.steps`, `d.steps_h[h]`,
-  `d.active_min`, `d.stand`, `d.stand_goal`), not yet for installed apps.
+  `d.active_min`, `d.stand`, `d.stand_goal`); for installed apps in `health_today`'s longer buffer (`FIG_H_STEPS` … in `figos_app.h`).
 - Installed apps, from figOS of 2026-12-28 on, record too: `mic_start`, `mic_stop` (was there speech), `mic_level` and
   `mic_read` (the samples, 16 kHz mono, while it runs or just after): `tools/wasm/figos_app.h`.
 - Installed apps: the same as imports (`hr_start`, `hr_bpm`, `gps_get`, `health_today`, `media_*`, `weather_*`,
@@ -1262,6 +1264,7 @@ supports them, `bin/figos dev --target board`.
 | `knob +N\|-N [S]`, `knob press\|hold [S]\|down\|up` (host) | a board with a knob (the CrowPanel): N detents over S s / its press (the top button); the window: wheel or `[` `]` turn it, `\` or Enter press it |
 | `leds`, `leds on\|off`, `expect leds lit N\|dark` (host) | a board with LEDs: what they were sent (`ok leds RRGGBB …`, as the board's console) / shots also as `NAME.leds.png` (the LEDs glowing round the glass at their places; the contact sheet and films too; on by default, `--no-leds` from the start) / how many are lit now; the window shows them always |
 | `alloc fail internal\|psram\|any N` (host) | the next N allocations from that pool return NULL, as when the board's memory runs out |
+| `alloc room KB` (host) | KB of PSRAM left from now on |
 | `face md\|bd\|co\|cd\|picker\|edit\|leave\|reload\|app ID\|off` | a face at once, the picker, the editor; an app as the face, or a face again (board too) |
 | `console faces` | the faces the picker offers, by the words `face` takes, and the one shown (`@FACE app dial "Dial", on`): FMC Companion's list |
 | `perm ID mic\|health\|location on\|off` (host) | the app's switch in Settings › Apps |
@@ -1423,12 +1426,14 @@ FIG_EXPORT(draw) void draw(void)                        // 466 × 466 coordinate
 ```
 
 - The callbacks are exports, each optional: `start` (loaded at boot), `enter`, `step(dt)`, `draw`, `tap(x, y)`,
-  `press(x, y, down)`, `drag(…)`, `top_press`, `frame(dt)` (background), `edge_tap`. One screen per app.
+  `press(x, y, down)`, `drag(…)`, `top_press`, `frame(dt)` (background), `edge_tap`, `tile_draw`, `tile_tap`. One screen per app.
 - Strings and buffers go as (pointer, length): `FIG_S("literal")`. The OS checks every range against the app's memory.
 - A callback has 250 ms and 1.5 million instructions (about 250 ms on the board); its memory is 256 KB at most (64 KB
   to start); its stack 8 KB. Keep computations short.
   `app stats ID` on the board's console: each callback's calls and time (µs, average and most).
-- A watch face: export `face_draw()` (`wasm-apps/analog`, `wasm-apps/dial`). It draws the whole glass from the time (`fig_clock`, `fig_date`,
+- A watch face: export `face_draw()` (`wasm-apps/analog`, `wasm-apps/dial`, `wasm-apps/california`; `wasm-apps/flux`: digits
+  built from rectangles, two colours parted by an edge that rises through the minute; `wasm-apps/rings`: the day's
+  activity rings from `health_today` under an analog clock). It draws the whole glass from the time (`fig_clock`, `fig_date`,
   `fig_clock_24h`, `fig_battery`); the user picks it by holding the face. The OS keeps the touches and draws the unread
   dot (16, 233) and the ongoing chip (233, 428) over it (design/os/face-model.md §9). Without a `draw()` it is a face
   only: in the picker and Settings › Apps, not in the launcher.
@@ -1436,6 +1441,11 @@ FIG_EXPORT(draw) void draw(void)                        // 466 × 466 coordinate
   `face_draw`, i 0…2, wherever it stands this frame (it may move with a hand). The OS draws the value, a tap opens it,
   and the picker's Edit fills it. false: empty; with d 0 it only answers that. Numerals round a dial: `fig_text_arc`.
   The examples are `wasm-apps/regulator` and `wasm-apps/dial`; they need a figOS that has these calls (an older one refuses to install it).
+- Its tile, a page right of the face: export `tile_draw()` (`wasm-apps/tally`). It draws the main slot (y 110…340) from its
+  state; the OS draws the icon and the name above it. `fig_edge_button` in there, every time, is the tile's own button and the
+  export `tile_tap()` its tap (without it the button opens the app, as a tap elsewhere does). The app is loaded when the page is
+  first drawn (`start()` runs, `enter()` doesn't) and unloaded 30 s after, so show what the store has. No sensors, no
+  requests to the phone from a tile: the app does those, opened. An older figOS ignores both exports.
 - Its palettes, for the user to pick one: `int p = fig_face_palette(MAIN, sizeof MAIN)` first in `face_draw` and
   `face_aod`: an array of colours (`FIG_RGB` or roles), up to 8, one that stands for each palette. Edit shows them as a
   row of dots (a swipe, the crown or a tap picks); the answer is the index, and the face draws in its colours.

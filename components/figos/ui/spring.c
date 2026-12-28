@@ -21,6 +21,7 @@ void fig_spring_init(fig_spring_t *s, float value, fig_spring_spec_t spec, float
 void fig_spring_to(fig_spring_t *s, float target)
 {
     if (target == s->target && s->resting) return;
+    s->fresh = s->resting;
     s->target = target;
     s->resting = false;
 }
@@ -59,6 +60,9 @@ bool fig_spring_step(fig_spring_t *s, float dt)
 {
     if (s->resting) return false;
     if (!(dt > 0)) return true;
+    // set off by what woke a sleeping loop (a button on a still screen): dt is the sleep's, before the motion began
+    if (s->fresh && dt > 1 / 30.0f) dt = 1 / 30.0f;
+    s->fresh = false;
     if (dt > 1) dt = 1;                                   // a stall longer than this: it simply arrives a bit later
     float x, v;
     solve(s->spec, s->value - s->target, s->velocity, dt, &x, &v);
@@ -182,17 +186,14 @@ float vtrack_velocity(const vtrack_t *v)
     if (v->n < 2) return 0;
     int last = (v->head + VT_SAMPLES - 1) % VT_SAMPLES;
     float tl = v->t[last];
-    // a straight line through the samples of the last 100 ms (no samples for 40 ms before lifting: it had stopped)
+    // a straight line through the samples of the last 100 ms, two at least: there is one a frame, at rest too, so a gap
+    // between them is a slow frame (a list's on the watch: 40 to 60 ms), not a finger that stopped
     float st = 0, sp = 0, stt = 0, stp = 0;
     int n = 0;
     for (int k = 0; k < v->n; k++) {
         int i = (last - k + VT_SAMPLES) % VT_SAMPLES;
         float dt = v->t[i] - tl;
-        if (dt < -0.1f) break;
-        if (k > 0) {
-            int j = (i + 1) % VT_SAMPLES;
-            if (v->t[j] - v->t[i] > 0.04f) break;
-        }
+        if (dt < -0.1f && n >= 2) break;
         st += dt; sp += v->p[i]; stt += dt * dt; stp += dt * v->p[i]; n++;
     }
     if (n < 2) return 0;

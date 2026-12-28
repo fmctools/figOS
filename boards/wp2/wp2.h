@@ -9,7 +9,7 @@
 enum { WP2_TOUCH_DOWN = 1, WP2_TOUCH_UP = 2, WP2_CROWN = 3, WP2_BUTTON = 4, WP2_PAUSE = 5, WP2_RESUME = 6,
        WP2_TOUCH_MOVE = 12, WP2_MOTION = 13, WP2_COVER = 0x40 /* the shell's own: a palm over the glass */,
        WP2_REPAINT = 0x41 /* the shell's own: the panel lost figOS's picture */ };
-struct wp2_event { uint8_t kind, pad; int16_t x, y, delta; };
+struct wp2_event { uint8_t kind, pad; int16_t x, y, delta; };   // a touch's delta: wp2_millis() as it happened, the low half
 
 uint32_t wp2_millis(void);
 // ms on the stock's PMU clock, 125 ms steps: it runs in deep sleep, where wp2_millis stands still
@@ -34,6 +34,17 @@ void wp2_vibrate(uint16_t duty_permille);
 int wp2_present_rgb(const uint8_t *px, int x0, int y0, int x1, int y1);
 // the frame wp2_present_rgb posted is still being read
 bool wp2_rgb_busy(void);
+// a transition's two pictures, moved by the composer at each vsync until the next wp2_present_rgb: how as board_move_t,
+// out and speed (a second) with 1 = 65536; the stats since the last call: frames, ms, the longest gap
+void wp2_move(uint8_t *top, uint8_t *under, uint32_t how, int32_t out, int32_t speed);
+void wp2_move_stats(uint32_t out[3]);
+// whole frames one after another, each at the next vsync, without the surface: a frame (false: not shown, send it as
+// any); it waits for its vsync; the one before it is still being read
+bool wp2_live_frame(const uint8_t *px);
+bool wp2_live_due(void);
+bool wp2_live_read(void);
+// a picture of sw × sh px (565: r the high bits; else R, G, B bytes) scaled to w × h at px over black, alpha 0…255; 0: done
+int32_t wp2_de_picture(uint8_t *px, uint32_t pitch, uint32_t w, uint32_t h, const void *src, uint32_t sw, uint32_t sh, uint32_t alpha);
 // the memory the C heap lives in: one arena of the stock's RES heap, taken when the view was laid out
 void *wp2_arena(size_t *bytes);
 /// A big passing buffer from the stock's own heap, only while its reserve stays free (NULL); free: false, not one of them

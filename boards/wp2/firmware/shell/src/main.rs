@@ -16,6 +16,8 @@ macro_rules! stock {
 mod audio;
 mod bench;
 mod de;
+#[path = "../../motion.rs"]
+mod motion;
 mod motor;
 mod notes;
 mod surface;
@@ -107,6 +109,8 @@ static LAST_AT: AtomicU32 = AtomicU32::new(0);
 static MOVE_QUEUED: AtomicBool = AtomicBool::new(false);
 // the touch a move belongs to: queued before a lift, it must not read the next touch's point
 static TOUCH_NO: AtomicU32 = AtomicU32::new(0);
+// when the finger was at LAST_AT (ms)
+static LAST_MS: AtomicU32 = AtomicU32::new(0);
 static KEEP_ON: AtomicBool = AtomicBool::new(false);
 static WAKE_HELD: AtomicBool = AtomicBool::new(false);
 // the stub's scheduler entry (WAKER_MSG), 0: a stub without one
@@ -304,8 +308,9 @@ fn delete() {
     wake(false);
     hold_face(false);
     // the composer done with figOS's last frame (it runs above the UI thread), then the stock's buffers are its own
+    surface::end_move();
     let at = millis();
-    while surface::posting() && millis().wrapping_sub(at) < STOP_MS {
+    while (surface::posting() || surface::held()) && millis().wrapping_sub(at) < STOP_MS {
         sleep(2);
     }
     surface::stop();
@@ -402,19 +407,23 @@ extern "C" fn input(e: *mut c_void) {
             TOUCH_NO.fetch_add(1, Ordering::Release); // before LAST_AT (wp2_event reads them the other way round)
             MOVE_QUEUED.store(false, Ordering::Release);
             LAST_AT.store(at, Ordering::Release);
-            to_figos(Event { kind: TOUCH_DOWN, x, y, ..Event::default() });
+            to_figos(Event { kind: TOUCH_DOWN, x, y, delta: millis() as i16, ..Event::default() });
         }
         PRESSING => {
             // one move queued at most, its point read when figOS takes it (wp2_event): a slow frame gets where the
             // finger is now, and the queue keeps room for the lift
-            if LAST_AT.swap(at, Ordering::Relaxed) != at && !MOVE_QUEUED.swap(true, Ordering::AcqRel)
+            let moved = LAST_AT.swap(at, Ordering::Relaxed) != at;
+            if moved {
+                LAST_MS.store(millis(), Ordering::Relaxed);
+            }
+            if moved && !MOVE_QUEUED.swap(true, Ordering::AcqRel)
                 && !to_figos(Event { kind: TOUCH_MOVE, x, y, delta: TOUCH_NO.load(Ordering::Relaxed) as i16, ..Event::default() })
             {
                 MOVE_QUEUED.store(false, Ordering::Release);
             }
         }
         _ => {
-            to_figos(Event { kind: TOUCH_UP, x, y, ..Event::default() });
+            to_figos(Event { kind: TOUCH_UP, x, y, delta: millis() as i16, ..Event::default() });
         }
     }
 }
@@ -622,6 +631,7 @@ extern "C" fn wp2_event(timeout_ms: u32, out: &mut Event) -> bool {
                 if mine() {
                     (e.x, e.y) = ((at >> 16) as i16, at as i16);
                 }
+                e.delta = LAST_MS.load(Ordering::Relaxed) as i16; // (mine only told whose it is)
             }
             *out = e;
             return true;

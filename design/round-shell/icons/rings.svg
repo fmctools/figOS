@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+<!-- figOS rings (wasm-apps/rings): the day's three rings, part filled, under the hands at 10:09 -->
+<circle id="disc" cx="96" cy="96" r="96" fill="#2B2930"/>
+<circle cx="96" cy="96" r="72" fill="none" stroke="#4A0A1C" stroke-width="15"/>
+<circle cx="96" cy="96" r="53" fill="none" stroke="#2C4510" stroke-width="15"/>
+<circle cx="96" cy="96" r="34" fill="none" stroke="#0B4446" stroke-width="15"/>
+<path d="M96 24 A72 72 0 1 1 24 96" fill="none" stroke="#FF1254" stroke-width="15" stroke-linecap="round"/>
+<path d="M96 43 A53 53 0 1 1 50.1 122.5" fill="none" stroke="#92E82A" stroke-width="15" stroke-linecap="round"/>
+<path d="M96 62 A34 34 0 1 1 62 96" fill="none" stroke="#1EEAEF" stroke-width="15" stroke-linecap="round"/>
+<path d="M96 96 L66 78" stroke="#2B2930" stroke-width="15" stroke-linecap="round"/>
+<path d="M96 96 L66 78" stroke="#F2F2F2" stroke-width="10" stroke-linecap="round"/>
+<path d="M96 96 L144 68" stroke="#2B2930" stroke-width="12" stroke-linecap="round"/>
+<path d="M96 96 L144 68" stroke="#F2F2F2" stroke-width="7" stroke-linecap="round"/>
+<circle cx="96" cy="96" r="6" fill="#F3AE07"/>
+</svg>

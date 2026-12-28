@@ -55,6 +55,7 @@ int board_phone_rpc(const void *msg, int n) { (void)msg; (void)n; return fig_pho
 // the area it was given: every frame's buffer must then be the whole picture. A pixel that changed outside the area is an
 // error too: a board that takes only the area would miss it. Its LCDC cuts each channel to the panel's bits, no dither.
 bool host_whole;
+static bool host_moved;                          // the panel shows a transition: the next frame is all new
 bool board_lcd_frame(const uint8_t *f, int x0, int y0, int x1, int y1)
 {
     if (!host_whole) return false;
@@ -63,15 +64,57 @@ bool board_lcd_frame(const uint8_t *f, int x0, int y0, int x1, int y1)
         const uint8_t *p = f + y * FIG_W * 3;
         for (int x = 0; x < FIG_W; x++, p += 3) {
             uint16_t v = (uint16_t)(p[0] >> 3 << 11 | p[1] >> 2 << 5 | p[2] >> 3);
-            if (v != host_panel[y * FIG_W + x] && (x < x0 || x >= x1 || y < y0 || y >= y1)) bad++;
+            if (!host_moved && v != host_panel[y * FIG_W + x] && (x < x0 || x >= x1 || y < y0 || y >= y1)) bad++;
             host_panel[y * FIG_W + x] = v;
         }
     }
+    if (host_moved && (x0 | y0 || x1 < FIG_W || y1 < FIG_H)) ESP_LOGE("host", "a part of a frame after a transition the board showed");
+    host_moved = false;
     if (bad) ESP_LOGE("host", "%d px changed outside the area sent (%d,%d %d,%d)", bad, x0, y0, x1, y1);
     host_sent(0, 0, FIG_W, FIG_H);
     host_panel_bands++;
     host_panel_px += (x1 - x0) * (y1 - y0);
     return true;
+}
+
+// --moves: and it moves a transition's two pictures by itself, as the watch's composer does (boards/wp2/firmware/motion.rs
+// has the maths; this is its picture in software, a pixel at a time).
+bool host_moves;
+bool board_moves(void) { return host_moves; }
+static uint16_t px565(const uint8_t *f, int x, int y, int dark)
+{
+    if (x < 0 || y < 0 || x >= FIG_W || y >= FIG_H) return 0;
+    const uint8_t *p = f + (y * FIG_W + x) * 3;
+    int k = 255 - dark;
+    return (uint16_t)((p[0] * k / 255) >> 3 << 11 | (p[1] * k / 255) >> 2 << 5 | (p[2] * k / 255) >> 3);
+}
+/// A list's row from its picture, as the watch's Display Engine scales it (here: the nearest pixel).
+bool board_picture(uint8_t *px, int pitch, int w, int h, const uint8_t *src, int sw, int sh, int alpha)
+{
+    if (!host_moves) return false;
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+        const uint8_t *v = src + ((y * 2 + 1) * sh / (h * 2) * sw + (x * 2 + 1) * sw / (w * 2)) * 3;
+        uint8_t *p = px + y * pitch + x * 3;
+        for (int k = 0; k < 3; k++) p[k] = (uint8_t)((v[k] * alpha + p[k] * (255 - alpha)) / 255);
+    }
+    return true;
+}
+void board_move(uint8_t *top, uint8_t *under, board_move_t how, float out, float speed)
+{
+    (void)speed;
+    host_moved = true;
+    const float turn = 0.4f;
+    bool zoom = how >= BOARD_MOVE_ZOOM_IN, fresh = out >= turn;
+    float off = fresh ? (1 - out) / (1 - turn) : out / turn, k = 1 + (fresh == (how == BOARD_MOVE_ZOOM_IN) ? -0.25f : 0.25f) * off;
+    int d = (int)(FIG_W * out) & ~1, full = how == BOARD_MOVE_UP ? 128 : how == BOARD_MOVE_DOWN ? 153 : 151;
+    int dx = how == BOARD_MOVE_RIGHT ? d : 0, dy = how == BOARD_MOVE_UP ? -d : how == BOARD_MOVE_DOWN ? d : 0;
+    int ux = how == BOARD_MOVE_RIGHT ? (int)(FIG_W / 4 * (1 - out)) : 0;
+    for (int y = 0; y < FIG_H; y++) for (int x = 0; x < FIG_W; x++) {
+        uint16_t *o = &host_panel[y * FIG_W + x];
+        if (zoom) *o = px565(fresh ? under : top, (int)floorf((x - FIG_W / 2) / k) + FIG_W / 2, (int)floorf((y - FIG_H / 2) / k) + FIG_H / 2, (int)(off * 255));
+        else if (x - dx >= 0 && y - dy >= 0 && y - dy < FIG_H) *o = px565(top, x - dx, y - dy, 0);
+        else *o = px565(under, x + ux, y, (int)(full * (1 - out)));
+    }
 }
 
 esp_err_t esp_lcd_panel_io_tx_param(esp_lcd_panel_io_handle_t io, int cmd, const void *param, size_t size)

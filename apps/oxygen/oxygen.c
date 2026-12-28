@@ -119,6 +119,29 @@ static void on_open(void)
     fig_nav_push(&MAIN, FIG_ENTER_PUSH);
 }
 
+// ----- its tile: the latest reading over today by hour; Measure opens the app measuring -----
+static void tile_draw(const fig_xf_t *f, float a)
+{
+    const fig_theme_t *th = fig_theme();
+    if (!allowed() || fig_health_today(&OXYGEN_APP, &day) != FIG_OK) {
+        fig_text_mid(&FIG_TYPE_BODY_MEDIUM, "Health data is off", f, FIG_REF_C, 225, th->onSurfaceVariant, a);
+        return;
+    }
+    char b[8] = "--";
+    if (day.spo2_last) snprintf(b, sizeof b, "%d%%", day.spo2_last);
+    fig_text_mid(&FIG_TYPE_NUMERAL_SMALL, b, f, FIG_REF_C, 146, day.spo2_last ? th->onSurface : th->onSurfaceVariant, a);
+    draw_day(f, a);
+}
+static const char *tile_button(int *icon) { (void)icon; return allowed() ? "Measure" : NULL; }
+static void tile_measure(void)
+{
+    fig_sfx(FIG_SFX_CLICK);
+    fig_nav_open_from(FIG_REF_C, FIG_REF_H - 56, 56);        // (out of the button)
+    on_open();
+    fig_measure_start(&OXYGEN_APP, FIG_MEASURE_SPO2);
+}
+static const fig_tile_t TILE = { .draw = tile_draw, .button = tile_button, .on_button = tile_measure };
+
 // ----- the face: the latest reading (nothing is measured for it) -----
 static bool last_get(fig_comp_type_t type, fig_comp_data_t *d)
 {
@@ -137,5 +160,5 @@ static const fig_comp_provider_t *const COMPS[] = { &LAST, NULL };
 extern const fig_app_icon_t OXYGEN_ICON;       // oxygen_icon.c (tools/gen-app-icons.py, design/round-shell/icons/oxygen.svg)
 const fig_app_t OXYGEN_APP = {
     .id = "oxygen", .name = "Blood oxygen", .icon = FIG_ICON_SPO2, .icon_image = &OXYGEN_ICON, .seed = 0x9BC2E5,
-    .needs = FIG_HW_HEALTH, .on_frame = on_frame, .on_open = on_open, .complications = COMPS,
+    .needs = FIG_HW_HEALTH, .on_frame = on_frame, .on_open = on_open, .tile = &TILE, .complications = COMPS,
 };

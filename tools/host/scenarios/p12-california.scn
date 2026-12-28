@@ -1,0 +1,44 @@
+# The California face (wasm-apps/california): Roman numerals round the top, Arabic round the bottom, its two slots on the
+# axis the hour hand is away from; its always-on version; a palette and a slot of the user's choice.
+console app file ../../wasm-apps/california/california.wasm
+frames 3
+console time set 2026-12-22 10:09
+face app california
+wait 36.4
+expect text TUE
+expect text XI
+expect text 82
+shot 01-ten-past-ten
+console time set 2026-12-22 12:00
+wait 8.2
+shot 02-noon
+# the always-on display: its own face_aod, no seconds; awake, the face
+console time set 2026-12-22 10:09
+wait 1
+ambient on
+wait 1
+shot 03-aod
+ambient off
+wait 4
+expect screen face
+# hold: the picker, and Edit; the top slot's provider picked, the next palette with the crown
+console timer 600 272 run
+hold 233 40 0.7
+wait 1
+expect text California
+expect text Edit
+shot 04-picker
+tap 233 420
+wait 1
+shot 05-editor
+tap 233 141
+wait 1
+tap 233 320
+wait 1
+expect setting fs0.california timer.left
+knob +1
+wait 0.5
+tap 233 30
+wait 1
+expect setting fp.california 1
+shot 06-sky-and-timer

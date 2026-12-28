@@ -150,3 +150,5 @@ tap 233 420
 wait 1.2
 expect screen date & time
 shot 30-datetime-set
+# the scroll indicator goes (test.sh compares the last picture with --moves)
+wait 1.5

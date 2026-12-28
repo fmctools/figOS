@@ -137,3 +137,30 @@ extern "C" fn wp2_de_blend(px: *mut u8, pitch: u32, w: u32, h: u32, argb: u32, m
     stock!(f(2), fn(usize, i32) -> i32)(DE_DEV, inst);
     if r < 0 { -4 } else { 0 }
 }
+
+/// figOS's thread: a picture as the stock moves its own: sw × sh px of RGB_888 at `src`, its rows packed,
+/// scaled to w × h at px (pitch bytes a row) over black, at `alpha` (255: as it is). 0 done; < 0 as wp2_de_rect.
+#[unsafe(no_mangle)]
+extern "C" fn wp2_de_picture(px: *mut u8, pitch: u32, w: u32, h: u32, src: *mut u8, sw: u32, sh: u32, alpha: u32) -> i32 {
+    if GAVE_UP.load(Ordering::Relaxed) {
+        return -1;
+    }
+    let api = unsafe { *(DE_DEV as *const usize).add(2) as *const usize };
+    let f = |i: usize| unsafe { *api.add(i) };
+    let inst = stock!(f(1), fn(usize, u32) -> i32)(DE_DEV, 0);
+    if inst < 0 {
+        return -3;
+    }
+    let row = sw * 3;
+    let to = Buf { desc: Desc { size: pitch * h, format: RGB_888, pitch, width: w, height: h as u16 }, px_ofs: 0, addr: px as u32 };
+    let fg = Buf { desc: Desc { size: row * sh, format: RGB_888, pitch: row, width: sw, height: sh as u16 }, px_ofs: 0, addr: src as u32 };
+    sync_psram(px, pitch * (h - 1) + w * 3);
+    sync_psram(src, row * sh);
+    let r = stock!(f(7), fn(usize, i32, *const Buf, *const Buf, u32, *const Buf, u32) -> i32)(DE_DEV, inst, &to, &fg, alpha << 24, core::ptr::null(), 0xFF00_0000);
+    if r >= 0 && stock!(f(11), fn(usize, i32, i32) -> i32)(DE_DEV, inst, 500) < 0 {
+        GAVE_UP.store(true, Ordering::Relaxed);
+        return -5;
+    }
+    stock!(f(2), fn(usize, i32) -> i32)(DE_DEV, inst);
+    if r < 0 { -4 } else { 0 }
+}

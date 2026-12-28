@@ -112,7 +112,8 @@ outside the rectangles gfx sends and clears; the first such frame is written as 
 firmware logs an error (`ESP_LOGE`). `--hashes FILE` writes a CRC of the panel for every frame. `--fresh` clears the
 whole buffer and resends the whole frame every frame. `--whole` plays a board that shows whole buffers (the watch, its
 channels cut to RGB565, the dither in the frame: `gfx_trunc`): the
-panel is the last buffer given, and a pixel that changed outside the area given with it is an error. `-v` prints the firmware's logs.
+panel is the last buffer given, and a pixel that changed outside the area given with it is an error. `--moves` is such a board that also shows the screen transitions itself from two still frames
+(`board_move`, core/board.h; the watch's composer, here in software). `-v` prints the firmware's logs.
 
 ## Tests (`make test`, `test.sh`)
 
@@ -121,7 +122,8 @@ panel is the last buffer given, and a pixel that changed outside the area given 
 2. When an extension makes a contact sheet (`figos-host sheet`), it is compared with `GOLDEN/sheet.png`.
 3. Damage tracking: every scenario runs damage-limited and `--fresh`, then both again with `--whole`, and the panel's CRC must be the same
    after every frame. A panel built only from the bands gfx sends must equal a full render, in both buffers. When a
-   frame differs, the first one is written from both runs (`build/out/damage-<scenario>-limited/`, `-whole/`) with a diff.
+   frame differs, the first one is written from both runs (`build/out/damage-<scenario>-limited/`, `-whole/`) with a diff. A `--moves` run of each scenario must end on the picture
+   its `--whole` run ends on.
 
 4. Mistakes the harness must catch (`mistakes/*.scn`): each plants one mistake through the fixture's `console mistake
    WHAT` and must fail with the exit code and the words its `# expect-exit N` and `# expect-text WORDS` lines give.
@@ -369,6 +371,7 @@ tools/host/
 | `p3-face-edit` | the face picker, the editor, a slot's provider list |
 | `p3-face-escape` | the way back to the picker when an app is the face: the power menu's Change face and Settings › Face |
 | `p3-faces` | the four faces with every data set, the digit roll on the minute |
+| `p12-picker` | the face picker with several installed faces: pictures, none of them left running; one chosen while memory is short shows, not the OS's |
 | `p3-link` | figOS Link's system UI: pairing, a host app's request, Allow, a device's page, Forget |
 | `p4-open-then-slide` | a page opened from a quick settings tile takes a finger at once |
 | `p4-quick-settings` | who owns the pull down from the top: the system's screens, an app that opts in, an app that doesn't |

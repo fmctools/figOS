@@ -75,14 +75,12 @@ static void ent_open(int i, float cx, float cy, float r)
     fig_nav_open_from(0, 0, 0);
 }
 
-/// An entry's icon: a circle of size px round (cx, cy) through f, at alpha a, dimmed to dim (a multiply toward black);
-/// its glyph from the size cache; its state (ring, badge); pressed: the 10 % state layer.
-static void draw_icon(int i, const fig_xf_t *f, float a, float cx, float cy, float size, float dim, bool pressed)
+/// Its artwork (ui/app_icon.h), else its own drawing or its glyph on a disc; the Settings entry: the OS's artwork.
+static void draw_art(int i, const fig_xf_t *f, float a, float cx, float cy, float size, float dim)
 {
     const fig_app_t *app = ent_app(i);
-    const fig_theme_t *th = ent_theme(i), *sys = fig_theme();
-    float r = size / 2;
-    // its artwork (ui/app_icon.h), else its own drawing or its glyph on a disc; the Settings entry: the OS's artwork
+    const fig_theme_t *th = ent_theme(i);
+    const float r = size / 2;
     fig__set_theme(th);
     if (app) fig_app_icon_dim(f, a, app, cx, cy, size, dim);
     else if (ent_ph(i) || !fig_app_icon_art(f, a, &FIG_SETTINGS_ICON, cx, cy, size, dim)) {
@@ -91,6 +89,18 @@ static void draw_icon(int i, const fig_xf_t *f, float a, float cx, float cy, flo
         fig_icon(f, ent_ph(i) ? FIG_ICON_ADD : FIG_ICON_SETTINGS, cx, cy, size * 0.6f, fig_rgb(on.r * dim, on.g * dim, on.b * dim), a);
     }
     fig__set_theme(NULL);
+}
+static void art_draw(void *ctx, int x, int y) { const fig_xf_t f = { 1, x, y }; draw_art(*(int *)ctx, &f, 1, ISZ / 2, ISZ / 2, ISZ, 1); }
+/// An entry's icon: a circle of size px round (cx, cy) through f, at alpha a, dimmed to dim (a multiply toward black);
+/// its glyph from the size cache; its state (ring, badge); pressed: the 10 % state layer.
+static void draw_icon(int i, const fig_xf_t *f, float a, float cx, float cy, float size, float dim, bool pressed)
+{
+    const fig_app_t *app = ent_app(i);
+    const fig_theme_t *sys = fig_theme();
+    float r = size / 2;
+    // while the grid moves, its picture (they don't overlap: a row's step is more than an icon's size)
+    if (!listMode && gfx_sprite(&nE, (uint32_t)i, (int)ISZ, (int)ISZ, art_draw, &i, FIG_X(f, cx - r), FIG_Y(f, cy - r), size * f->k, size * f->k, 0, FIG_H, a * dim)) shape_clip_round(true);
+    else draw_art(i, f, a, cx, cy, size, dim);
     if (pressed) fig_circle(f, cx, cy, r, sys->onSurface, a * FIG_STATE_PRESSED);
     float p = app && app->progress ? app->progress() : -1;
     if (p >= 0) {
@@ -342,7 +352,7 @@ static void l_enter(void)
 
 static void l_step(float dt)
 {
-    if (!listMode) { grid_step(dt); fig_nav_scroll_away(G.v); return; }   // TimeText scrolls away with the first row
+    if (!listMode) { extern void fig__list_moves(bool on); fig__list_moves(grid_step(dt)); fig_nav_scroll_away(G.v); return; }   // TimeText scrolls away with the first row
     if (!L) return;
     listFocusT += dt;
     bool moving = L->sl.dragging || L->sl.fling.on;

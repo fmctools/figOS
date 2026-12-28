@@ -49,6 +49,7 @@ typedef struct {
     fig_spring_spec_t spec;
     float threshold;      // "visibility threshold": closer than this and slower than threshold × 62.5 /s is at rest
     bool resting;
+    bool fresh;           // just set off from rest: its next step is a frame's at most, whatever dt says
 } fig_spring_t;
 
 void fig_spring_init(fig_spring_t *s, float value, fig_spring_spec_t spec, float threshold);

@@ -1,5 +1,5 @@
 // Tally: an installable figOS app (tools/wasm/figos_app.h). A count kept in the app's store: the EdgeButton adds one,
-// the minus button under the number takes one back. A ring shows the count against the next ten.
+// the minus button under the number takes one back. A ring shows the count against the next ten. Its tile counts too.
 // Build: tools/wasm/build.sh wasm-apps/tally/tally.c   Install: bin/figos install wasm-apps/tally/tally.wasm
 #include "figos_app.h"
 
@@ -27,6 +27,15 @@ FIG_EXPORT(tap) void tap(float x, float y)
 }
 
 FIG_EXPORT(edge_tap) void edge_tap(void) { count++; save(); }
+
+// its tile (a page right of the watch face): the count, and Add
+FIG_EXPORT(tile_draw) void tile_draw(void)
+{
+    char b[12];
+    fig_text(FIG_T_NUMERAL_EXTRA_LARGE, b, fig_itoa(count, b), 233, 225, FIG_ALIGN_MIDDLE, FIG_C_ON_SURFACE, 1);
+    fig_edge_button(FIG_S("Add"), FIG_I_ADD);
+}
+FIG_EXPORT(tile_tap) void tile_tap(void) { count++; save(); }
 
 FIG_EXPORT(draw) void draw(void)
 {

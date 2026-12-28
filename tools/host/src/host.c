@@ -376,11 +376,12 @@ static void run_line(char *line)
         host_in.ax += 2; wait_s(0.07); host_in.ax = ax - 2; wait_s(0.07); host_in.ax = ax; host_in.ay = ay; host_in.az = az;
     }
     else if (!strcmp(cmd, "log")) fprintf(stderr, "[%8.3f frame %d] %s\n", host_now(), frame, args);
-    else if (!strcmp(cmd, "alloc")) {            // alloc fail internal|psram|any N: the next N allocations from that pool fail
-        extern void host_alloc_fail(int pool, int n);
+    else if (!strcmp(cmd, "alloc")) {            // alloc fail internal|psram|any N: the next N allocations from that pool fail; alloc room KB: PSRAM left from now
+        extern void host_alloc_fail(int pool, int n), host_heap_room(int kb);
         char what[16] = "", pool[16] = ""; int k = 1;
-        if (sscanf(args, "%15s %15s %d", what, pool, &k) < 2 || strcmp(what, "fail")) bad(line);
-        host_alloc_fail(!strcmp(pool, "internal") ? 0 : !strcmp(pool, "psram") ? 1 : -1, k);
+        if (sscanf(args, "room %d", &k) == 1) host_heap_room(k);
+        else if (sscanf(args, "%15s %15s %d", what, pool, &k) < 2 || strcmp(what, "fail")) bad(line);
+        else host_alloc_fail(!strcmp(pool, "internal") ? 0 : !strcmp(pool, "psram") ? 1 : -1, k);
     }
     else if (!strcmp(cmd, "expect")) {           // expect WHAT ARGS: what the screen must be now, else the run fails (a labelled shot)
         char what[32] = "";
@@ -1600,6 +1601,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--check")) opt.check = true;
         else if (!strcmp(argv[i], "--fresh")) { opt.fresh = true; gfx_skip_off = true; }   // the reference: every frame drawn and sent
         else if (!strcmp(argv[i], "--whole")) host_whole = gfx_trunc = true;
+        else if (!strcmp(argv[i], "--moves")) host_moves = host_whole = gfx_trunc = true;
         else if (!strcmp(argv[i], "--hashes") && i + 1 < argc) opt.hashes = fopen(argv[++i], "w");
         else if (!strcmp(argv[i], "--dump-frame") && i + 1 < argc) { if (opt.ndump < 64) opt.dump[opt.ndump++] = atoi(argv[++i]); }
         else if (!strcmp(argv[i], "--tol") && i + 1 < argc) tol = atoi(argv[++i]);
@@ -1658,7 +1660,12 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "wasm-test")) { extern int wasm_test(void); r = wasm_test(); }   // installed apps (src/wasm_test.c)
 #endif
     else { fprintf(stderr, "unknown command %s\n", argv[1]); return 2; }
-    if (opt.hashes) fclose(opt.hashes);
+    if (opt.hashes) {
+        fclose(opt.hashes);
+        static uint8_t rgb[NPX * 3];
+        host_panel_rgb(rgb);                      // (a transition the board shows blackens the corners outside the glass)
+        printf("last picture under the glass: %08x\n", (unsigned)esp_rom_crc32_le(0, rgb, sizeof rgb));
+    }
     if (opt.frames) fclose(opt.frames);
     fflush(stdout);
     _exit(r);                       // the firmware's tasks are parked on their waits: leave them there

@@ -29,7 +29,16 @@
 //                                                      //   row i drawn in its own coordinates, (0, 0) … (w, h)
 //   FIG_EXPORT(list_tap) void list_tap(int i) { … }    // a tap on row i (tap() has the taps beside the rows)
 //   FIG_EXPORT(face) void face(void) { … }             // a watch face asks for its value: fig_face_value (nothing: an
-//                                                      //   empty slot). Only an app with a frame()
+//                                                      //   empty slot). Only an app with a frame(). Its tile too, when
+//                                                      //   it has no tile_draw() and the user gives it a page (a tile held)
+//   FIG_EXPORT(tile_draw) void tile_draw(void) { … }   // its tile, a page right of the watch face (a swipe left): the main
+//                                                      //   slot, y 110…340, from state only. The OS draws the icon and the name
+//                                                      //   above it; fig_edge_button() in here is the tile's own button (say it
+//                                                      //   every time; none: no button), a tap elsewhere opens the app. enter()
+//                                                      //   hasn't run (start() has): read what it shows from the store. No
+//                                                      //   sensor, no phone, no permission dialog from here or tile_tap()
+//   FIG_EXPORT(tile_tap) void tile_tap(void) { … }     // the tile's button tapped (without it: the app opens). An older
+//                                                      //   figOS ignores both: no tile
 //   FIG_EXPORT(face_draw) void face_draw(void) { … }   // the app is a watch face too: it draws the whole glass, from the
 //                                                      //   time and its state only (a still face sends nothing). Offered in
 //                                                      //   the face picker; the OS keeps every touch, and draws the unread
@@ -172,7 +181,13 @@ FIG_IMPORT(gps_get) int fig_gps_get(double *out, int bytes);
 enum { FIG_H_KCAL, FIG_H_GOAL, FIG_H_HR_MIN, FIG_H_HR_MAX, FIG_H_HOURS_AT };
 enum { FIG_H_HR_LO, FIG_H_HR_HI, FIG_H_SPO2_LO, FIG_H_SPO2_HI, FIG_H_STRESS_LO, FIG_H_STRESS_HI };
 #define FIG_H_ROW(row) (FIG_H_HOURS_AT + 24 * (row))
-#define FIG_HEALTH_INTS (FIG_H_HOURS_AT + 6 * 24)
+enum { FIG_H_STEPS = FIG_H_HOURS_AT + 6 * 24, FIG_H_STEPS_GOAL, FIG_H_DISTANCE_M,
+       FIG_H_ACTIVE_MIN, FIG_H_ACTIVE_GOAL, FIG_H_STAND, FIG_H_STAND_GOAL, FIG_H_ACTIVITY_HOURS_AT };
+enum { FIG_H_STEPS_H, FIG_H_KCAL_H, FIG_H_ACTIVE_H, FIG_H_STAND_H };
+#define FIG_H_ACTIVITY_ROW(row) (FIG_H_ACTIVITY_HOURS_AT + 24 * (row))
+#define FIG_HEALTH_INTS (FIG_H_ACTIVITY_HOURS_AT + 4 * 24)
+// Activity totals and hourly rows are appended to preserve the original health_today buffer layout. An older, shorter
+// buffer still gets the heart-rate, SpO2 and stress rows; FIG_HEALTH_INTS includes the full day's activity records.
 FIG_IMPORT(health_today) int fig_health_today(int *out, int bytes);   // FIG_OK, FIG_ERR_DENIED …
 /// the last night: valid, start, end (UTC), n, then n × (kind 0…3, seconds) (fig_health.h: kinds aren't named yet)
 #define FIG_SLEEP_INTS (4 + 2 * 50)

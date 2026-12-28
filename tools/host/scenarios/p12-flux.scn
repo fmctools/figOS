@@ -1,0 +1,52 @@
+# The Flux face (wasm-apps/flux): block numerals that fill the glass, a second colour risen through the minute a step a
+# second, the next minute begun on it; 24 hours; a palette picked; the OS's own time on the always-on display.
+console app file ../../wasm-apps/flux/flux.wasm
+frames 3
+console time set 2026-12-22 10:09
+face app flux
+wait 20.4
+shot 01-a-third
+wait 38
+shot 02-nearly
+wait 2
+shot 03-next-minute
+# every numeral, cut where the edge stands
+console time 24h on
+console time set 2026-12-22 23:45
+wait 30.4
+shot 04-evening
+console time set 2026-12-22 16:27
+wait 44.4
+shot 05-afternoon
+console time set 2026-12-22 18:38
+wait 13.4
+shot 06-six-thirty-eight
+console time 24h off
+wait 1
+# hold: the picker, and Edit for its palettes; the next one with the crown, kept
+hold 233 40 0.7
+wait 1
+expect text Flux
+expect text Edit
+shot 07-picker
+tap 233 420
+wait 1
+knob +1
+wait 0.5
+shot 08-editor
+tap 233 30
+wait 1
+expect setting fp.flux 1
+shot 09-orange
+# no always-on version of its own: the OS's time
+ambient on
+wait 1
+shot 10-aod
+ambient off
+wait 2
+expect screen face
+# a face only: not in the launcher
+press top
+wait 1
+expect screen apps
+expect no-text Flux

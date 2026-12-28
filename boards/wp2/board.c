@@ -56,7 +56,7 @@ volatile uint32_t wp2_pauses;   // PAUSEs seen (a stall that spans one isn't one
 static struct {
     // what the finger did, one entry a frame (board_touch), moves merged into one: a lift and the next touch within one
     // slow frame read as the finger jumping there, a scroll where a tap was
-    struct { int16_t x, y; bool on, start; } q[16];
+    struct { int16_t x, y; bool on, start; uint16_t ms; } q[16];
     int qn;
     bool on, cancel;                // what figOS saw last; a pause took the finger, its lift never comes
     int x0, y0;                     // the down point
@@ -74,11 +74,12 @@ static struct {
 #define TAP_ZONE 24
 
 static bool finger(void) { return in.qn ? in.q[in.qn - 1].on : in.on; }   // down, as the stock last said
+static uint16_t touch_ms;       // when the event being read happened (wp2_millis' low half)
 static void touch_push(bool on, bool start, int x, int y)
 {
     if (on && !start && in.qn && in.q[in.qn - 1].on && !in.q[in.qn - 1].start) in.qn--;
     if (in.qn == 16) memmove(in.q, in.q + 1, sizeof in.q[0] * --in.qn);
-    in.q[in.qn].x = (int16_t)x; in.q[in.qn].y = (int16_t)y; in.q[in.qn].on = on; in.q[in.qn++].start = start;
+    in.q[in.qn].x = (int16_t)x; in.q[in.qn].y = (int16_t)y; in.q[in.qn].on = on; in.q[in.qn].ms = touch_ms; in.q[in.qn++].start = start;
 }
 // the last touches, ms down / px away (Diagnostics): what TAP_ZONE is tuned by
 static struct { uint16_t ms, px; } touches[6];
@@ -89,6 +90,27 @@ static void touch_at(int x, int y)
     if (d > in.far) in.far = d;
     if (d > TAP_ZONE) in.drag = true;
     if (in.drag) touch_push(true, false, x, y);
+}
+
+// `drag X0 Y0 X1 Y1 MS`: a finger of the console's, for a measurement with nobody at the watch
+static struct { int x0, y0, x1, y1; uint32_t t0, ms; bool on; } dragging;
+static void drag_cmd(const char *a, const char *rest)
+{
+    int v[5];
+    if (!a || !rest || sscanf(rest, "%d %d %d %d", v + 1, v + 2, v + 3, v + 4) != 4 || v[4] < 1 || finger()) { printf("@ERR drag X0 Y0 X1 Y1 MS\n"); return; }
+    dragging = (typeof(dragging)){ in.x0 = atoi(a), in.y0 = v[1], v[2], v[3], wp2_millis(), (uint32_t)v[4], true };
+    in.drag = false; in.far = 0;
+    touch_ms = (uint16_t)dragging.t0;
+    touch_push(true, true, in.x0, in.y0);
+}
+static void drag_step(void)
+{
+    if (!dragging.on) return;
+    uint32_t now = wp2_millis(), t = now - dragging.t0;
+    int k = t < dragging.ms ? (int)t : (int)dragging.ms, n = (int)dragging.ms;
+    touch_ms = (uint16_t)(dragging.t0 + k);
+    touch_at(dragging.x0 + (dragging.x1 - dragging.x0) * k / n, dragging.y0 + (dragging.y1 - dragging.y0) * k / n);
+    if (t >= dragging.ms) { dragging.on = false; touch_push(false, false, 0, 0); }
 }
 
 // ----- the phone: its notifications as figOS's own, from the stock's message list (ANCS or the phone app fill it).
@@ -655,7 +677,7 @@ static void diag_cmd(const char *a, const char *rest)
     (void)a; (void)rest;
     char s[520];
     board_diag(s, sizeof s);
-    printf("@DIAG %s\n", s);
+    for (size_t i = 0, n = strlen(s); i < n; i += 100) printf("@DIAG %.100s\n", s + i);   // (a console message is 128 bytes)
 }
 // `fps` twice: the frames figOS sent between the two (swipe, open the launcher meanwhile)
 static void fps_cmd(const char *a, const char *rest)
@@ -676,6 +698,10 @@ static void fps_cmd(const char *a, const char *rest)
     if (t0 && s[0]) printf("@SEND per frame ms: queued %.1f, cache sync %.1f, post %.1f, composer %.1f (%lu posts)\n",
                            (double)s[1] / s[0], (double)s[2] / s[0], (double)(s[3] - s[2]) / s[0], (double)s[4] / s[0],
                            (unsigned long)s[0]);
+    uint32_t m[3];                                   // transitions the composer ran: frames, ms, the longest gap
+    wp2_move_stats(m);
+    if (t0 && m[1]) printf("@MOVE %.1f fps (%lu frames in %lu ms, longest gap %lu ms)\n", m[0] * 1000.0 / m[1], (unsigned long)m[0],
+                           (unsigned long)m[1], (unsigned long)m[2]);
     extern uint32_t fig__work_ms;                    // (os.c: ms of figOS's work in its frame loop, the waits for a buffer left out)
     static uint32_t w0;
     if (t0 && f != f0) printf("@WORK %.1f ms a frame sent\n", (double)(fig__work_ms - w0) / (f - f0));
@@ -820,6 +846,7 @@ void wp2_input_poll(uint32_t timeout_ms)
     uint32_t until = wp2_millis() + timeout_ms;
     for (;;) {
         if (vib_until && (int32_t)(wp2_millis() - vib_until) >= 0) { vib_until = 0; wp2_vibrate(0); }
+        drag_step();
         audio_pump();
         zone_poll();
         pkg_poll();
@@ -840,6 +867,7 @@ void wp2_input_poll(uint32_t timeout_ms)
             break;
         }
         until = wp2_millis();                           // one came: the rest without waiting
+        touch_ms = (uint16_t)ev.delta;                  // (the touch's kinds)
         switch (ev.kind) {
         case WP2_TOUCH_DOWN:
             if (finger()) touch_push(false, false, 0, 0);           // its lift was lost
@@ -995,13 +1023,17 @@ bool host_pace(double t_start)
     return false;
 }
 
+static uint16_t touch_age;
+float board_touch_age(void) { return touch_age / 1000.0f; }
 bool board_touch(int *x, int *y)
 {
     static int16_t lx, ly;
+    touch_age = 0;
     if (in.cancel) { in.cancel = false; fig_nav_touch_cancel(); }
     if (in.qn) {
         in.on = in.q[0].on;
         if (in.on) { lx = in.q[0].x; ly = in.q[0].y; }
+        touch_age = (uint16_t)(wp2_millis() - in.q[0].ms);
         memmove(in.q, in.q + 1, sizeof in.q[0] * --in.qn);
     }
     if (in.on) { *x = lx; *y = ly; }
@@ -1105,6 +1137,7 @@ void board_init(void)
     fig_console_add("detest", detest_cmd);
     fig_console_add("deblend", deblend_cmd);
     fig_console_add("awake", awake_cmd);
+    fig_console_add("drag", drag_cmd);
     fig_console_add("de", de_cmd);
     gfx_hw_cov = de_cov;
 #ifdef FIG_SPAN_PROF
@@ -1473,6 +1506,33 @@ bool board_lcd_frame(const uint8_t *f, int x0, int y0, int x1, int y1)
     while ((rc = wp2_present_rgb(f, x0, y0, x1 - 1, y1 - 1)) == 1) vTaskDelay(1);
     while (rc == 0 && wp2_rgb_busy()) vTaskDelay(1);
     return true;
+}
+
+// a transition: the composer moves the two pictures at each vsync (firmware/motion.rs, stub/src/fx.rs)
+bool board_moves(void) { return true; }
+void board_move(uint8_t *top, uint8_t *under, board_move_t how, float out, float speed)
+{
+    hold_clock();
+    wp2_move(top, under, how, (int32_t)(out * 65536), (int32_t)(speed * 65536));
+}
+
+// frames one after another (the same hooks). The waits end by themselves when a popup takes the glass; 300 ms: the panel off
+bool board_live_frame(const uint8_t *f)
+{
+    extern uint32_t wp2_frames;
+    uint32_t t = wp2_millis();
+    hold_clock();
+    while (wp2_live_due() && wp2_millis() - t < 300) vTaskDelay(1);
+    if (!wp2_live_frame(f)) return false;
+    wp2_frames++;
+    while (wp2_live_read() && wp2_millis() - t < 300) vTaskDelay(1);
+    return true;
+}
+
+// a moving list's row, its picture scaled by the Display Engine as the stock's own (firmware/shell/src/de.rs)
+bool board_picture(uint8_t *px, int pitch, int w, int h, const uint8_t *src, int sw, int sh, int alpha)
+{
+    return !wp2_de_picture(px, (uint32_t)pitch, (uint32_t)w, (uint32_t)h, src, (uint32_t)sw, (uint32_t)sh, (uint32_t)alpha);
 }
 
 esp_err_t esp_lcd_panel_draw_bitmap(esp_lcd_panel_handle_t p, int x0, int y0, int x1, int y1, const void *data)

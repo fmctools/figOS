@@ -14,6 +14,7 @@
 #include "recovery.h"
 #include "recstore.h"
 #include "store.h"
+#include "text.h"
 
 static int fails, checks;
 // the board's flash reads (flashbench's `read` rows, 2026-10-25), for the open-time estimate
@@ -847,32 +848,71 @@ static void test_dither(void)
     CHECK(!tint && !twice && !back && !far, "dither: %d px tinted, %d greys changed by a second pass, %d darker than the one before, %d off", tint, twice, back, far);
 }
 
-// ----- curved text (ui/curved_text.c): a glyph that got no memory isn't kept blank -----
-static void test_curved_no_memory(void)
+// ----- icons and curved text with a full heap (the watch's, shared with the installed apps): drawn all the same -----
+static int lit(int x0, int y0, int x1, int y1)          // in reference px, on any panel
 {
-    extern int ct__alloc_fail;
-    bool ct__glyph(int f, int size4, uint32_t cp);
-    void ct_stats(int *hits, int *misses, int *kept), ct_flush(void);
-    int kept;
-    ct__glyph(0, 96, 'x'); ct_flush();
-    ct__alloc_fail = 1000;
-    bool none = ct__glyph(0, 96, 'A');
-    ct_stats(NULL, NULL, &kept);
-    CHECK(!none && kept == 0, "curved: a glyph with no memory: picture %d, kept %d (want 0, 0)", none, kept);
-    ct__alloc_fail = 0;
-    bool got = ct__glyph(0, 96, 'A') && ct__glyph(0, 96, 'B');
-    ct_stats(NULL, NULL, &kept);
-    CHECK(got && kept == 2, "curved: the same glyph with memory: picture %d, kept %d (want 1, 2)", got, kept);
-    ct__alloc_fail = 1;                                  // one block short: the others go, and it is drawn
-    got = ct__glyph(0, 96, 'C');
-    ct_stats(NULL, NULL, &kept);
-    CHECK(got && kept == 1, "curved: a glyph one block short: picture %d, kept %d (want 1, 1)", got, kept);
-    ct__alloc_fail = 0; ct_flush();
+    int n = 0;
+    for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++)
+        n += gfx_rgb()[(y * FIG_H / FIG_REF_H * FIG_W + x * FIG_W / FIG_REF_W) * 3 + 1] > 128;
+    return n;
+}
+static void test_pictures_no_memory(void)
+{
+    extern void host_alloc_fail(int pool, int n);
+    const fig_color_t white = { 1, 1, 1 };
+    const fig_curved_style_t top = fig_curved_top(&FIG_TYPE_LABEL_MEDIUM);
+    if (!gfx_rgb()) gfx_init();
+    gfx_begin();
+    fig_text_layer(&FIG_TYPE_LABEL_MEDIUM, "x", 0, 1, FIG_TEXT_LEFT);     // (the caches are taken at the first text)
+    text_flush();
+    int bad = 0;
+    host_alloc_fail(-1, 1 << 20);
+    // every icon at two sizes, twice over: more than a half of the cache holds, so its older half goes meanwhile
+    for (int k = 0; k < 2; k++)
+        for (int size = 48; size <= 96; size += 48)
+            for (int id = 1; id < FIG_ICON_COUNT; id++) {
+                memset(gfx_rgb(), 0, FIG_W * FIG_H * 3);
+                fig_icon(&FIG_XF_ID, id, 233, 233, size, white, 1);
+                bad += lit(233 - size / 2, 233 - size / 2, 233 + size / 2, 233 + size / 2) < size;
+            }
+    memset(gfx_rgb(), 0, FIG_W * FIG_H * 3);
+    fig_curved_draw(&top, "San Francisco", white, 1);
+    int arc = lit(100, 0, 366, 60);
+    host_alloc_fail(-1, 0);
+    text_stats_t t;
+    text_stats(&t);
+    CHECK(!bad && arc > 200, "a full heap: %d icons missing, %d px of curved text (want 0, > 200)", bad, arc);
+    CHECK(t.glyph_flips > 0, "a full heap: the glyph cache never dropped its older half (%d icons)", FIG_ICON_COUNT - 1);
+    memset(gfx_rgb(), 0, FIG_W * FIG_H * 3);
+}
+
+// a motion set off by what woke a sleeping loop: its first step is a frame's, not the sleep's; the next ones are dt's
+static void test_spring_first_step(void)
+{
+    fig_spring_t a, b;
+    fig_spring_init(&a, 0, FIG_SPRING_WEAR_STANDARD_DEFAULT_SPATIAL, 0.0005f); b = a;
+    fig_spring_to(&a, 1); fig_spring_to(&b, 1);
+    fig_spring_step(&a, 1); fig_spring_step(&b, 1 / 30.0f);
+    CHECK(a.value == b.value && a.value < 0.5f, "spring: first step of 1 s went to %.3f (want %.3f)", a.value, b.value);
+    CHECK(!fig_spring_step(&a, 1) && a.value == 1, "spring: a later step of 1 s went to %.3f (want 1)", a.value);
+}
+
+// a list's frame takes the watch 40 to 60 ms, and there is a sample a frame: a flick keeps its speed, a stop has none
+static void test_slow_flick(void)
+{
+    vtrack_t v;
+    vtrack_reset(&v);
+    for (int i = 0; i < 4; i++) vtrack_add(&v, 100 + i * 0.06, i * 60);
+    CHECK(fabsf(vtrack_velocity(&v) - 1000) < 5, "flick at 60 ms a frame: %.0f px/s (want 1000)", vtrack_velocity(&v));
+    for (int i = 4; i < 9; i++) vtrack_add(&v, 100 + i * 0.033, 180);
+    CHECK(vtrack_velocity(&v) == 0, "flick that stopped: %.0f px/s (want 0)", vtrack_velocity(&v));
 }
 
 int sys_test(void)
 {
-    test_curved_no_memory();
+    test_spring_first_step();
+    test_slow_flick();
+    test_pictures_no_memory();
     test_dither();
     test_frame_period();
     test_watch();
