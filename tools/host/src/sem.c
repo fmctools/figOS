@@ -307,4 +307,6 @@ void host_sem_ink(float x0, float y0, float x1, float y1, float a) { SEM_IN(); h
 
 void host_sem_arc(int kind, const char *label, float cx, float cy, float r_in, float r_out, float a0, float a1, float a) { SEM_IN(); host_sem_arc_body(kind, label, cx, cy, r_in, r_out, a0, a1, a); SEM_OUT(); }
 
-void host_sem_target(const char *label, float x0, float y0, float x1, float y1) { SEM_IN(); host_sem_target_body(label, x0, y0, x1, y1); SEM_OUT(); }
+static bool targetsMuted;
+void host_sem_mute_targets(bool on) { targetsMuted = on; }
+void host_sem_target(const char *label, float x0, float y0, float x1, float y1) { if (targetsMuted) return; SEM_IN(); host_sem_target_body(label, x0, y0, x1, y1); SEM_OUT(); }

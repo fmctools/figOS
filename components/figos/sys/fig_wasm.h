@@ -1,5 +1,6 @@
 // (the OS's own) installed apps: WebAssembly modules in a sandbox (sys/wasm_apps.c, design/os/installable-apps.md)
 #pragma once
+#include <stddef.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -27,6 +28,10 @@ const char *fig__wasm_uninstall(const char *id);
 int fig__wasm_count(void);
 /// a is an installed app's.
 bool fig__wasm_is(const struct fig_app *a);
+/// The memory a loaded installed app holds (about: module, its memory, stack), else 0.
+size_t fig__wasm_bytes(const struct fig_app *a);
+/// Unloads it (not while its screen is on the stack, nor the face app's).
+void fig__wasm_close(const struct fig_app *a);
 /// An installed app's face loaded, memory given back for it if need be (never inside a draw); chosen: the user picked it, so
 /// one that broke or found no memory gets another try. false: it can't run now. (Not an installed app's: true.)
 bool fig__wasm_face_load(const struct fig_app *a, bool chosen);

@@ -10,6 +10,7 @@ typedef enum { SEM_PART_SCREEN, SEM_PART_CHROME, SEM_PART_OVERLAY } sem_part_t;
 #define host_sem_bar(...) ((void)0)
 #define host_sem_part(p) ((void)(p), SEM_PART_SCREEN)
 #define host_sem_box_push(...) ((void)0)
+#define host_sem_mute_targets(...) ((void)0)
 #define host_sem_box_pop() ((void)0)
 #define host_sem_ink(...) ((void)0)
 #define host_sem_listend(...) ((void)0)

@@ -891,7 +891,7 @@ and expect `draw` to be called twice in a frame that changes after a rest.
 | SwitchButton's switch, Slider, Stepper | `fig_switch`, `fig_slider` + `fig_slider_hit`, `fig_stepper` + `fig_stepper_hit` (an earlier style; a new slider uses the pill, below) |
 | Pill slider, rim slider, split card | `fig_pill_t`, `fig_rim_slider_t`, `fig_split` (`fig_pill.h`; below) |
 | Carousel, dot dial, twin wheels, mode dial, thermostat, completing ring, slice chart, cross pad | `fig_carousel_t`, `fig_dot_dial_t`, `fig_wheels_t`, `fig_mode_dial_t`, `fig_thermo_t`, `fig_ring_t`, `fig_slices_t`, `fig_pad_t` (`fig_circular.h`; below) |
-| ScrollIndicator, PageIndicator, LevelIndicator | `fig_scroll_indicator`, `fig_page_indicator`, `fig_level_indicator` (lists draw their own) |
+| ScrollIndicator, PageIndicator, LevelIndicator | `fig_scroll_indicator`, `fig_page_indicator` (`fig_page_indicator_top` along the top, over a screen whose bottom is an EdgeButton), `fig_level_indicator` (lists draw their own) |
 | LoadingIndicator (`fig_loading.h`) | every wait over about 0.5 s whose length isn't known: `fig_loading(f, a, cx, cy, FIG_LOADING_S/M/L, contained)` in `.draw_moving` only (never in `.draw`), `.moving_box` returning `fig_loading_box(cx, cy, size, b)`; words beside it say what it waits for ("Joining Home"), never "Loading"; contained in place of an icon's disc; a Link status screen: `fig_link_status_moving` / `fig_link_status_box` |
 | AlertDialog | `fig_alert_open(&(fig_alert_t){ .app = &NAME_APP, .icon = FIG_ICON_CLOSE, .title = "…", .text = "…", .on_confirm = yes, .on_dismiss = no })` |
 | ConfirmationDialog | `fig_confirm_show(true, "Done", &NAME_APP)` (replaces an open alert; 4 s or a tap) |

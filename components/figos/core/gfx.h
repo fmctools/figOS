@@ -63,6 +63,11 @@ bool gfx_sprite(const void *of, uint32_t id, int sw, int sh, void (*draw)(void *
                 float x, float y, float w, float h, int y0, int y1, float a);
 void gfx_sprites_drop(void);
 bool gfx_blank(void);                    // nothing drawn in this pass yet: black
+/// A small picture of something drawable (a preview of a screen): draw() draws a frame of its own, off the panel, kept as
+/// an n × n picture, packed (n ≤ 256; heap_caps_free it). Not inside a gfx_begin … gfx_end. NULL: no memory.
+uint8_t *gfx_thumb_take(int n, void (*draw)(void *ctx), void *ctx);
+/// It as a disc of radius r about (cx, cy) (reference px). id: which picture (the frame's hash knows it by this).
+void gfx_thumb_blit(const uint8_t *px, int n, uint32_t id, float cx, float cy, float r, float a);
 /// The whole frame again on the next gfx_end (after the screen woke).
 void gfx_invalidate(void);
 /// The panel's timing split and present-interval stats since the last call, to the log.

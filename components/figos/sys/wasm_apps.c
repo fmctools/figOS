@@ -35,6 +35,7 @@
 #include "figos.h"
 #include "fig_icons.h"
 #include "fig_wasm.h"
+#include "recents.h"
 #include "face.h"
 #include "recovery.h"
 #include "settings.h"
@@ -989,6 +990,7 @@ static bool load(slot_t *s);
 static bool load_room(slot_t *s);
 
 static slot_t *slot_scr(const fig_screen_t *c) { for (int i = 0; S && i < FIG_WASM_MAX; i++) if (S[i].used && c == &S[i].scr) return &S[i]; return NULL; }
+bool fig__wasm_no_top(const fig_screen_t *c) { slot_t *s = slot_scr(c); return s && !s->fn[X_TOP_PRESS]; }
 static void t_enter(slot_t *s) { s->edge[0] = 0; s->edgeIcon = -1; if (!s->inst) load_room(s); call(s, X_ENTER, 0, NULL); }
 static void t_step(slot_t *s, float dt) { uint32_t a[1] = { fbits(dt) }; call(s, X_STEP, 1, a); if (s->list) fig_list_step(s->list, dt); }
 static void t_draw(slot_t *s, const fig_xf_t *f, float a)
@@ -1087,7 +1089,8 @@ static bool t_top_press(slot_t *s) { uint32_t a[1] = { 0 }; return call(s, X_TOP
 static const char *t_edge_action(slot_t *s, int *icon, bool *tonal) { if (!s->edge[0] || s->trapped) return NULL; *icon = s->edgeIcon; return s->edge; }
 static void t_edge_tap(slot_t *s) { call(s, X_EDGE_TAP, 0, NULL); }
 // its top bar and the menu under it, for the slot whose screen is on top (one blind at a time)
-static slot_t *front(void) { for (int i = 0; S && i < FIG_WASM_MAX; i++) if (S[i].used && fig_nav_top() == &S[i].scr) return &S[i]; return NULL; }
+// The app whose screen is being drawn or called (recents pictures one that's no longer in front), else the one on top.
+static slot_t *front(void) { slot_t *s = slot_scr(fig_nav_current()); return s ? s : slot_scr(fig_nav_top()); }
 static fig_menu_t menus[MENUS];
 static char mtitle[MENUS][28];
 static int m_count(int m) { uint32_t a[1] = { (uint32_t)m }; slot_t *s = front(); int n = s && call(s, X_MENU_COUNT, 1, a) ? (int)a[0] : 0; return n < 0 ? 0 : n > MROWS ? MROWS : n; }
@@ -1139,7 +1142,7 @@ static void t_open(slot_t *s) { fig_nav_push(&s->scr, FIG_ENTER_PUSH); }
 static void make_room(void);
 static void t_frame(slot_t *s, float dt)
 {
-    if (s->room == 1) { make_room(); s->room = 2; }
+    if (s->room == 1) { make_room(); fig__recents_let_go(); s->room = 2; }
     if (s->trapped || s->closeReq) {                 // close it here, on the frame loop (never inside a draw)
         if (fig_nav_moving()) return;                 // (a transition: nav takes no back now; the next frame)
         bool trapped = s->trapped;
@@ -1403,7 +1406,10 @@ static bool load_room(slot_t *s)
 {
     if (load(s) || !s->noMem) return s->inst != NULL;
     make_room();
-    return load(s);
+    // the recent apps' pictures go last, the oldest first, one at a time until it fits
+    bool ok = load(s);
+    while (!ok && s->noMem && fig__recents_let_go()) ok = load(s);
+    return ok;
 }
 
 static slot_t *slot_app(const fig_app_t *a) { return fig__wasm_is(a) ? (slot_t *)((char *)a - offsetof(slot_t, app)) : NULL; }
@@ -1566,7 +1572,7 @@ const char *fig__wasm_install(const uint8_t *bytes, uint32_t size, uint32_t vers
         t.m = m;
         const char *bad = NO_MEM;
         for (int k = 0; k < 2 && bad == NO_MEM; k++) {
-            if (k) make_room();
+            if (k) { make_room(); while (fig__recents_let_go()) {} }
             uint8_t *c = heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
             if (!c) continue;
             memcpy(c, bytes, size);
@@ -1680,6 +1686,20 @@ const char *fig__wasm_uninstall(const char *id)
 }
 
 int fig__wasm_count(void) { int k = 0; for (int i = 0; S && i < FIG_WASM_MAX; i++) if (S[i].used) k++; return k; }
+size_t fig__wasm_bytes(const fig_app_t *a)
+{
+    slot_t *s = slot_app(a);
+    if (!s || !s->inst) return 0;
+    wasm_memory_inst_t mem = wasm_runtime_get_default_memory(s->inst);
+    return s->m.size + STACK + (mem ? (size_t)wasm_memory_get_cur_page_count(mem) * 65536 : 0);
+}
+void fig__wasm_close(const fig_app_t *a)
+{
+    slot_t *s = slot_app(a);
+    if (!s || !s->inst || fig_nav_on_stack(&s->scr) || fig_face_app() == a) return;
+    s->loadReq = false;
+    unload(s);
+}
 bool fig__wasm_is(const fig_app_t *a) { return S && a && (const void *)a >= (const void *)S && (const void *)a < (const void *)(S + FIG_WASM_MAX); }
 
 // ----- the console: `app list`, `app remove ID`, and an install in pieces from the computer

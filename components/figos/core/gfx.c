@@ -864,6 +864,143 @@ void gfx_snap_release(void)              // the transition is over: its picture 
     heap_caps_free(lsnap); lsnap = NULL;
     heap_caps_free(lsnap_x); lsnap_x = NULL;
 }
+// The screen is drawn a strip at a time (clipped to it, as a retained frame is), each shrunk before the next: a whole
+// frame is 650 KB in one block, which the watch usually can't spare with apps loaded. The picture is kept packed: n + 1
+// row offsets, then each row as runs of (length, r, g, b). A screen is mostly black and flat colour, so that is a small
+// part of the n × n × 3 it shows.
+#define THUMB_MAX 256
+uint8_t *gfx_thumb_take(int n, void (*draw)(void *ctx), void *ctx)
+{
+    if (probing || lsnap_on || n <= 0 || n > FIG_H || n > THUMB_MAX) return NULL;
+    size_t cap = 16 * 1024, len = (size_t)(n + 1) * 4;
+    uint8_t *px = heap_caps_malloc(cap, MALLOC_CAP_SPIRAM);
+    if (!px) return NULL;
+    bool full = false;                               // no memory for more of it: given up
+    int rows = 128;                                  // a strip's height: less when memory is short
+    uint8_t *strip = NULL;
+    for (; !strip && rows >= 16; rows /= 2) {
+        strip = heap_caps_malloc((size_t)FIG_W * (rows + 4) * 3 + 16, MALLOC_CAP_SPIRAM);
+        if (strip) break;
+    }
+    if (!strip) { heap_caps_free(px); return NULL; }
+    uint8_t *was = fb;
+    const bool wasFc = fc_on, wasHold = hz_hold, wasNo = tl_no, wasRetain = retain;
+    const rect_t wasClip = fc;
+    hz_hold = true;
+    for (int j = 0, end; j < n; j = end) {           // the thumbnail's rows j … end − 1 come from one strip
+        const int from = j * FIG_H / n & ~1;
+        for (end = j + 1; end < n && (end + 1) * FIG_H / n - from <= rows; end++) {}
+        const int to = (end * FIG_H / n + 1) & ~1;
+        memset(strip, 0, (size_t)FIG_W * (to - from) * 3);
+        fb = strip - (size_t)from * FIG_W * 3;       // (only rows from … to are written: the frame clip)
+        gfx__frame_clip_set_px(0, from, FIG_W, to);
+        draw(ctx);
+        for (int v = j; v < end && !full; v++) {
+            uint8_t line[THUMB_MAX * 3];
+            const int y0 = v * FIG_H / n, y1 = (v + 1) * FIG_H / n > y0 ? (v + 1) * FIG_H / n : y0 + 1;
+            for (int i = 0; i < n; i++) {
+                const int x0 = i * FIG_W / n, x1 = (i + 1) * FIG_W / n > x0 ? (i + 1) * FIG_W / n : x0 + 1;
+                unsigned r = 0, g = 0, b = 0, k = 0;
+                for (int y = y0; y < y1; y++)
+                    for (const uint8_t *p = strip + ((y - from) * FIG_W + x0) * 3, *e = p + (x1 - x0) * 3; p < e; p += 3, k++) { r += p[0]; g += p[1]; b += p[2]; }
+                uint8_t *q = line + i * 3;
+                q[0] = (uint8_t)(r / k); q[1] = (uint8_t)(g / k); q[2] = (uint8_t)(b / k);
+            }
+            if (cap - len < (size_t)n * 4) {             // (a row's worst: every pixel its own run)
+                uint8_t *more = heap_caps_realloc(px, cap * 2, MALLOC_CAP_SPIRAM);
+                if (!more) { full = true; break; }
+                px = more; cap *= 2;
+            }
+            ((uint32_t *)px)[v] = (uint32_t)len;
+            for (int i = 0, run; i < n; i += run) {
+                for (run = 1; i + run < n && run < 255 && !memcmp(line + i * 3, line + (i + run) * 3, 3); run++) {}
+                px[len++] = (uint8_t)run;
+                memcpy(px + len, line + i * 3, 3);
+                len += 3;
+            }
+        }
+    }
+    fb = was; fc_on = wasFc; fc = wasClip; hz_hold = wasHold; tl_no = wasNo; retain = wasRetain;
+    nraw = 0;
+    clip_reset(); shape__clip_apply();
+    heap_caps_free(strip);
+    if (full) { heap_caps_free(px); return NULL; }
+    ((uint32_t *)px)[n] = (uint32_t)len;
+    uint8_t *fit = heap_caps_realloc(px, len, MALLOC_CAP_SPIRAM);
+    return fit ? fit : px;
+}
+
+// The disc out of the picture, nearest pixel: a card's size at rest is the picture's own, so it is a plain copy there, and a
+// moving frame pays little more
+void gfx_thumb_blit(const uint8_t *px, int n, uint32_t id, float cx, float cy, float r, float a)
+{
+    cx = gfx_px(cx); cy = gfx_px(cy); r = gfx_px(r);
+    int A = (int)(a * 256 + 0.5f); if (A > 256) A = 256;
+    if (!px || A <= 0 || r < 1) return;
+    gfx_op(cx - r, cy - r, cx + r, cy + r);
+    { float v[4] = { cx, cy, r, a }; gfx_hash_f(202, v, 4); gfx_hash_bytes(&id, sizeof id); }
+    if (gfx_op_skip()) return;
+    int y0 = (int)floorf(cy - r), y1 = (int)ceilf(cy + r);
+    if (y0 < cov_y0) y0 = cov_y0;
+    if (y1 > cov_y1) y1 = cov_y1;
+    if (fc_on) { if (y0 < fc.y0) y0 = fc.y0; if (y1 > fc.y1) y1 = fc.y1; }
+    const int32_t step = (int32_t)(65536.0f * n / (2 * r)), top = (n << 16) - 1;
+    uint8_t line[THUMB_MAX * 3];                             // the picture's row last unpacked
+    int have = -1;
+    for (int y = y0; y < y1; y++) {
+        const float dy = y + 0.5f - cy, h2 = (r + 0.5f) * (r + 0.5f) - dy * dy;
+        if (h2 <= 0) continue;
+        const float h = sqrtf(h2);
+        int x0 = (int)floorf(cx - h), x1 = (int)ceilf(cx + h), gx0, gx1;
+        shape_round_inset(y, &gx0, &gx1);                    // the glass
+        if (x0 < gx0) x0 = gx0;
+        if (x1 > gx1) x1 = gx1;
+        if (fc_on) { if (x0 < fc.x0) x0 = fc.x0; if (x1 > fc.x1) x1 = fc.x1; }
+        if (x0 >= x1) continue;
+        gfx_touch(x0, y, x1, y + 1);
+        int32_t fy = (int32_t)((dy + r) * step);
+        fy = fy < 0 ? 0 : fy > top ? top : fy;
+        if (have != fy >> 16) {
+            have = fy >> 16;
+            const uint32_t *at = (const uint32_t *)px;
+            uint8_t *q = line;
+            for (const uint8_t *s = px + at[have], *e = px + at[have + 1]; s < e; s += 4)
+                for (int k = s[0]; k > 0; k--, q += 3) { q[0] = s[1]; q[1] = s[2]; q[2] = s[3]; }
+        }
+        const uint8_t *row = line;
+        const int32_t fx0 = (int32_t)((x0 + 0.5f - cx + r) * step);
+        // fully inside between in0 and in1: only the edge's pixels pay a square root
+        const float hin2 = (r - 0.5f) * (r - 0.5f) - dy * dy, hin = hin2 > 0 ? sqrtf(hin2) : 0;
+        int in0 = (int)ceilf(cx - hin - 0.5f), in1 = (int)floorf(cx + hin - 0.5f) + 1;
+        if (in0 < x0) in0 = x0;
+        if (in1 > x1) in1 = x1;
+        if (in1 < in0) in1 = in0 = x1;
+        for (int x = x0; x < x1; x++) {
+            if (x == in0 && in1 > in0) {                     // the inside, as a run
+                int32_t fx = fx0 + (x - x0) * step;
+                uint8_t *d = fb + (y * FIG_W + x) * 3;
+                int len = in1 - in0;
+                if (A == 256 && step > 65280 && step < 65792 && fx >= 0 && (fx >> 16) + len <= n)
+                    memcpy(d, row + (fx >> 16) * 3, (size_t)len * 3);
+                else for (; len > 0; len--, d += 3, fx += step) {
+                    const uint8_t *s = row + (fx < 0 ? 0 : fx > top ? top >> 16 : fx >> 16) * 3;
+                    if (A == 256) { d[0] = s[0]; d[1] = s[1]; d[2] = s[2]; }
+                    else for (int k = 0; k < 3; k++) d[k] = (uint8_t)(d[k] + (((s[k] - d[k]) * A) >> 8));
+                }
+                x = in1 - 1;
+                continue;
+            }
+            const float dx = x + 0.5f - cx, cov = r + 0.5f - sqrtf(dx * dx + dy * dy);
+            if (cov <= 0) continue;
+            const int w = cov < 1 ? (int)(A * cov) : A;
+            const int32_t fx = fx0 + (x - x0) * step;
+            const uint8_t *s = row + (fx < 0 ? 0 : fx > top ? top >> 16 : fx >> 16) * 3;
+            uint8_t *d = fb + (y * FIG_W + x) * 3;
+            for (int k = 0; k < 3; k++) d[k] = (uint8_t)(d[k] + (((s[k] - d[k]) * w) >> 8));
+        }
+    }
+}
+
 // pixels x0…x1 of a frame row from the picture's row srow, at weight w (0…256): sx is x0's source x (16.16), step a pixel's.
 // Only the drawn part [ex0, ex1) is read, and nothing is written where it's black (the frame is)
 static void snap_run(uint8_t *drow, int x0, int x1, const uint8_t *srow, int32_t sx, int32_t step, int ex0, int ex1, uint32_t w)

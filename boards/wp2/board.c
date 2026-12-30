@@ -237,6 +237,7 @@ static bool notes_poll(void)
     return notes_poll();
 }
 // Nothing X (the stock's link flag) or FMC Companion; the music goes over the stock's own protocol and needs the first
+bool board_top_twice_recents(void) { return true; }   // (the crown pressed twice)
 bool board_phone_link(void) { return wp2_phone_link() || wp2_host_link(); }
 int board_phone_rpc(const void *msg, int n)
 {
@@ -1018,7 +1019,8 @@ bool host_pace(double t_start)
     seen = wp2_frames;
     // (a frame drawn but not sent yet, the panel still reading the one before, isn't a still screen: asleep here, no
     // task of figOS's runs, and an animation froze till the next touch, a second at most)
-    if (!still || in.on || in.qn || board_top() || vib_until || !gfx_wait_idle(0)) return false;
+    extern bool fig__top_waiting(void);
+    if (!still || in.on || in.qn || board_top() || fig__top_waiting() || vib_until || !gfx_wait_idle(0)) return false;
     wp2_input_poll(IDLE_MS);
     return false;
 }

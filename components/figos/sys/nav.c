@@ -26,13 +26,13 @@ extern const fig_screen_t FIG_SCREEN_FACE;
 #define W ((float)FIG_REF_W)   // (the 466 reference space: fig_gfx.h)
 #define MAXDEPTH 8
 
-static struct { const fig_screen_t *s; fig_enter_t how; float ox, oy, or_, sa; } stack[MAXDEPTH];
+static struct { const fig_screen_t *s; fig_enter_t how; float ox, oy, or_, sa; bool fade; } stack[MAXDEPTH];   // fade: it goes back as a card does (below)
 static void touch_drop_root(void);   // or_: an OPEN's icon;
                                                                                                 // sa: its ScrollAway offset
 static float openX, openY, openR;   // fig_nav_open_from, for the next push
 static int depth;
 
-typedef enum { T_NONE, T_PUSH, T_POP, T_SHEET_IN, T_SHEET_OUT, T_RISE_IN, T_RISE_OUT, T_OPEN_IN, T_OPEN_OUT, T_HOME } tkind;
+typedef enum { T_NONE, T_PUSH, T_POP, T_SHEET_IN, T_SHEET_OUT, T_RISE_IN, T_RISE_OUT, T_OPEN_IN, T_OPEN_OUT, T_HOME, T_CARD_IN, T_CARD_OUT } tkind;
 static struct {
     tkind k;
     const fig_screen_t *a, *b;    // in: a under, b coming; out/pop: a leaving (the top), b under it
@@ -59,7 +59,7 @@ int fig_nav_depth(void) { return depth; }
 bool fig_nav_moving(void) { return T.k != T_NONE; }
 const char *fig__nav_transition(void)
 {
-    static const char *const N[] = { "", "push", "pop", "sheet in", "sheet out", "rise in", "rise out", "open", "close", "home" };
+    static const char *const N[] = { "", "push", "pop", "sheet in", "sheet out", "rise in", "rise out", "open", "close", "home", "card", "uncard" };
     return N[T.k];
 }
 float fig__drag_v;
@@ -84,13 +84,18 @@ void nav_set_root(const fig_screen_t *root)
 static void enter(const fig_screen_t *s, fig_enter_t how)
 {
     if (depth == MAXDEPTH) return;
-    stack[depth].s = s; stack[depth].how = how; stack[depth].sa = 0; depth++;
+    stack[depth].s = s; stack[depth].how = how; stack[depth].sa = 0; stack[depth].fade = false; depth++;
     CALL(s, enter);
 }
 
 static const fig_screen_t *snapS;
 static unsigned moveNo;               // which transition this is
-static void finish(void) { T.k = T_NONE; moveNo++; T.interactive = false; snapS = NULL; gfx_snap_release(); }
+static void finish(void)
+{
+    extern void fig__home_reset(void);
+    if (T.k == T_CARD_IN && !stack[depth - 1].fade) fig__home_reset();   // (the home under recents: now the shrinking picture is done)
+    T.k = T_NONE; moveNo++; T.interactive = false; snapS = NULL; gfx_snap_release();
+}
 static void touch_drop(void);         // (gestures, below) a finger's gesture ends where it is: the stack is changing
 
 // ----- screens change only on the frame loop -----
@@ -183,11 +188,28 @@ void fig_nav_push(const fig_screen_t *s, fig_enter_t how)
     }
 }
 
+/// Recents opening (sys/recents.c): the push just made shows as the screen that was there stepping back while recents
+/// fades in on top of it. From recents it goes back as it came (a riser).
+bool fig__nav_card_from(const fig_screen_t *old)
+{
+    if (T.k != T_RISE_IN || !old || old == T.b) return false;
+    T.a = old; T.k = T_CARD_IN;
+    fig_spring_init(&T.p, 0, OPEN_IN_SPEC, 0.0005f); fig_spring_to(&T.p, 1);
+    return true;
+}
+
+/// The same, for a screen that goes back the way it came: fading out as what's under it steps forward.
+void fig__nav_fade_from(const fig_screen_t *old)
+{
+    if (fig__nav_card_from(old)) stack[depth - 1].fade = true;
+}
+
 static void start_out(bool tween)
 {
     fig_enter_t how = stack[depth - 1].how;
     T.a = fig_nav_top(); T.b = stack[depth - 2].s; T.interactive = false;
     T.k = how == FIG_ENTER_SHEET ? T_SHEET_OUT : how == FIG_ENTER_RISE ? T_RISE_OUT : how == FIG_ENTER_OPEN ? T_OPEN_OUT : T_POP;
+    if (stack[depth - 1].fade) T.k = T_CARD_OUT;
     T.tween = tween && T.k == T_POP; T.tt = 0;
     fig_spring_init(&T.p, 0, T.k == T_POP ? (fig_spring_spec_t){ 1500, 1 } : T.k == T_OPEN_OUT ? OPEN_SPEC : FIG_SPRING_WEAR_STANDARD_DEFAULT_SPATIAL, 0.0005f);
     if (!T.tween) fig_spring_to(&T.p, 1);
@@ -212,7 +234,7 @@ void fig__nav_back_to(const fig_screen_t *s)
     start_out(true);
 }
 
-static bool is_out(tkind k) { return k == T_POP || k == T_SHEET_OUT || k == T_RISE_OUT || k == T_OPEN_OUT || k == T_HOME; }
+static bool is_out(tkind k) { return k == T_POP || k == T_SHEET_OUT || k == T_RISE_OUT || k == T_OPEN_OUT || k == T_HOME || k == T_CARD_OUT; }
 
 /// A running transition ends now, where it was going (a finger's: where it is).
 static void settle(void)
@@ -405,7 +427,7 @@ static bool vertical_grab(void) { return (T.k == T_SHEET_IN || T.k == T_RISE_IN 
 static float grab_progress(float x, float y)
 {
     switch (T.k) {
-    case T_POP: case T_OPEN_OUT: return clamp01((x - G.gx0) / W);
+    case T_POP: case T_OPEN_OUT: case T_CARD_OUT: return clamp01((x - G.gx0) / W);
     case T_SHEET_IN: return clamp01((y - G.gy0) / VSPAN);
     case T_SHEET_OUT: return gk == FIG_GRAB_BACK ? clamp01((x - G.gx0) / W) : clamp01((G.gy0 - y) / VSPAN);
     case T_RISE_IN: return clamp01((G.gy0 - y) / VSPAN);
@@ -422,7 +444,7 @@ static float grab_velocity(float *travel)
     float vx = vtrack_velocity(&G.vx), vy = vtrack_velocity(&G.vy);
     float ddx = G.x - G.cx0, ddy = G.y - G.cy0;
     switch (T.k) {
-    case T_POP: case T_OPEN_OUT: v = vx; d = ddx; break;
+    case T_POP: case T_OPEN_OUT: case T_CARD_OUT: v = vx; d = ddx; break;
     case T_SHEET_IN: v = vy; d = ddy; break;
     case T_RISE_IN: v = -vy; d = -ddy; break;
     case T_SHEET_OUT: if (gk == FIG_GRAB_BACK) { v = vx; d = ddx; } else { v = -vy; d = -ddy; } break;
@@ -470,7 +492,7 @@ static bool catch_settling(float x, float y)
     if (T.interactive || T.tween) return false;
     // a screen on its way in (opened from its icon or tile, pushed): a touch ends the motion and is the new screen's,
     // so a hand that opens a slider and slides at once isn't ignored until the spring has settled (621 ms)
-    if (T.k == T_OPEN_IN || T.k == T_PUSH) { settle(); return false; }
+    if (T.k == T_OPEN_IN || T.k == T_PUSH || T.k == T_CARD_IN) { settle(); return false; }
     // all but there (a back and the home motion too): it ends; the touch is the screen's
     if (fabsf(T.p.value - T.p.target) < 0.05f) { settle(); return false; }
     if (T.k != T_SHEET_IN && T.k != T_SHEET_OUT && T.k != T_RISE_IN && T.k != T_RISE_OUT) return false;
@@ -667,6 +689,14 @@ void fig_nav_touch_cancel(void)
 
 /// From a screen's press: the finger stopped content that was gliding, so its lift is no tap (Android's lists); a drag is.
 void fig__nav_tap_off(void) { if (G.down) G.wasEdge = true; }
+
+/// The finger on the glass now, if there is one (a screen that drags something after a long press).
+bool fig__nav_finger(float *x, float *y)
+{
+    if (!G.down || G.ignore) return false;
+    *x = G.x; *y = G.y;
+    return true;
+}
 
 static void touch_drop_root(void) { touch_drop(); }
 
@@ -901,6 +931,29 @@ static void under_disc(const fig_screen_t *s, fig_xf_t f, float a, float cx, flo
     gfx_snap_blit(f.k, f.tx, f.ty, a, cx, cy, r, al >= 0.95f ? 1 : al);   // (under 5 % of it would show through: not worth painting)
     nav_prof_add("under (picture)", t0);
 }
+/// A screen shrunk about the middle and dimmed toward black, from the same kind of picture, as the bottom layer.
+static void picture(const fig_screen_t *s, float k, float a)
+{
+    if (a <= 0.004f) return;
+    bool plain = outer->k == 1 && outer->tx == 0 && outer->ty == 0 && outerA >= 0.996f && !gfx_probing();
+    if (gfx_probing()) gfx_hash_dirty();
+    if (plain && (snapS != s || snapK != (int)T.k)) {
+        snapS = NULL;
+        if (gfx_snap_begin()) { draw(s, FIG_XF_ID, 1); gfx_snap_end(); snapS = s; snapK = (int)T.k; }
+    }
+    if (!plain || snapS != s) { draw(s, (fig_xf_t){ k, 0, 0 }, a); return; }
+    int64_t t0 = esp_timer_get_time();
+    gfx_snap_blit(k, 0, 0, a, 0, 0, 0, 0);
+    nav_prof_add("stepping back (picture)", t0);
+}
+void fig__nav_draw_screen(const fig_screen_t *s)
+{
+    const fig_xf_t *was = outer; const float wasA = outerA;
+    static const fig_xf_t id = { 1, 0, 0 };
+    outer = &id; outerA = 1;
+    draw(s, FIG_XF_ID, 1);
+    outer = was; outerA = wasA;
+}
 /// The black disc covers the whole glass (opaque): what's under it can't show.
 static bool covers_glass(float cx, float cy, float r, float al) { return al >= 0.95f && hypotf(cx - 233, cy - 233) + 233 <= r; }
 
@@ -1019,7 +1072,7 @@ int fig__nav_move(bool alone)
 {
     if (gfx_moving() && !alone && T.k != T_NONE && M.no == moveNo) { touch_drop(); settle(); }   // a card or a dialog comes over it: it lands
     if (gfx_moving() && (T.k == T_NONE || M.no != moveNo)) gfx_move_end(depth == M.depth && fig_nav_top() == M.s);
-    if (T.k == T_NONE || !board_moves()) return 0;
+    if (T.k == T_NONE || T.k == T_CARD_IN || T.k == T_CARD_OUT || !board_moves()) return 0;
     if (!gfx_moving()) {
         if (M.tried == moveNo) return 0;                                 // (drawn from its start, or it can't be kept back)
         M.tried = moveNo;
@@ -1210,6 +1263,21 @@ float nav_draw(const fig_xf_t *of, float oa, const char **leadOut)
             under_disc(under, (fig_xf_t){ lerpf(1, 1.06f, o), 0, 0 }, lerpf(1, 0.1f, o), cx, cy, 233 * k, al);
         draw(app, (fig_xf_t){ k, cx - 233, cy - 233 }, al);
         q = in ? p : p;
+        break;
+    }
+    case T_CARD_IN: {
+        // the old screen steps back (shrinks a little and dims away) and recents fades in on top of it
+        float p = clamp01(T.p.value);
+        picture(T.a, 1 - 0.15f * p, clamp01((1 - p) / 0.8f));
+        draw(T.b, FIG_XF_ID, clamp01((p - 0.2f) / 0.7f));
+        q = p;
+        break;
+    }
+    case T_CARD_OUT: {
+        float p = clamp01(T.p.value);
+        picture(T.b, 0.85f + 0.15f * p, clamp01(p / 0.8f));
+        draw(T.a, FIG_XF_ID, clamp01((0.8f - p) / 0.7f));
+        q = p;
         break;
     }
     case T_HOME: {
