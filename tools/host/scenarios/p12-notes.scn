@@ -345,6 +345,14 @@ wait 0.5
 wait 1
 home
 wait 40
+# unloaded, its place is kept; closed from the recent apps it is forgotten (what follows wants a fresh start: its
+# requests count from 1 again)
+console recents
+wait 1.5
+drag 233 230 233 60 0.3
+wait 1
+home
+wait 1
 open voicenotes
 wait 1
 console app phone 52314101000000

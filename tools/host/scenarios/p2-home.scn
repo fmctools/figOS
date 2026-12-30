@@ -88,13 +88,26 @@ wait 1.2
 swipe up
 wait 1.2
 shot tile-up-launcher
-# a tile held: the apps that have something for one (not the fixture Stopwatch); the one picked takes that page
-# (p12-tile.scn picks another), and a tap opens it
+# a tile held: the tiles; a minus takes one off. The page after the last adds one; a tap opens it
 press top
 wait 1.5
 swipe left
 wait 1.2
 hold 233 233 0.8
+wait 1.0
+expect screen tiles
+shot tiles-edit
+tap 325 156
+wait 1.0
+shot tiles-removed
+expect setting tile.n 0
+swipe back
+wait 1.0
+expect screen face
+swipe left
+wait 1.2
+shot tiles-add-page
+tap 233 200
 wait 1.0
 expect screen tile app
 expect no-text Stopwatch
@@ -102,7 +115,8 @@ shot tile-apps
 tap 233 200
 wait 1.0
 expect screen face
-expect setting tile.0 timer
+expect setting tile.n 1
+shot tile-chosen
 tap 233 233
 wait 1.0
 expect app timer

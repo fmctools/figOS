@@ -72,6 +72,8 @@ void fig_list_subheader(const fig_xf_t *f, float a, const char *s, float x, floa
 void fig_scroll_indicator(const fig_xf_t *f, float a, float pos, float size);
 /// HorizontalPageIndicator: n dots at 6 o'clock, the selected one at pos (fractional while paging).
 void fig_page_indicator(const fig_xf_t *f, float a, int n, float pos);
+/// The same along the top of the glass, for a screen whose bottom is an EdgeButton.
+void fig_page_indicator_top(const fig_xf_t *f, float a, int n, float pos);
 /// LevelIndicator (the volume): 72° on the left edge, 6 dp, filled from the bottom to frac.
 void fig_level_indicator(const fig_xf_t *f, float a, float frac);
 

@@ -267,17 +267,21 @@ void fig_scroll_indicator(const fig_xf_t *f, float a, float pos, float size)
     fig_gfx_arc(cx, cy, r, w, a0, a0 + len, th->timeText, a);
 }
 
-void fig_page_indicator(const fig_xf_t *f, float a, int n, float pos)
+static void page_indicator(const fig_xf_t *f, float a, int n, float pos, bool top);
+void fig_page_indicator(const fig_xf_t *f, float a, int n, float pos) { page_indicator(f, a, n, pos, false); }
+void fig_page_indicator_top(const fig_xf_t *f, float a, int n, float pos) { page_indicator(f, a, n, pos, true); }
+/// Along the bottom of the glass, or along its top (the first page stays on the left).
+static void page_indicator(const fig_xf_t *f, float a, int n, float pos, bool top)
 {
     if (a <= 0.004f || n < 2) return;
-    const float r = (C - 10) * f->k, step = 20.0f / (C - 10), cx = FIG_X(f, C), cy = FIG_Y(f, C);
-    float bgA = (n - 1) * step / 2 + 3.0f / (C - 10);
-    fig_gfx_arc(cx, cy, r, 24 * f->k, PI_F / 2 - bgA, PI_F / 2 + bgA, fig_rgb(0, 0, 0), a * 0.85f);
+    const float r = (C - 10) * f->k, step = (top ? -20.0f : 20.0f) / (C - 10), mid = top ? -PI_F / 2 : PI_F / 2, cx = FIG_X(f, C), cy = FIG_Y(f, C);
+    float bgA = (n - 1) * fabsf(step) / 2 + 3.0f / (C - 10);
+    fig_gfx_arc(cx, cy, r, 24 * f->k, mid - bgA, mid + bgA, fig_rgb(0, 0, 0), a * 0.85f);
     for (int i = 0; i < n; i++) {
-        float an = PI_F / 2 + ((n - 1) / 2.0f - i) * step;
+        float an = mid + ((n - 1) / 2.0f - i) * step;
         fig_gfx_fill_circle(cx + r * cosf(an), cy + r * sinf(an), 6 * f->k, fig_rgb(1, 1, 1), a * 0.3f);
     }
-    float an = PI_F / 2 + ((n - 1) / 2.0f - pos) * step, fr = pos - floorf(pos), st = sinf(fr * PI_F) * step * 0.6f;
+    float an = mid + ((n - 1) / 2.0f - pos) * step, fr = pos - floorf(pos), st = sinf(fr * PI_F) * fabsf(step) * 0.6f;
     fig_gfx_arc(cx, cy, r, 12 * f->k, an - st / 2 - 0.0001f, an + st / 2 + 0.0001f, fig_rgb(1, 1, 1), a);
     // a finger moving the pages: the place on the lights, as the knob paging gives it (rotary.c; design/os/leds.md)
     static float lastAt = -1;                      // (where it was, 0…1 of its pages)
