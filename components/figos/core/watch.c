@@ -35,6 +35,7 @@ __attribute__((weak)) int board_bt(int set) { (void)set; return -1; }
 __attribute__((weak)) bool board_bt_peer(char *name, int cap) { (void)name; (void)cap; return false; }
 __attribute__((weak)) void board_bt_disconnect(void) {}
 __attribute__((weak)) int board_raise_wake(int set) { (void)set; return -1; }
+__attribute__((weak)) int board_aod(int set) { (void)set; return -1; }
 __attribute__((weak)) bool board_charge_screen(void) { return false; }
 __attribute__((weak)) int board_dnd(int set) { (void)set; return -1; }
 // (board_phone_link's weak default is sys/qs.c's)

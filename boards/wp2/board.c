@@ -1216,6 +1216,14 @@ int board_raise_wake(int set)
     if (set >= 0) prop_set(0x77, set ? 1 : 0);
     return prop_u32(0x77) ? 1 : 0;
 }
+// the stock's always-on display: ux2sys 0x6D is its mode (0 off; 1 between 0x6F and 0x70, all day when they are the
+// same), 0x6E what the stub reads at suspend (no setter)
+int board_aod(int set)
+{
+    if (set == 0) prop_set(0x6D, 0);
+    else if (set > 0 && !prop_u32(0x6D)) { prop_set(0x6F, 0); prop_set(0x70, 0); prop_set(0x6D, 1); }
+    return prop_u32(0x6D) ? 1 : 0;
+}
 bool board_charge_screen(void) { return true; }
 // the charger going on or off: the frame loop looks, also with the screen off
 static bool charger_poll(void)

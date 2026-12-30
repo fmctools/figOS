@@ -163,6 +163,8 @@ void board_vibrate(float strength, int ms);
 /// The system's raise to wake (a watch's own: the panel lights when the wrist turns up, and figOS wakes with it): set
 /// < 0 reads it, 0 or 1 sets it; −1 when the board has none. Weak default −1.
 int board_raise_wake(int set);
+/// The always-on display: set 0 or 1 (-1: leave it), answers 0 or 1; -1: the board has none to choose.
+int board_aod(int set);
 /// Whether figOS shows its own charging screen (sys/charge.c).
 bool board_charge_screen(void);
 /// The system's own do-not-disturb, all day (a watch's: it also turns raise to wake off while on): set < 0 reads it,
