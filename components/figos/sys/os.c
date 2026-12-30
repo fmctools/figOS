@@ -380,6 +380,7 @@ void fig_screen_off_after_set(int sec)
 bool fig__screen_dimmed(void) { return dimmed; }
 static bool full;                                       // an app on top asks for the panel at full (screen_timer)
 static int panel_pct(void) { return full ? 100 : fig_brightness() * 100 / 8; }
+bool fig__panel_full(void) { return full; }     // (a torch: a board with auto brightness must not dim it)
 static void dim(bool on)
 {
     if (on == dimmed) return;

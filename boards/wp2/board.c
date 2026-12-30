@@ -1156,12 +1156,32 @@ void *board_i2c(void) { return NULL; }
 // (0x100E0C24: the level's panel value to the display driver, 0x101017D4). With save (0x101B9A84, the setting's
 // handler, as the stock's brightness screen sets it) the level is the stock's setting too (its power-on level, the
 // AOD's). figOS's own level (1…8) is saved; its dim before the screen goes off (40 % of it) only shown.
+// Auto (figOS's setting bright.auto, on unless "0"): the stock's own, from the light sensor (bit 0x100). figOS's
+// dim before sleep and a torch's full are set by hand, which switches it off till the next full-brightness call.
+static int8_t auto_bright = -1;
+int board_auto_brightness(int set)
+{
+    extern int fig_brightness(void);
+    if (auto_bright < 0) { char v[4] = ""; settings_get("bright.auto", v, sizeof v); auto_bright = v[0] != '0'; }
+    if (set >= 0 && !set != !auto_bright) {
+        auto_bright = set != 0;
+        settings_set("bright.auto", set ? "1" : "0");
+        board_brightness(fig_brightness() * 100 / 8);
+    }
+    return auto_bright;
+}
 void board_brightness(int pct)
 {
     extern int fig_brightness(void);
+    extern bool fig__panel_full(void);
     int level = ((pct * 8 + 50) / 100 - 1) * 4 / 7;    // figOS 1…8 → 0 0 1 1 2 2 3 4 (rounded down: 8 alone is the brightest)
     uint32_t v = (uint32_t)(level < 0 ? 0 : level > 4 ? 4 : level);
     bool save = pct == fig_brightness() * 100 / 8;
+    if (board_auto_brightness(-1)) {
+        if (fig__panel_full()) { v = 4; save = false; }
+        else if (save) v |= 0x100;
+        else v = 0;                                      // the dim
+    }
     ((int (*)(uint32_t *))(save ? 0x101B9A85 : 0x101B9A8B))(&v);
 }
 void board_screen(bool on)

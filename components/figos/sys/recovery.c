@@ -160,7 +160,7 @@ bool recovery_policy_apps_healthy(fig_sysrec_t *r)
 // figOS that keeps settings of its own there (a server's address, an account) keeps them with recovery_product_key.
 static const char *const SYSTEM_KEYS[] = { "ssid", "pass", "ssid.1", "pass.1", "ssid.2", "pass.2", "ssid.3", "pass.3", "name", "bright", "vol", "dnd", "vib", "face",
     "face.app", "fc.col", "fc.md.col", "fc.bd.col", "fc.co.col", "fc.cd.col", "launcher", "scr.off", "pm", "pm.ps", "pm.listen", "tz", "place.lat", "place.lon",
-    "place.name", "imu.axes", "seed", "pclk", "pio", "te", "fps", "dbg.grid", "tour.done", NULL };
+    "place.name", "imu.axes", "seed", "pclk", "pio", "te", "fps", "bright.auto", "dbg.grid", "tour.done", NULL };
 // This weak definition keeps none; a product's own definition replaces it.
 __attribute__((weak)) bool recovery_product_key(const char *key)
 {

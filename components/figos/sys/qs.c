@@ -41,12 +41,14 @@ extern void fig__lock_now(void);
 __attribute__((weak)) bool board_phone_link(void) { return false; }
 // ring the phone (1), stop (0), read (-1): ringing now; -1 on a board that can't (the Watch Pro 2's boards/wp2/findphone.c)
 __attribute__((weak)) int board_find_phone(int set) { (void)set; return -1; }
+extern int board_auto_brightness(int set);          // on (1), off (0); -1 on a board without it (core/watch.c)
 
 static bool tile_on(int i)
 {
     switch (i) {
     case 0: return board_find_phone(-1) > 0;
     case 1: return false;                               // (Lights, as Volume: its level behind the icon)
+    case 2: return board_auto_brightness(-1) > 0;       // automatic: filled, no level to show
     case 5: return fig_dnd();
     default: return false;
     }
@@ -90,7 +92,7 @@ static void qs_draw(const fig_xf_t *f, float a)
         fig_rrect(f, x, y, 116, 88, tileR[i].value, on ? th->primary : th->surfaceContainer, a);
         if (i == 1 && quiet()) fig_pill_level(f, a, x, y, 116, 88, tileR[i].value, fig__leds_strength() / 3.0f, th->surfaceContainerHigh);
         else if (i == 1) fig_pill_level(f, a, x, y, 116, 88, tileR[i].value, fig_volume() / 10.0f, th->surfaceContainerHigh);       // the level behind its icon
-        if (i == 2) fig_pill_level(f, a, x, y, 116, 88, tileR[i].value, fig_brightness() / 8.0f, th->surfaceContainerHigh);
+        if (i == 2 && !on) fig_pill_level(f, a, x, y, 116, 88, tileR[i].value, fig_brightness() / 8.0f, th->surfaceContainerHigh);
         if (tilePressed == i) fig_rrect(f, x, y, 116, 88, tileR[i].value, on ? th->onPrimary : th->onSurface, a * FIG_STATE_PRESSED);
         int ic = TILES[i].icon;
         float ka = i == 0 && !board_phone_link() ? FIG_STATE_DISABLED : 1;   // no phone to ring
@@ -168,11 +170,12 @@ static bool qs_drag(int phase, int axis, float dx, float dy, float v)
 // the knob over quick settings: the screen's brightness, one step a detent (the gauge on the lights shows it)
 static bool qs_rotary(int d)
 {
-    int b = fig_brightness() + fig_rotary_for(d, 8);
-    b = b < 1 ? 1 : b > 8 ? 8 : b;                       // (a fast turn's steps stop at the end)
-    if (b == fig_brightness()) return false;
-    fig_brightness_set(b);
-    fig_rotary_level((b - 1) / 7.0f);
+    int sensor = board_auto_brightness(-1), now = sensor > 0 ? 0 : fig_brightness(), low = sensor < 0 ? 1 : 0;
+    int b = now + fig_rotary_for(d, 9 - low);            // (0, below the lowest level: auto, on a board that has it)
+    b = b < low ? low : b > 8 ? 8 : b;                   // (a fast turn's steps stop at the end)
+    if (b == now) return false;
+    if (b == 0) board_auto_brightness(1); else fig_brightness_set(b);
+    fig_rotary_level((b - low) / (8.0f - low));
     { extern void fig__leds_tint(uint32_t rgb); fig__leds_tint(0xFFFFFF); }   // brightness: white
     return true;
 }

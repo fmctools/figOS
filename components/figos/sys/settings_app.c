@@ -68,10 +68,14 @@ void fig_mute_toggle(void)
 }
 void fig_volume_preview(int v) { volume = v < 0 ? 0 : v > 10 ? 10 : v; audio_volume(volume * 10); }
 int fig_brightness(void) { return brightness; }
-void fig_brightness_preview(int v) { brightness = v < 1 ? 1 : v > 8 ? 8 : v; board_brightness(brightness * 100 / 8); }
+// a level chosen by hand ends auto brightness (a board that has it)
+extern int board_auto_brightness(int set);
+static void by_hand(void) { if (board_auto_brightness(-1) > 0) board_auto_brightness(0); }
+void fig_brightness_preview(int v) { by_hand(); brightness = v < 1 ? 1 : v > 8 ? 8 : v; board_brightness(brightness * 100 / 8); }
 void fig_brightness_set(int v)
 {
     char b[8];
+    by_hand();
     brightness = v < 1 ? 1 : v > 8 ? 8 : v;
     board_brightness(brightness * 100 / 8);
     snprintf(b, sizeof b, "%d", brightness);
@@ -170,6 +174,10 @@ static void settings_fill(void)
     off_after_name(off, sizeof off, fig_screen_off_after());
     if (fig_screen_off_after() > 0) snprintf(S.sub[4], sizeof S.sub[4], "%d of 8 · off after %s", brightness, off);
     else snprintf(S.sub[4], sizeof S.sub[4], "%d of 8", brightness);
+    if (board_auto_brightness(-1) > 0) {
+        if (fig_screen_off_after() > 0) snprintf(S.sub[4], sizeof S.sub[4], "Auto · off after %s", off);
+        else snprintf(S.sub[4], sizeof S.sub[4], "Auto");
+    }
     snprintf(S.sub[5], sizeof S.sub[5], "%d%%", bat < 0 ? 0 : bat);
     const struct { int icon; const char *label; } rows[] = { { 0 }, { FIG_ICON_BLUETOOTH, "Bluetooth" }, { FIG_ICON_DEVICES, "Connected devices" },
         { FIG_ICON_VOLUME, "Volume" }, { FIG_ICON_LIGHT_MODE, "Display" }, { FIG_ICON_BATTERY, "Battery" }, { FIG_ICON_PLAY, "Gestures" },
@@ -264,11 +272,26 @@ extern int board_raise_wake(int set);
 static int8_t raiseOn = -1;           // its state, read on enter (a ux2sys read per frame isn't free)
 static rows_t *Dp;
 #define Dsp (*Dp)
-static void bright_format(float v, char *out, int n) { snprintf(out, n, "%d", (int)roundf(v * BRIGHT_STOPS)); }
+// A board with a light sensor has one more stop, the slider's bottom: auto brightness (as the volume's Off: the
+// fill gone there, the icon and "Auto" left on the rest).
+static const float BRIGHT_AUTO_AT[BRIGHT_STOPS + 1] = { 0, 0.125f, 0.25f, 0.375f, 0.5f, 0.625f, 0.75f, 0.875f, 1 };
+static float bright_value(void) { return board_auto_brightness(-1) > 0 ? 0 : brightness / (float)BRIGHT_STOPS; }
+static void bright_stops(fig_pill_t *p)
+{
+    bool sensor = board_auto_brightness(-1) >= 0;
+    p->stops = sensor ? BRIGHT_AUTO_AT : BRIGHT_AT;
+    p->n = sensor ? BRIGHT_STOPS + 1 : BRIGHT_STOPS;
+}
+static void bright_format(float v, char *out, int n)
+{
+    int b = (int)roundf(v * BRIGHT_STOPS);
+    if (b <= 0) snprintf(out, n, "Auto"); else snprintf(out, n, "%d", b);
+}
 static void bright_changed(float v, bool done, void *ctx)
 {
     int b = (int)roundf(v * BRIGHT_STOPS);
-    if (done) fig_brightness_set(b); else fig_brightness_preview(b);
+    if (b <= 0) board_auto_brightness(1);
+    else if (done) fig_brightness_set(b); else fig_brightness_preview(b);
 }
 static void display_fill(void)
 {
@@ -295,16 +318,17 @@ static void display_enter(void)
     if (!Dp || !Pl) return;
     raiseOn = (int8_t)board_raise_wake(-1);
     display_fill(); rows_layout(&Dsp, ROW_RAISE + (raiseOn >= 0));
-    Pl->rowV = brightness / (float)BRIGHT_STOPS;
+    Pl->rowV = bright_value();
     Pl->row = (fig_pill_t){ .axis = FIG_PILL_H, .size = FIG_PILL_M, .value = &Pl->rowV, .stops = BRIGHT_AT, .n = BRIGHT_STOPS,
                             .icon = FIG_ICON_LIGHT_MODE, .format = bright_format, .changed = bright_changed, .no_fold = true, .nub = 112 };
+    bright_stops(&Pl->row);
     fig_pill_init(&Pl->row);
 }
 static void display_step(float dt)
 {
     if (!Dp || !Pl) return;
     display_fill(); fig_list_step(&Dsp.L, dt);
-    if (!Pl->row.st.dragging) Pl->rowV = brightness / (float)BRIGHT_STOPS;
+    if (!Pl->row.st.dragging) Pl->rowV = bright_value();
     fig_pill_step(&Pl->row, dt);
 }
 static void display_draw(const fig_xf_t *f, float a) { if (Pl) Pl->rowShown = false; if (Dp) fig_list_draw(&Dsp.L, f, a); }
@@ -362,12 +386,13 @@ static void bright_enter(void)
 {
     pills_alloc();
     if (!Pl) return;
-    Pl->brightV = brightness / (float)BRIGHT_STOPS;
+    Pl->brightV = bright_value();
     Pl->bright = (fig_pill_t){ .axis = FIG_PILL_V, .size = FIG_PILL_DISC, .value = &Pl->brightV, .stops = BRIGHT_AT, .n = BRIGHT_STOPS,
                                .icon = FIG_ICON_LIGHT_MODE, .format = bright_format, .changed = bright_changed };
+    bright_stops(&Pl->bright);
     fig_pill_init(&Pl->bright);
 }
-static void bright_step(float dt) { if (!Pl) return; if (!Pl->bright.st.dragging) Pl->brightV = brightness / (float)BRIGHT_STOPS; fig_pill_step(&Pl->bright, dt); }
+static void bright_step(float dt) { if (!Pl) return; if (!Pl->bright.st.dragging) Pl->brightV = bright_value(); fig_pill_step(&Pl->bright, dt); }
 static void bright_moving(const fig_xf_t *f, float a) { if (Pl) fig_pill_draw(f, a, &Pl->bright); }
 static bool bright_box(int b[4]) { return Pl && fig_pill_moving_box(&Pl->bright, b); }
 static void bright_press(float x, float y, bool down) { if (Pl) fig_pill_press(&Pl->bright, x, y, down); }
