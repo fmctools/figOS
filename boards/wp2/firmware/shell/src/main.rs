@@ -112,6 +112,7 @@ static TOUCH_NO: AtomicU32 = AtomicU32::new(0);
 // when the finger was at LAST_AT (ms)
 static LAST_MS: AtomicU32 = AtomicU32::new(0);
 static KEEP_ON: AtomicBool = AtomicBool::new(false);
+static SLEEP_REQ: AtomicBool = AtomicBool::new(false);
 static WAKE_HELD: AtomicBool = AtomicBool::new(false);
 // the stub's scheduler entry (WAKER_MSG), 0: a stub without one
 static WAKER: AtomicU32 = AtomicU32::new(0);
@@ -436,6 +437,12 @@ extern "C" fn tick(_timer: *mut c_void) {
     bench::tick();
     motor::watchdog();
     audio::tick(RUNNING.load(Ordering::Acquire) && !motor::PAUSED.load(Ordering::Relaxed));
+    // figOS asked for the panel off (the wrist turned away): as the palm cover in key(), on the UI thread
+    if SLEEP_REQ.swap(false, Ordering::AcqRel) && !ASLEEP.load(Ordering::Relaxed) && RUNNING.load(Ordering::Acquire) {
+        KEEP_ON.store(false, Ordering::Relaxed);
+        wake(false);
+        stock!(FAST_STANDBY, fn())();
+    }
     wake(KEEP_ON.load(Ordering::Relaxed) && RUNNING.load(Ordering::Acquire) && !motor::PAUSED.load(Ordering::Relaxed));
 }
 
@@ -697,6 +704,11 @@ extern "C" fn wp2_battery(charger: &mut bool, charging: &mut bool) -> i32 {
 extern "C" fn wp2_vibrate(duty_permille: u16) {
     // the stock PWM's ~31 Hz (cmf-watch-sdk docs/recon.md "Stock PWM frequency"); 0 Hz never ran the motor
     motor::motor(duty_permille, 31);
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn wp2_sleep_now() {
+    SLEEP_REQ.store(true, Ordering::Release);
 }
 
 #[unsafe(no_mangle)]

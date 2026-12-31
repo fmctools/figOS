@@ -209,6 +209,15 @@ static void lock(double tn)
     ESP_LOGI(TAG, "locked");
 }
 
+// whether turning the wrist away may turn the screen off: not while something holds the screen on (boards/wp2)
+bool fig__may_sleep(void)
+{
+    if (locked || fig_tour_on() || fig_mic_live() || audio_recording() || audio_speaking()) return false;
+    const fig_app_t *fg = fig_app_foreground();
+    for (int i = 0; i < napps && fg; i++) if (apps[i] == fg) return !keepOn[i];
+    return true;
+}
+
 /// The screen off now (quick settings' Lock tile, on a board with no second button).
 static volatile bool lockReq;
 void fig__lock_now(void) { lockReq = true; }

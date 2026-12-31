@@ -52,6 +52,7 @@ void *wp2_res_alloc(uint32_t n);
 bool wp2_res_free(void *p);
 // keeps the panel lit while on
 void wp2_keep_screen_on(bool on);
+void wp2_sleep_now(void);   // the panel asleep now, as a palm over the glass
 // the screen sleeps into the always-on display figOS draws (the AOD setting on, figOS on top)
 bool wp2_ambient(void);
 // figOS's stored blob (/NAND:/wp2apps/S.dat): its length (0: none), < 0 an error; save replaces it
