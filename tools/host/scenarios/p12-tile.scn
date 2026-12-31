@@ -40,10 +40,24 @@ expect screen tally
 expect text 2
 home
 wait 1
-# held: the apps with something for a tile (not the fixture Stopwatch); Pomodoro takes the first page, Timer moves on
+# held: the tiles in the editor, the installed app's own among them
 swipe left
 wait 1.2
 hold 233 233 0.8
+wait 1.0
+expect screen tiles
+shot 06-editor
+swipe back
+wait 1.0
+expect screen face
+# the page after the last adds one: the apps with something for a tile (not the fixture Stopwatch); Pomodoro is added
+swipe left
+wait 1.2
+swipe left
+wait 1.2
+swipe left
+wait 1.2
+tap 233 200
 wait 1.0
 expect screen tile app
 expect no-text Stopwatch
@@ -51,31 +65,31 @@ shot 03-apps
 drag 233 380 233 60 0.3
 wait 1.2
 shot 04-apps-end
-tap 233 300
+tap 233 210
 wait 1.0
-expect setting tile.0 pomodoro
+expect setting tile.2 pomodoro
 expect text 25:00
 shot 05-value
-swipe left
-wait 1.2
-expect text Timer
-# removed: its page goes, and what it was chosen for is the page's own again
+# removed: its page goes
 console app remove pomodoro
 wait 1
 swipe right
 wait 1.2
-expect text Timer
-# a tile that breaks as it's drawn
+expect text Tally
+# a tile that breaks as it's drawn (the tiles have been edited, so it's added from the last page)
 console app file ../../tools/wasm/test/badtile.wasm
 frames 3
 swipe left
 wait 1.2
-swipe left
+tap 233 200
+wait 1.0
+expect screen tile app
+tap 233 210
 wait 1.2
 expect text Bad tile stopped
 wait 7
 expect text This tile stopped working.
-shot 06-broke
+shot 07-broke
 tap 233 225
 wait 1.2
 expect screen badtile
